@@ -1,0 +1,36 @@
+# Rust
+server/target/
+
+# Runtime database, uploads, and local data. Never commit these.
+data/
+server/data/
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/*.partial
+
+# Web
+web/node_modules/
+web/dist/
+
+# Flutter
+client/.dart_tool/
+client/.packages
+client/.flutter-plugins
+client/.flutter-plugins-dependencies
+client/build/
+client/android/.gradle/
+client/android/local.properties
+client/ios/Pods/
+client/macos/Pods/
+client/**/ephemeral/
+client/**/Generated.xcconfig
+client/**/flutter_export_environment.sh
+
+.DS_Store
+*.log
+
+# Local IDE state
+.idea/
+*.iml

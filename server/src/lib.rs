@@ -1,0 +1,156 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{get, patch, post};
+use axum::Router;
+use rusqlite::Connection;
+
+mod auth;
+mod backup;
+mod db;
+mod disks;
+mod error;
+mod files;
+mod paths;
+mod uploads;
+mod web;
+
+use error::ApiError;
+
+const SMALL_BODY: usize = 2 * 1024 * 1024;
+const LARGE_BODY: usize = 512 * 1024 * 1024;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub data_dir: PathBuf,
+    db: Arc<Mutex<Connection>>,
+}
+
+impl AppState {
+    pub fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        let mut guard = self.db.lock().map_err(|_| ApiError::internal())?;
+        f(&mut guard)
+    }
+}
+
+pub fn build_app(data_dir: PathBuf) -> Router {
+    std::fs::create_dir_all(data_dir.join("uploads")).unwrap_or_else(|err| {
+        panic!("create data directory {}: {err}", data_dir.display());
+    });
+    let db_path = resolve_database_file(&data_dir);
+    let conn = db::open(db_path).unwrap_or_else(|err| {
+        panic!("open database: {}", err.message);
+    });
+    let state = AppState {
+        data_dir,
+        db: Arc::new(Mutex::new(conn)),
+    };
+    json_router()
+        .merge(upload_router())
+        .fallback(web::fallback)
+        .with_state(state)
+}
+
+/// Resolve the on-disk data directory for the real server process.
+/// Tests pass an explicit directory to [`build_app`] and must not call this.
+fn resolve_database_file(data_dir: &Path) -> PathBuf {
+    let hearth = data_dir.join("hearth.db");
+    if hearth.exists() {
+        return hearth;
+    }
+    let legacy = data_dir.join("nas.db");
+    if legacy.exists() {
+        if try_rename_db_files(data_dir, "nas.db", "hearth.db") {
+            return hearth;
+        }
+        return legacy;
+    }
+    hearth
+}
+
+fn try_rename_db_files(data_dir: &Path, from: &str, to: &str) -> bool {
+    let from_path = data_dir.join(from);
+    let to_path = data_dir.join(to);
+    if std::fs::rename(&from_path, &to_path).is_err() {
+        return false;
+    }
+    for suffix in ["-wal", "-shm"] {
+        let from_side = data_dir.join(format!("{from}{suffix}"));
+        if from_side.exists() {
+            let _ = std::fs::rename(&from_side, data_dir.join(format!("{to}{suffix}")));
+        }
+    }
+    true
+}
+
+pub fn default_data_dir() -> PathBuf {
+    for key in ["HEARTH_DATA_DIR", "NAS_DATA_DIR"] {
+        if let Ok(value) = std::env::var(key) {
+            if !value.is_empty() {
+                return PathBuf::from(value);
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if contains_server_and_web(&cwd) {
+            return cwd.join("data");
+        }
+        if let Some(parent) = cwd.parent() {
+            if contains_server_and_web(parent) {
+                return parent.join("data");
+            }
+        }
+    }
+    executable_dir().join("data")
+}
+
+fn contains_server_and_web(dir: &Path) -> bool {
+    dir.join("server").is_dir() && dir.join("web").is_dir()
+}
+
+fn executable_dir() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn json_router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/setup/status", get(auth::setup_status))
+        .route("/api/v1/setup", post(auth::setup))
+        .route("/api/v1/login", post(auth::login))
+        .route("/api/v1/logout", post(auth::logout))
+        .route("/api/v1/me", get(auth::me))
+        .route("/api/v1/disks", get(disks::list))
+        .route("/api/v1/shares", get(files::list_shares).post(files::create_share))
+        .route(
+            "/api/v1/shares/{id}",
+            patch(files::patch_share).delete(files::delete_share),
+        )
+        .route("/api/v1/shares/{id}/files", get(files::list_files).delete(files::delete_files))
+        .route("/api/v1/shares/{id}/download", get(files::download))
+        .route("/api/v1/shares/{id}/mkdir", post(files::mkdir))
+        .route("/api/v1/shares/{id}/rename", post(files::rename))
+        .route("/api/v1/uploads", post(uploads::create_upload))
+        .route("/api/v1/uploads/{id}/complete", post(uploads::complete_upload))
+        .route(
+            "/api/v1/settings/backup",
+            get(backup::get_settings).put(backup::put_settings),
+        )
+        .route("/api/v1/backup/check", post(backup::check))
+        .route("/api/v1/backup/library", get(backup::library))
+        .layer(DefaultBodyLimit::max(SMALL_BODY))
+}
+
+fn upload_router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/shares/{id}/upload", post(files::upload))
+        .route("/api/v1/uploads/{id}", patch(uploads::patch_upload))
+        .route("/api/v1/backup/upload", post(backup::upload))
+        .layer(DefaultBodyLimit::max(LARGE_BODY))
+}

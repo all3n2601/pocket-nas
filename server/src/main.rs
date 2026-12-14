@@ -1,0 +1,34 @@
+use std::net::SocketAddr;
+
+#[tokio::main]
+async fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    let bind = ["HEARTH_BIND", "NAS_BIND"]
+        .into_iter()
+        .find_map(|key| {
+            std::env::var(key)
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        })
+        .unwrap_or_else(|| "0.0.0.0:8787".to_string());
+
+    let listener = tokio::net::TcpListener::bind(&bind)
+        .await
+        .unwrap_or_else(|err| panic!("failed to bind {bind}: {err}"));
+    let addr: SocketAddr = listener
+        .local_addr()
+        .unwrap_or_else(|err| panic!("failed to read local address: {err}"));
+    tracing::info!("listening on {addr}");
+
+    let app = hearth_server::build_app(hearth_server::default_data_dir());
+    axum::serve(listener, app)
+        .await
+        .unwrap_or_else(|err| panic!("server stopped: {err}"));
+}

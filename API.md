@@ -1,0 +1,480 @@
+# Hearth HTTP API
+
+Prefix: `/api/v1`
+
+Default bind: `0.0.0.0:8787` (`HEARTH_BIND` overrides, for example `127.0.0.1:8787`).
+
+This file is the contract. Servers and clients use these paths, field names, and status codes. Do not add a second spelling of a field. Do not hardcode drive letters. `E:` and `H:` are not special.
+
+JSON uses `Content-Type: application/json`. Errors are:
+
+```json
+{ "error": "short reason" }
+```
+
+Timestamps are RFC3339 UTC (`2026-06-02T15:04:05Z`). Sizes and ids that are integers are JSON numbers. Paths inside a share are relative, use `/`, and have no leading slash. The share root is `""`.
+
+## Auth
+
+No accounts exist until setup succeeds.
+
+- Browser: HTTP-only cookie `hearth_session`. Attributes: `HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`. Do not set `Secure` (the LAN may be plain HTTP). Do not put the token in `localStorage`.
+- Apps: `Authorization: Bearer <token>`.
+- Same account table for both.
+
+The raw token is 32 random bytes from `getrandom`, hex-encoded (64 lowercase hex chars). Store only `SHA-256` of the token (`sha2` crate) in SQLite. Hash the presented cookie or bearer token the same way before lookup. Sessions last 30 days.
+
+If both a cookie and a bearer token are sent, accept the request when either one is a live session. Logout deletes the presented session (or both when both are valid) and always sends `Set-Cookie: hearth_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`.
+
+Public routes (no session):
+
+- `GET /api/v1/setup/status`
+- `POST /api/v1/setup`
+- `POST /api/v1/login`
+- `POST /api/v1/logout` (always `204`; a missing session still clears the cookie and succeeds)
+
+Every other `/api/v1` route requires a session. Missing or dead session: `401` `{"error":"unauthorized"}`.
+
+Passwords: argon2 (`argon2` crate, default `Argon2` parameters). Never log passwords or tokens.
+
+## Data on disk
+
+SQLite file: `{data_dir}/hearth.db`. Partial uploads: `{data_dir}/uploads/{id}.partial`. Create `data_dir` at runtime.
+
+Resolve `data_dir` only for the real server process:
+
+1. `HEARTH_DATA_DIR` when it is non-empty.
+2. Else if the current directory contains `server` and `web`, use `{cwd}/data`.
+3. Else if the parent of the current directory contains `server` and `web`, use `{parent}/data`.
+4. Else `{directory of the executable}/data`.
+
+Tests call the app constructor with an explicit temporary directory. They must not use this default, must not create `{project}/data`, and must not write to any path outside that temp directory.
+
+Legacy installs may still have `nas.db` and browser cookies named `nas_session`. The server opens `nas.db` when `hearth.db` is missing, renames to `hearth.db` on startup when the file is not locked, and still accepts `nas_session` until users log in again (new cookies use `hearth_session`).
+
+The database schema:
+
+```sql
+CREATE TABLE users (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE shares (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  path TEXT NOT NULL,
+  writable INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE uploads (
+  id TEXT PRIMARY KEY,
+  share_id INTEGER NOT NULL,
+  directory TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  total_size INTEGER NOT NULL,
+  received INTEGER NOT NULL,
+  temp_path TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE backup_assets (
+  id INTEGER PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  device_name TEXT NOT NULL,
+  asset_id TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  taken_at TEXT NOT NULL,
+  relative_path TEXT NOT NULL,
+  share_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (device_id, asset_id)
+);
+```
+
+Settings keys: `backup_share_id`, `backup_folder`. Enable WAL and foreign keys.
+
+A share is `online` when its stored path exists and is a directory. A missing path is offline. The process keeps running. Offline shares still appear in `GET /shares`. File and backup writes against an offline share return `503` `{"error":"share offline"}`.
+
+## Objects
+
+```json
+{ "id": 1, "username": "ada" }
+```
+
+```json
+{
+  "id": 1,
+  "name": "Media",
+  "path": "D:\\Media",
+  "writable": true,
+  "online": true
+}
+```
+
+`path` is the canonical directory the owner chose, with the Windows `\\?\` prefix removed. `writable` and `online` are booleans.
+
+```json
+{
+  "name": "Media",
+  "path": "D:\\",
+  "total_bytes": 1000,
+  "free_bytes": 400,
+  "kind": "external",
+  "online": true
+}
+```
+
+`kind` is `"internal"`, `"external"`, or `"unknown"`.
+
+```json
+{
+  "path": "albums",
+  "entries": [
+    {
+      "name": "clip.mp4",
+      "path": "albums/clip.mp4",
+      "is_dir": false,
+      "size": 1048576,
+      "modified_at": "2026-06-02T15:04:05Z"
+    }
+  ]
+}
+```
+
+Directory entries use `"size": 0`. Sort directories first, then name, case-insensitive. `modified_at` comes from file metadata.
+
+```json
+{ "name": "photo (2).jpg", "path": "albums/photo (2).jpg", "size": 2048 }
+```
+
+```json
+{ "share_id": 1, "folder": "Camera" }
+```
+
+When backup has never been set, `share_id` and `folder` are JSON `null`.
+
+```json
+{
+  "asset_id": "A1",
+  "device_id": "phone-1",
+  "device_name": "Pixel",
+  "filename": "IMG.jpg",
+  "size": 10,
+  "taken_at": "2026-05-01T12:00:00Z",
+  "relative_path": "Camera/Pixel/2026/05/IMG.jpg"
+}
+```
+
+## Setup and session
+
+### `GET /api/v1/setup/status`
+
+`200` `{ "setup_required": true }` when the users table is empty, otherwise false.
+
+### `POST /api/v1/setup`
+
+Works only while setup is required. After that: `403` `{"error":"setup already completed"}`.
+
+```json
+{
+  "username": "ada",
+  "password": "correct horse",
+  "shares": [
+    { "name": "Media", "path": "/path/to/media", "writable": true }
+  ],
+  "backup": { "share_path": "/path/to/media", "folder": "Camera" }
+}
+```
+
+Rules:
+
+- `username`: trimmed, 1 to 64 characters, no control characters.
+- `password`: 8 to 200 characters.
+- `shares` has at least one item. Each `name` is trimmed, 1 to 80 characters. Each `path` must already exist, must be a directory, and must be a directory the process can open. Reject missing paths with `400`. Reject two shares that canonicalize to the same directory with `409`.
+- `backup.share_path` must be an existing directory and must canonicalize to one of the shares in this request. `backup.folder` is a relative folder name (see path jail). Empty, absolute, or escaping folders are `400`.
+- Do not create share directories. The owner picks directories that already exist.
+
+`201` with the auth object, and set the cookie:
+
+```json
+{ "token": "<64 hex chars>", "user": { "id": 1, "username": "ada" } }
+```
+
+### `POST /api/v1/login`
+
+```json
+{ "username": "ada", "password": "correct horse" }
+```
+
+`200` with the same auth object and the cookie. Unknown user or wrong password: `401` `{"error":"invalid credentials"}` (same body either way).
+
+### `POST /api/v1/logout`
+
+`204` empty body. Clear the cookie. Delete the presented session when there is one. Still `204` when the caller was already logged out.
+
+### `GET /api/v1/me`
+
+`200` `{ "id": 1, "username": "ada" }`.
+
+## Disks and shares
+
+### `GET /api/v1/disks`
+
+`200` array of disk objects the operating system reports right now. Listed disks are `"online": true`.
+
+Fields:
+
+- `name`: volume label or disk name when it is human-readable. When the OS name is a volume GUID or empty, use the mount path.
+- `path`: mount path.
+- `total_bytes`, `free_bytes`: from `sysinfo` (`total_space`, `available_space`).
+- `kind`: see below.
+- Do not invent disks. Do not treat any letter as special. Deduplicate by mount path.
+
+Kind:
+
+- On Windows, `sysinfo` often reports USB disks as fixed. Compile with the `windows` crate and query storage bus type for the mount. USB, SD, MMC, and 1394 are `"external"`. `DRIVE_REMOVABLE` and `DRIVE_CDROM` are `"external"`. ATA, SATA, NVMe, RAID, SAS, SCSI, virtual, and file-backed virtual are `"internal"`. `DRIVE_REMOTE` is `"unknown"`. When the bus query fails and the drive type is fixed, use `"unknown"` because a USB disk can look fixed.
+- On other systems, use `sysinfo` removable state or mount flags. Removable means `"external"`. A definite non-removable disk means `"internal"`. When the OS does not say, use `"unknown"`.
+
+### `GET /api/v1/shares`
+
+`200` array of share objects, oldest id first.
+
+### `POST /api/v1/shares`
+
+```json
+{ "name": "Media", "path": "/path/to/media", "writable": true }
+```
+
+Same name and path rules as setup. `201` share object.
+
+### `PATCH /api/v1/shares/:id`
+
+Any of `name`, `path`, `writable`. Omitted fields stay as they are. An empty object returns the current share. A new `path` must be an existing directory. Unknown id: `404`. `200` share object.
+
+### `DELETE /api/v1/shares/:id`
+
+`204`. Removes the row only. Does not delete files on the disk. Unknown id: `404`. Backup settings that still point at this id are left in place until the owner changes them. Backup upload then fails with `409` `{"error":"backup share is unavailable"}` when the share row is gone, or `503` when the directory is offline.
+
+### `GET /api/v1/settings/backup`
+
+`200` backup settings object.
+
+### `PUT /api/v1/settings/backup`
+
+```json
+{ "share_id": 1, "folder": "Camera" }
+```
+
+`share_id` must be an existing share. `folder` follows the path jail and may contain nested segments (`Photos/Phone`) but not `..`, a leading slash, or a drive letter. `200` backup settings object.
+
+## Path jail
+
+Every file path is relative to that share's root.
+
+1. Reject NUL.
+2. Turn `\` into `/`.
+3. Reject a leading `/`, a leading `~`, and a drive letter (`C:` or similar).
+4. Split on `/`. Skip empty segments and `.`. Reject `..`. Reject a segment that contains `:` or is otherwise not a single path segment.
+5. Join onto the share root. Canonicalize. On Windows, drop the `\\?\` prefix before the prefix check (`dunce` is fine).
+6. The canonical path must be the canonical share root or a path inside it. Component-wise prefix: a root of `...\share` must not accept `...\share2`.
+7. When the target does not exist yet (upload, mkdir, resumable complete), canonicalize the nearest existing parent and check that parent, then append the remaining single segments. Those remaining segments have already passed step 4.
+8. Follow symlinks via canonicalize. If the canonical path is outside the root, reject with `400` `{"error":"path escapes share"}`.
+
+Read-only shares (`writable: false`) reject upload, resumable upload, mkdir, rename, and delete with `403` `{"error":"share is read-only"}`. Backup upload writes through the backup share, so a read-only backup share is also `403`.
+
+## Files
+
+All of these require a session. `:id` is the share id. Unknown share: `404` `{"error":"share not found"}`. Offline share: `503` `{"error":"share offline"}`.
+
+### `GET /api/v1/shares/:id/files?path=`
+
+`path` missing or empty lists the share root. `200` file list object. Missing path: `404`. A path that is a file: `400`.
+
+### `GET /api/v1/shares/:id/download?path=`
+
+`path` is required and must be a file inside the share. Stream the bytes. `Content-Disposition: attachment` with `filename` and `filename*` (UTF-8). Guess a simple content type from the extension (`image/jpeg`, `image/png`, `image/gif`, `image/webp`, `video/mp4`, `video/quicktime`) and use `application/octet-stream` otherwise. Directory path: `400`.
+
+### `POST /api/v1/shares/:id/mkdir`
+
+```json
+{ "path": "albums/2026" }
+```
+
+Creates that directory inside the share, including missing parents that are still inside the jail. `201` `{ "path": "albums/2026" }`. Already exists: `409`.
+
+### `POST /api/v1/shares/:id/rename`
+
+```json
+{ "from": "a.jpg", "to": "b.jpg" }
+```
+
+Both values are relative paths inside the share. The destination parent must exist. This operation does **not** apply the collision rule. If the destination exists: `409`. `200` `{ "from": "a.jpg", "to": "b.jpg" }`.
+
+### `DELETE /api/v1/shares/:id/files?path=`
+
+`path` is required. Deletes a file, or a directory and its contents. Refuses the share root itself (`path` empty): `400`. `204`.
+
+### `POST /api/v1/shares/:id/upload`
+
+`multipart/form-data`, file field name `file` (one file). Query `path` is the destination directory inside the share. Missing or empty `path` means the share root.
+
+If that file name already exists in the destination directory, keep both by allocating `name (2).ext`, then `name (3).ext`, and so on. Split the extension at the last dot. A leading dot with no other dot is not an extension (`.gitignore` becomes `.gitignore (2)`). `archive.tar.gz` becomes `archive.tar (2).gz`. `README` becomes `README (2)`.
+
+`201` stored-file object. The name and `path` are the allocated ones.
+
+Raise the body limit on this route and on backup upload so a large photo or video is not cut off at the framework default (at least 512 MiB). JSON routes can stay small (2 MiB).
+
+## Resumable upload
+
+### `POST /api/v1/uploads`
+
+```json
+{
+  "share_id": 1,
+  "directory": "albums",
+  "filename": "clip.mp4",
+  "total_size": 1048576
+}
+```
+
+`directory` is relative (empty means the share root) and must jail to an existing directory inside the share. `filename` is a single segment. `total_size` is a non-negative integer.
+
+`201` `{ "id": "<hex>", "offset": 0 }`.
+
+Each call creates a new upload row and an empty temp file under the data directory. `id` is 16 random bytes, hex-encoded.
+
+### `PATCH /api/v1/uploads/:id`
+
+Raw body (not JSON, not multipart). Header `Upload-Offset` is required and must equal the number of bytes already stored. On mismatch: `409` `{"error":"offset mismatch"}`. A chunk that would pass `total_size`: `400`. Empty body: `400`. Append the bytes, update `received`.
+
+`200` `{ "id": "<id>", "offset": 4096 }`.
+
+Cap one chunk at 32 MiB.
+
+### `POST /api/v1/uploads/:id/complete`
+
+When `received != total_size`: `409` `{"error":"incomplete upload"}`. Move the temp file into the destination directory using the same collision rule as multipart upload. Delete the upload row. `200` stored-file object. Unknown id: `404`.
+
+## Photo backup
+
+Files land on the backup share at:
+
+```text
+{folder}/{device}/{year}/{month}/{filename}
+```
+
+- `folder` is the configured backup folder.
+- `device` is `device_name` reduced to one safe path segment (strip `\ / : * ? " < > |` and any `.` or `..` segment; if nothing remains, use `device`).
+- `year` and `month` come from `taken_at` in UTC (`2026`, `05`).
+- `filename` is one safe segment. Apply the collision rule when that name already exists.
+- Record `(device_id, asset_id)` in `backup_assets`. The next check skips it even if a person later deletes the file from disk.
+
+### `POST /api/v1/backup/check`
+
+```json
+{
+  "device_id": "phone-1",
+  "device_name": "Pixel",
+  "items": [
+    {
+      "asset_id": "A1",
+      "filename": "IMG.jpg",
+      "size": 10,
+      "taken_at": "2026-05-01T12:00:00Z"
+    }
+  ]
+}
+```
+
+`200` `{ "missing": ["A1"] }`. `missing` lists `asset_id` values that have no `backup_assets` row for that `device_id`, in request order. This route only reads SQLite. It does not require the backup disk to be online.
+
+### `POST /api/v1/backup/upload`
+
+`multipart/form-data` text fields `asset_id`, `device_id`, `device_name`, `filename`, `taken_at`, and file field `file`.
+
+`taken_at` must parse as RFC3339. When `(device_id, asset_id)` already exists: `200`
+
+```json
+{ "stored": false, "skipped": true, "path": "Camera/Pixel/2026/05/IMG.jpg" }
+```
+
+Do not write a second copy.
+
+When it is new: `201`
+
+```json
+{ "stored": true, "skipped": false, "path": "Camera/Pixel/2026/05/IMG.jpg" }
+```
+
+`path` is the relative path stored in `backup_assets`. Backup not configured: `409` `{"error":"backup is not configured"}`.
+
+### `GET /api/v1/backup/library`
+
+`200`
+
+```json
+{
+  "items": [
+    {
+      "asset_id": "A1",
+      "device_id": "phone-1",
+      "device_name": "Pixel",
+      "filename": "IMG.jpg",
+      "size": 10,
+      "taken_at": "2026-05-01T12:00:00Z",
+      "relative_path": "Camera/Pixel/2026/05/IMG.jpg"
+    }
+  ]
+}
+```
+
+Newest `taken_at` first.
+
+## Static web UI
+
+Serve the API and the web UI from the same process.
+
+- Prefer a `web/dist` directory on disk when `index.html` is there. Look, in order: `{cwd}/web/dist`, `{cwd}/../web/dist`, `{CARGO_MANIFEST_DIR}/../web/dist`, `{exe dir}/web/dist`, `{exe dir}/../web/dist`.
+- Also embed `web/dist` with `rust-embed` when that folder exists at compile time. When it does not exist, compilation must still succeed. `build.rs` should set a cfg only when `../web/dist/index.html` exists, and `cargo:rustc-check-cfg` must declare that cfg. `cargo run` after a later `npm run build` serves the new files from disk without requiring the embed to have been present at compile time.
+- When neither source exists, `GET /` returns plain text that the UI has not been built. The API still works.
+- Requests under `/api` are never served as files. Any other GET that does not match a file returns `index.html` so a refresh of the UI still loads.
+
+## Server behavior
+
+- Tracing via the `tracing` crate, formatted by `tracing-subscriber`. Log the bind address at startup. Do not log secrets.
+- One owner account. There is no registration route after setup.
+- Do not enable open CORS. The web UI is same-origin. Native apps are not subject to CORS.
+- A disk disappearing must not panic the server.
+
+## Tests the server must include
+
+Use `tempfile` directories only. Bind tests to `127.0.0.1:0` if a real socket is used. Never write to the machine's media disks.
+
+1. Path escape: a file that lives outside the share is not readable, writable, or deletable through `../`, mixed slashes, a URL-encoded `..`, an absolute path, or a canonical sibling whose name merely starts with the share directory name. When creating a symlink does not require extra privileges, a symlink inside the share that points outside is also rejected.
+2. Collision rename: uploading the same filename twice keeps both, and the second stored name is `name (2).ext`. The resumable complete path uses the same rule.
+3. Setup once: status is required, the first setup returns `201`, status is no longer required, the second setup returns `403`, login works, a wrong password returns `401`.
+4. Backup skip: check reports the asset missing, upload stores it under `{folder}/{device}/{year}/{month}/`, the next check does not list it, a second upload returns `skipped: true`, and a `device_name` of `../escape` does not create a file outside the share.
+5. A read-only share returns `403` for upload, mkdir, rename, and delete.
+
+## Client notes
+
+Web login and setup rely on the cookie (`credentials: "include"`). The Flutter app stores `token` from the auth object in secure storage and sends the bearer header. The web app must not depend on the token body.
+
+`POST /setup` is the only way to create the owner. The setup screen collects the shares and the backup target, then calls this route once.

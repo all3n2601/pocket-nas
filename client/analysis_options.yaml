@@ -1,0 +1,18 @@
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    prefer_const_constructors: true
+    prefer_const_declarations: true
+    avoid_print: true
+
+analyzer:
+  errors:
+    invalid_annotation_target: ignore
+    # material.dart is deprecated in this SDK, but package:material_ui is not shipped with it.
+    deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - macos/**

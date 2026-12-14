@@ -1,0 +1,356 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
+import '../models/models.dart';
+import 'hearth_api_error.dart';
+import 'token_storage.dart';
+
+String normalizeBaseUrl(String raw) {
+  var url = raw.trim();
+  if (url.endsWith('/')) {
+    url = url.substring(0, url.length - 1);
+  }
+  return url;
+}
+
+class HearthApi {
+  HearthApi({
+    required this.baseUrl,
+    String? token,
+    Dio? dio,
+    TokenStorage? tokenStorage,
+  })  : _token = token,
+        _dio = dio ?? Dio(),
+        _tokenStorage = tokenStorage ?? TokenStorage() {
+    _dio.options.connectTimeout = const Duration(seconds: 30);
+    _dio.options.receiveTimeout = const Duration(minutes: 30);
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          final t = _token;
+          if (t != null && t.isNotEmpty) {
+            options.headers['Authorization'] = 'Bearer $t';
+          }
+          handler.next(options);
+        },
+      ),
+    );
+  }
+
+  final Dio _dio;
+  final TokenStorage _tokenStorage;
+  String baseUrl;
+  String? _token;
+
+  String? get token => _token;
+
+  Future<void> loadTokenFromStorage() async {
+    _token = await _tokenStorage.read();
+  }
+
+  Future<void> persistToken(String? token) async {
+    _token = token;
+    if (token == null || token.isEmpty) {
+      await _tokenStorage.delete();
+    } else {
+      await _tokenStorage.write(token);
+    }
+  }
+
+  Future<AuthResult> login(String username, String password) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/login',
+        data: {'username': username, 'password': password},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      final auth = AuthResult.fromJson(response.data!);
+      await persistToken(auth.token);
+      return auth;
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<void> logout() async {
+    try {
+      await _dio.post<void>(
+        '$baseUrl/api/v1/logout',
+        options: Options(
+          validateStatus: (code) => code != null && code >= 200 && code < 300,
+        ),
+      );
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    } finally {
+      await persistToken(null);
+    }
+  }
+
+  Future<HearthUser> me() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/me',
+      );
+      return HearthUser.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<List<HearthDisk>> listDisks() async {
+    try {
+      final response = await _dio.get<List<dynamic>>(
+        '$baseUrl/api/v1/disks',
+      );
+      return response.data!
+          .map((e) => HearthDisk.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<List<HearthShare>> listShares() async {
+    try {
+      final response = await _dio.get<List<dynamic>>(
+        '$baseUrl/api/v1/shares',
+      );
+      return response.data!
+          .map((e) => HearthShare.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<FileListResult> listFiles(int shareId, {String path = ''}) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/shares/$shareId/files',
+        queryParameters: {'path': path},
+      );
+      return FileListResult.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<StoredFile> uploadFile({
+    required int shareId,
+    required String directory,
+    required String filePath,
+    required String filename,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    try {
+      final form = FormData.fromMap({
+        'file': await MultipartFile.fromFile(filePath, filename: filename),
+      });
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/shares/$shareId/upload',
+        data: form,
+        queryParameters: {'path': directory},
+        onSendProgress: onProgress,
+      );
+      return StoredFile.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  static const resumableThreshold = 8 * 1024 * 1024;
+  static const chunkSize = 4 * 1024 * 1024;
+
+  Future<StoredFile> uploadFileResumable({
+    required int shareId,
+    required String directory,
+    required String filePath,
+    required String filename,
+    required int totalSize,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    try {
+      final created = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/uploads',
+        data: {
+          'share_id': shareId,
+          'directory': directory,
+          'filename': filename,
+          'total_size': totalSize,
+        },
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      final uploadId = created.data!['id'] as String;
+      var offset = created.data!['offset'] as int? ?? 0;
+
+      final bytes = await _readFileBytes(filePath);
+      while (offset < totalSize) {
+        final end = (offset + chunkSize < totalSize)
+            ? offset + chunkSize
+            : totalSize;
+        final chunk = bytes.sublist(offset, end);
+        final patched = await _dio.patch<Map<String, dynamic>>(
+          '$baseUrl/api/v1/uploads/$uploadId',
+          data: chunk,
+          options: Options(
+            headers: {
+              'Upload-Offset': offset.toString(),
+              Headers.contentTypeHeader: 'application/octet-stream',
+            },
+            contentType: 'application/octet-stream',
+          ),
+        );
+        offset = patched.data!['offset'] as int;
+        onProgress?.call(offset, totalSize);
+      }
+
+      final completed = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/uploads/$uploadId/complete',
+      );
+      return StoredFile.fromJson(completed.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<Uint8List> _readFileBytes(String path) async {
+    return File(path).readAsBytes();
+  }
+
+  final Map<String, Uint8List> _previewCache = {};
+
+  Future<Uint8List> fetchPreview({
+    required int shareId,
+    required String path,
+  }) async {
+    final key = '$shareId:$path';
+    final cached = _previewCache[key];
+    if (cached != null) {
+      return cached;
+    }
+    try {
+      final response = await _dio.get<List<int>>(
+        '$baseUrl/api/v1/shares/$shareId/download',
+        queryParameters: {'path': path, 'inline': true},
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = Uint8List.fromList(response.data ?? const []);
+      if (_previewCache.length > 80) {
+        _previewCache.clear();
+      }
+      _previewCache[key] = bytes;
+      return bytes;
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<String> downloadFile({
+    required int shareId,
+    required String path,
+    required String savePath,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    try {
+      await _dio.download(
+        '$baseUrl/api/v1/shares/$shareId/download',
+        savePath,
+        queryParameters: {'path': path},
+        onReceiveProgress: onProgress,
+      );
+      return savePath;
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<String> mkdir(int shareId, String path) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/shares/$shareId/mkdir',
+        data: {'path': path},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return response.data!['path'] as String;
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<void> rename(int shareId, String from, String to) async {
+    try {
+      await _dio.post<void>(
+        '$baseUrl/api/v1/shares/$shareId/rename',
+        data: {'from': from, 'to': to},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<void> deletePath(int shareId, String path) async {
+    try {
+      await _dio.delete<void>(
+        '$baseUrl/api/v1/shares/$shareId/files',
+        queryParameters: {'path': path},
+      );
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<List<String>> backupCheck({
+    required String deviceId,
+    required String deviceName,
+    required List<BackupCheckItem> items,
+  }) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/backup/check',
+        data: {
+          'device_id': deviceId,
+          'device_name': deviceName,
+          'items': items.map((e) => e.toJson()).toList(),
+        },
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      final missing = response.data!['missing'] as List<dynamic>;
+      return missing.map((e) => e as String).toList();
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> backupUpload({
+    required String assetId,
+    required String deviceId,
+    required String deviceName,
+    required String filename,
+    required String takenAt,
+    required String filePath,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    try {
+      final form = FormData.fromMap({
+        'asset_id': assetId,
+        'device_id': deviceId,
+        'device_name': deviceName,
+        'filename': filename,
+        'taken_at': takenAt,
+        'file': await MultipartFile.fromFile(filePath, filename: filename),
+      });
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/backup/upload',
+        data: form,
+        onSendProgress: onProgress,
+      );
+      return response.data!;
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+}

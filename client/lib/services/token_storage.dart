@@ -1,0 +1,31 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+class TokenStorage {
+  TokenStorage({FlutterSecureStorage? storage})
+      : _storage = storage ?? const FlutterSecureStorage();
+
+  static const _key = 'hearth_bearer_token';
+  static const _legacyKey = 'nas_bearer_token';
+
+  final FlutterSecureStorage _storage;
+
+  Future<String?> read() async {
+    final token = await _storage.read(key: _key);
+    if (token != null && token.isNotEmpty) {
+      return token;
+    }
+    final legacy = await _storage.read(key: _legacyKey);
+    if (legacy != null && legacy.isNotEmpty) {
+      await _storage.write(key: _key, value: legacy);
+      await _storage.delete(key: _legacyKey);
+    }
+    return legacy;
+  }
+
+  Future<void> write(String token) => _storage.write(key: _key, value: token);
+
+  Future<void> delete() async {
+    await _storage.delete(key: _key);
+    await _storage.delete(key: _legacyKey);
+  }
+}
