@@ -375,6 +375,10 @@ pub fn content_type_for(filename: &str) -> &'static str {
         "video/mp4"
     } else if lower.ends_with(".mov") {
         "video/quicktime"
+    } else if lower.ends_with(".webm") {
+        "video/webm"
+    } else if lower.ends_with(".m4v") {
+        "video/x-m4v"
     } else {
         "application/octet-stream"
     }

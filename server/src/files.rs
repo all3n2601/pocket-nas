@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::io::SeekFrom;
 use std::path::Path;
 
 use axum::body::Body;
@@ -7,13 +8,14 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::Json;
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio_util::io::ReaderStream;
 
 use crate::auth;
 use crate::db::{self, ShareRecord};
 use crate::error::AppJson;
 use crate::paths::{self, Resolved};
+use crate::range::{parse_range, RangeOutcome};
 use crate::{error::ApiError, AppState};
 
 #[derive(Debug, Serialize)]
@@ -285,19 +287,25 @@ pub async fn download(
         return Err(ApiError::bad("not a file"));
     }
     let resolved = paths::resolve_existing_file(Path::new(&share.path), &rel)?;
-    let file = tokio::fs::File::open(&resolved.absolute).await?;
-    let meta = file.metadata().await?;
+    let mut file = tokio::fs::File::open(&resolved.absolute).await?;
+    let len = file.metadata().await?.len();
     let filename = resolved
         .relative
         .rsplit('/')
         .next()
         .unwrap_or("download")
         .to_string();
-    let stream = ReaderStream::new(file);
-    let body = Body::from_stream(stream);
     let preview = query.inline && is_previewable(&filename);
-    Response::builder()
-        .status(StatusCode::OK)
+
+    // A conditional range (`If-Range`) is not supported: answer it with the whole file.
+    let outcome = if headers.contains_key(header::IF_RANGE) {
+        RangeOutcome::Full
+    } else {
+        parse_range(headers.get(header::RANGE).and_then(|v| v.to_str().ok()), len)
+    };
+
+    let builder = Response::builder()
+        .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CONTENT_TYPE, paths::content_type_for(&filename))
         .header(
             header::CONTENT_DISPOSITION,
@@ -306,10 +314,28 @@ pub async fn download(
             } else {
                 paths::content_disposition(&filename)
             },
-        )
-        .header(header::CONTENT_LENGTH, meta.len())
-        .body(body)
-        .map_err(|_| ApiError::internal())
+        );
+    let response = match outcome {
+        RangeOutcome::Full => builder
+            .status(StatusCode::OK)
+            .header(header::CONTENT_LENGTH, len)
+            .body(Body::from_stream(ReaderStream::new(file))),
+        RangeOutcome::Partial { start, end } => {
+            let count = end - start + 1;
+            file.seek(SeekFrom::Start(start)).await?;
+            builder
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"))
+                .header(header::CONTENT_LENGTH, count)
+                .body(Body::from_stream(ReaderStream::new(file.take(count))))
+        }
+        RangeOutcome::Unsatisfiable => Response::builder()
+            .status(StatusCode::RANGE_NOT_SATISFIABLE)
+            .header(header::CONTENT_RANGE, format!("bytes */{len}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"range not satisfiable"}"#)),
+    };
+    response.map_err(|_| ApiError::internal())
 }
 
 fn is_previewable(filename: &str) -> bool {

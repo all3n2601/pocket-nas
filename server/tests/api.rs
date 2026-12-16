@@ -1145,3 +1145,173 @@ async fn concurrent_restores_of_the_same_name_never_overwrite_each_other() {
     let expected: Vec<String> = (0..8).map(|n| format!("file-{n}")).collect();
     assert_eq!(contents, expected, "every restored file must survive");
 }
+
+// ---- Range requests on download ----
+
+const CLIP_LEN: usize = 2 * 1024 * 1024;
+
+fn clip_bytes() -> Vec<u8> {
+    (0..CLIP_LEN).map(|i| (i % 251) as u8).collect()
+}
+
+async fn clip_server() -> (tempfile::TempDir, Running) {
+    let (dir, server) = fresh_server().await;
+    std::fs::write(share_dir(&dir).join("clip.mp4"), clip_bytes()).unwrap();
+    (dir, server)
+}
+
+async fn get_clip(server: &Running, range: Option<&str>, extra: &[(&str, &str)], query_path: &str) -> reqwest::Response {
+    let mut request = server
+        .client
+        .get(format!("{}/api/v1/shares/1/download", server.base))
+        .query(&[("path", query_path)]);
+    if let Some(range) = range {
+        request = request.header("Range", range);
+    }
+    for (name, value) in extra {
+        request = request.header(*name, *value);
+    }
+    request.send().await.unwrap()
+}
+
+fn header(response: &reqwest::Response, name: &str) -> String {
+    response.headers().get(name).map(|v| v.to_str().unwrap().to_string()).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn download_advertises_ranges() {
+    let (_dir, server) = clip_server().await;
+    let response = get_clip(&server, None, &[], "clip.mp4").await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(header(&response, "accept-ranges"), "bytes");
+    assert_eq!(header(&response, "content-length"), CLIP_LEN.to_string());
+    assert_eq!(response.bytes().await.unwrap().to_vec(), clip_bytes());
+}
+
+#[tokio::test]
+async fn range_returns_partial_content() {
+    let (_dir, server) = clip_server().await;
+    let response = get_clip(&server, Some("bytes=100-199"), &[], "clip.mp4").await;
+    assert_eq!(response.status(), 206);
+    assert_eq!(header(&response, "content-range"), format!("bytes 100-199/{CLIP_LEN}"));
+    assert_eq!(header(&response, "content-length"), "100");
+    assert_eq!(header(&response, "accept-ranges"), "bytes");
+    assert_eq!(response.bytes().await.unwrap().to_vec(), clip_bytes()[100..=199].to_vec());
+}
+
+#[tokio::test]
+async fn open_ended_and_suffix_ranges() {
+    let (_dir, server) = clip_server().await;
+    let tail = get_clip(&server, Some("bytes=2097000-"), &[], "clip.mp4").await;
+    assert_eq!(tail.status(), 206);
+    assert_eq!(tail.bytes().await.unwrap().to_vec(), clip_bytes()[2_097_000..].to_vec());
+    let last = get_clip(&server, Some("bytes=-10"), &[], "clip.mp4").await;
+    assert_eq!(last.status(), 206);
+    assert_eq!(header(&last, "content-range"), format!("bytes {}-{}/{CLIP_LEN}", CLIP_LEN - 10, CLIP_LEN - 1));
+    assert_eq!(last.bytes().await.unwrap().to_vec(), clip_bytes()[CLIP_LEN - 10..].to_vec());
+}
+
+#[tokio::test]
+async fn probe_range_returns_two_bytes() {
+    let (_dir, server) = clip_server().await;
+    let response = get_clip(&server, Some("bytes=0-1"), &[], "clip.mp4").await;
+    assert_eq!(response.status(), 206);
+    assert_eq!(header(&response, "content-range"), format!("bytes 0-1/{CLIP_LEN}"));
+    assert_eq!(response.bytes().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn range_end_is_clamped() {
+    let (_dir, server) = clip_server().await;
+    let response = get_clip(&server, Some("bytes=2097100-9999999"), &[], "clip.mp4").await;
+    assert_eq!(response.status(), 206);
+    assert_eq!(header(&response, "content-range"), format!("bytes 2097100-{}/{CLIP_LEN}", CLIP_LEN - 1));
+    assert_eq!(response.bytes().await.unwrap().len(), CLIP_LEN - 2_097_100);
+}
+
+#[tokio::test]
+async fn range_past_end_is_416() {
+    let (_dir, server) = clip_server().await;
+    let response = get_clip(&server, Some("bytes=3000000-"), &[], "clip.mp4").await;
+    assert_eq!(response.status(), 416);
+    assert_eq!(header(&response, "content-range"), format!("bytes */{CLIP_LEN}"));
+    let body: serde_json::Value = response.json().await.unwrap();
+    assert!(body["error"].is_string());
+}
+
+#[tokio::test]
+async fn malformed_and_multi_range_fall_back_to_full() {
+    let (_dir, server) = clip_server().await;
+    for range in ["bytes=9-5", "bytes=0-1,5-6", "items=0-1"] {
+        let response = get_clip(&server, Some(range), &[], "clip.mp4").await;
+        assert_eq!(response.status(), 200, "{range}");
+        assert_eq!(header(&response, "content-length"), CLIP_LEN.to_string(), "{range}");
+    }
+}
+
+#[tokio::test]
+async fn if_range_falls_back_to_full() {
+    let (_dir, server) = clip_server().await;
+    let response = get_clip(&server, Some("bytes=0-9"), &[("If-Range", "\"x\"")], "clip.mp4").await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(header(&response, "content-length"), CLIP_LEN.to_string());
+}
+
+#[tokio::test]
+async fn empty_file_range_is_416() {
+    let (dir, server) = fresh_server().await;
+    std::fs::write(share_dir(&dir).join("empty.mp4"), b"").unwrap();
+    let plain = get_clip(&server, None, &[], "empty.mp4").await;
+    assert_eq!(plain.status(), 200);
+    assert_eq!(header(&plain, "content-length"), "0");
+    let ranged = get_clip(&server, Some("bytes=0-"), &[], "empty.mp4").await;
+    assert_eq!(ranged.status(), 416);
+    assert_eq!(header(&ranged, "content-range"), "bytes */0");
+}
+
+#[tokio::test]
+async fn range_keeps_headers() {
+    let (_dir, server) = clip_server().await;
+    let response = server
+        .client
+        .get(format!("{}/api/v1/shares/1/download", server.base))
+        .query(&[("path", "clip.mp4"), ("inline", "true")])
+        .header("Range", "bytes=0-9")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 206);
+    assert_eq!(header(&response, "content-type"), "video/mp4");
+    assert!(header(&response, "content-disposition").starts_with("inline"));
+}
+
+#[tokio::test]
+async fn range_requires_login() {
+    let (_dir, server) = clip_server().await;
+    let response = reqwest::Client::new()
+        .get(format!("{}/api/v1/shares/1/download", server.base))
+        .query(&[("path", "clip.mp4")])
+        .header("Range", "bytes=0-9")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 401);
+}
+
+#[tokio::test]
+async fn range_cannot_reach_the_trash_folder() {
+    let (_dir, server) = clip_server().await;
+    let plain = get_clip(&server, None, &[], ".hearth-trash/x").await;
+    let ranged = get_clip(&server, Some("bytes=0-9"), &[], ".hearth-trash/x").await;
+    assert_eq!(plain.status(), 400);
+    assert_eq!(ranged.status(), 400);
+}
+
+#[tokio::test]
+async fn webm_and_m4v_have_video_types() {
+    let (dir, server) = fresh_server().await;
+    std::fs::write(share_dir(&dir).join("a.webm"), b"x").unwrap();
+    std::fs::write(share_dir(&dir).join("b.m4v"), b"x").unwrap();
+    assert_eq!(header(&get_clip(&server, None, &[], "a.webm").await, "content-type"), "video/webm");
+    assert_eq!(header(&get_clip(&server, None, &[], "b.m4v").await, "content-type"), "video/x-m4v");
+}

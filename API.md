@@ -373,7 +373,9 @@ All of these require a session. `:id` is the share id. Unknown share: `404` `{"e
 
 ### `GET /api/v1/shares/:id/download?path=`
 
-`path` is required and must be a file inside the share. Stream the bytes. `Content-Disposition: attachment` with `filename` and `filename*` (UTF-8). Guess a simple content type from the extension (`image/jpeg`, `image/png`, `image/gif`, `image/webp`, `video/mp4`, `video/quicktime`) and use `application/octet-stream` otherwise. Directory path: `400`.
+`path` is required and must be a file inside the share. Stream the bytes. `Content-Disposition: attachment` with `filename` and `filename*` (UTF-8). Guess a simple content type from the extension (`image/jpeg`, `image/png`, `image/gif`, `image/webp`, `video/mp4`, `video/quicktime`, `video/webm`, `video/x-m4v`) and use `application/octet-stream` otherwise. Directory path: `400`.
+
+Every response carries `Accept-Ranges: bytes`, so players can seek without downloading the whole file. A request with a single `Range: bytes=a-b`, `bytes=a-` or `bytes=-n` header answers `206 Partial Content` with `Content-Range: bytes a-b/total` and only those bytes (an end past the file is clamped). A range that starts at or after the end of the file, `bytes=-0`, or any range on an empty file answers `416` with `Content-Range: bytes */total`. A malformed range, several ranges (`bytes=0-1,5-6`), another unit, or a request that also sends `If-Range` is ignored and answers the whole file with `200`. Login, share and path rules are the same for ranged requests.
 
 ### `POST /api/v1/shares/:id/mkdir`
 
