@@ -605,6 +605,22 @@ Only files of at least 1,024 bytes that share their size with another file (in a
 
 A group is two or more files with identical content, verified by the whole-file hash and still matching the index (an edited file drops out until the next scan). `files` is newest first. `wasted` is `size × (files − 1)`. Groups are sorted by `wasted`, largest first, at most 200; `wasted_bytes` totals all groups, not only those returned. `scanned_at` is `null` until the first scan after the server starts. While `scanning` is true, `done` and `total` show progress.
 
+### `POST /api/v1/housekeeping/clean`
+
+Moves the chosen files and folders to the trash (the same 30-day recycle bin as an ordinary delete, so they can be restored). Nothing is deleted permanently.
+
+```json
+{ "items": [{ "share_id": 1, "path": "Docs/~$c.docx" }, { "share_id": 1, "path": "EmptyDir" }] }
+```
+
+`items` must hold 1 to 500 entries, otherwise `400`. Each item goes through the same checks as `DELETE /shares/:id/files`: the share must be online and writable, the path must stay inside the share, the share root and the reserved trash folder name are refused. Items are handled independently, so one failure never stops the rest. `200`:
+
+```json
+{ "trashed": 1, "failed": [{ "share_id": 1, "path": "EmptyDir", "error": "folder is not empty" }] }
+```
+
+`error` is the same short message the single-item calls use (for example `share is read-only`, `not found`, `path escapes share`). A folder is trashed only if it is still empty on disk, because the index can be minutes old; set `"allow_non_empty": true` on an item to trash a folder together with its contents. Asking for the same path twice trashes it once and reports the second as not found.
+
 ## Photo backup
 
 Files land on the backup share at:

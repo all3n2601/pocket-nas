@@ -1965,3 +1965,190 @@ async fn duplicate_endpoints_require_login() {
     assert_eq!(anon.get(format!("{}/api/v1/housekeeping/duplicates", server.base)).send().await.unwrap().status(), 401);
     assert_eq!(anon.post(format!("{}/api/v1/housekeeping/duplicates/scan", server.base)).send().await.unwrap().status(), 401);
 }
+
+// ---- Clean up ----
+
+async fn clean(server: &Running, items: serde_json::Value) -> reqwest::Response {
+    server.client.post(format!("{}/api/v1/housekeeping/clean", server.base)).json(&serde_json::json!({ "items": items })).send().await.unwrap()
+}
+
+async fn clean_ok(server: &Running, items: serde_json::Value) -> serde_json::Value {
+    let response = clean(server, items).await;
+    assert_eq!(response.status(), 200);
+    response.json().await.unwrap()
+}
+
+fn failed_paths(body: &serde_json::Value) -> Vec<(String, String)> {
+    body["failed"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap().to_string(), f["error"].as_str().unwrap().to_string())).collect()
+}
+
+async fn trash_names(server: &Running) -> Vec<String> {
+    let body = get_json(server, "/api/v1/trash").await;
+    let mut names: Vec<String> = body["items"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn clean_moves_items_to_the_trash() {
+    let (dir, server) = tidy_server().await;
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "a.jpg" }, { "share_id": 1, "path": "Docs/c.txt" }])).await;
+    assert_eq!(body["trashed"], 2);
+    assert!(body["failed"].as_array().unwrap().is_empty());
+    assert!(!share_dir(&dir).join("a.jpg").exists());
+    assert!(!share_dir(&dir).join("Docs/c.txt").exists());
+    assert!(share_dir(&dir).join("b.mp4").exists());
+    assert_eq!(trash_names(&server).await, vec!["a.jpg", "c.txt"]);
+}
+
+#[tokio::test]
+async fn cleaned_items_can_be_restored() {
+    let (dir, server) = tidy_server().await;
+    clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "a.jpg" }])).await;
+    let trash = get_json(&server, "/api/v1/trash").await;
+    let id = trash["items"][0]["id"].as_str().unwrap().to_string();
+    let restored = server.client.post(format!("{}/api/v1/trash/{id}/restore", server.base)).send().await.unwrap();
+    assert_eq!(restored.status(), 200);
+    assert!(share_dir(&dir).join("a.jpg").exists());
+}
+
+#[tokio::test]
+async fn clean_requires_login() {
+    let (_dir, server) = tidy_server().await;
+    let response = reqwest::Client::new()
+        .post(format!("{}/api/v1/housekeeping/clean", server.base))
+        .json(&serde_json::json!({ "items": [{ "share_id": 1, "path": "a.jpg" }] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 401);
+}
+
+#[tokio::test]
+async fn empty_and_oversized_item_lists_are_400() {
+    let (_dir, server) = tidy_server().await;
+    assert_eq!(clean(&server, serde_json::json!([])).await.status(), 400);
+    let many: Vec<_> = (0..501).map(|i| serde_json::json!({ "share_id": 1, "path": format!("x{i}") })).collect();
+    assert_eq!(clean(&server, serde_json::json!(many)).await.status(), 400);
+    let exactly: Vec<_> = (0..500).map(|i| serde_json::json!({ "share_id": 1, "path": format!("x{i}") })).collect();
+    let body = clean_ok(&server, serde_json::json!(exactly)).await;
+    assert_eq!(body["failed"].as_array().unwrap().len(), 500, "500 is allowed; each missing file is reported");
+}
+
+#[tokio::test]
+async fn read_only_share_item_fails_but_others_succeed() {
+    let (dir, server) = tidy_server().await;
+    let second = dir.path().join("ro");
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(second.join("keep.txt"), "x").unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "ReadOnly", "path": second, "writable": false }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 2, "path": "keep.txt" }, { "share_id": 1, "path": "a.jpg" }])).await;
+    assert_eq!(body["trashed"], 1);
+    assert_eq!(failed_paths(&body), vec![("keep.txt".to_string(), "share is read-only".to_string())]);
+    assert!(second.join("keep.txt").exists());
+}
+
+#[tokio::test]
+async fn unknown_share_and_missing_path_are_reported() {
+    let (_dir, server) = tidy_server().await;
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 99, "path": "a.jpg" }, { "share_id": 1, "path": "nope.txt" }])).await;
+    assert_eq!(body["trashed"], 0);
+    let failed = failed_paths(&body);
+    assert_eq!(failed.len(), 2);
+    assert!(failed.iter().all(|(_, error)| !error.is_empty()));
+}
+
+#[tokio::test]
+async fn unsafe_paths_are_refused() {
+    let (dir, server) = tidy_server().await;
+    std::fs::create_dir_all(share_dir(&dir).join(".hearth-trash/abc")).unwrap();
+    std::fs::write(share_dir(&dir).join(".hearth-trash/abc/x"), "x").unwrap();
+    let outside = dir.path().join("outside.txt");
+    std::fs::write(&outside, "keep me").unwrap();
+    let body = clean_ok(
+        &server,
+        serde_json::json!([
+            { "share_id": 1, "path": "" },
+            { "share_id": 1, "path": ".hearth-trash/abc/x" },
+            { "share_id": 1, "path": "../outside.txt" },
+            { "share_id": 1, "path": "Docs/../../outside.txt" }
+        ]),
+    )
+    .await;
+    assert_eq!(body["trashed"], 0);
+    assert_eq!(body["failed"].as_array().unwrap().len(), 4);
+    assert!(outside.exists());
+    assert!(share_dir(&dir).join(".hearth-trash/abc/x").exists());
+}
+
+#[tokio::test]
+async fn partial_failure_still_trashes_the_rest() {
+    let (dir, server) = tidy_server().await;
+    let body = clean_ok(
+        &server,
+        serde_json::json!([
+            { "share_id": 1, "path": "a.jpg" },
+            { "share_id": 1, "path": "missing.txt" },
+            { "share_id": 1, "path": "" },
+            { "share_id": 1, "path": "b.mp4" }
+        ]),
+    )
+    .await;
+    assert_eq!(body["trashed"], 2);
+    let failed: Vec<String> = failed_paths(&body).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(failed, vec!["missing.txt", ""]);
+    assert!(!share_dir(&dir).join("a.jpg").exists() && !share_dir(&dir).join("b.mp4").exists());
+}
+
+#[tokio::test]
+async fn an_empty_folder_is_trashed() {
+    let (dir, server) = tidy_server().await;
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "EmptyDir" }])).await;
+    assert_eq!(body["trashed"], 1);
+    assert!(!share_dir(&dir).join("EmptyDir").exists());
+    assert_eq!(trash_names(&server).await, vec!["EmptyDir"]);
+}
+
+#[tokio::test]
+async fn empty_folder_that_filled_up_is_refused() {
+    let (dir, server) = tidy_server().await;
+    // It was empty when the index last looked; now it holds a file.
+    std::fs::write(share_dir(&dir).join("EmptyDir/new.txt"), "precious").unwrap();
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "EmptyDir" }])).await;
+    assert_eq!(body["trashed"], 0);
+    assert_eq!(failed_paths(&body), vec![("EmptyDir".to_string(), "folder is not empty".to_string())]);
+    assert_eq!(std::fs::read_to_string(share_dir(&dir).join("EmptyDir/new.txt")).unwrap(), "precious");
+}
+
+#[tokio::test]
+async fn allow_non_empty_trashes_a_folder_with_its_contents() {
+    let (dir, server) = tidy_server().await;
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "Docs", "allow_non_empty": true }])).await;
+    assert_eq!(body["trashed"], 1);
+    assert!(!share_dir(&dir).join("Docs").exists());
+    assert_eq!(trash_names(&server).await, vec!["Docs"]);
+}
+
+#[tokio::test]
+async fn the_same_item_twice_is_trashed_once() {
+    let (_dir, server) = tidy_server().await;
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "a.jpg" }, { "share_id": 1, "path": "a.jpg" }])).await;
+    assert_eq!(body["trashed"], 1);
+    assert_eq!(body["failed"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn cleaned_files_leave_search_after_a_rescan() {
+    let (_dir, server) = tidy_server().await;
+    assert!(names(&search(&server, &[("q", "b")]).await).contains(&"b.mp4".to_string()));
+    clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "b.mp4" }])).await;
+    rescan(&server).await;
+    assert!(!names(&search(&server, &[("q", "b")]).await).contains(&"b.mp4".to_string()));
+}

@@ -355,7 +355,7 @@ pub fn should_touch(method: &Method, path: &str, status: StatusCode) -> bool {
         return true;
     }
     // First-run setup creates the first shares.
-    *method == Method::POST && (path == "/api/v1/backup/upload" || path == "/api/v1/setup")
+    *method == Method::POST && matches!(path, "/api/v1/backup/upload" | "/api/v1/setup" | "/api/v1/housekeeping/clean")
 }
 
 /// Middleware: tells the indexer after every successful file-changing request.
@@ -706,6 +706,7 @@ mod tests {
             (M::POST, "/api/v1/trash/abc/restore", 200),
             (M::POST, "/api/v1/backup/upload", 201),
             (M::POST, "/api/v1/setup", 201),
+            (M::POST, "/api/v1/housekeeping/clean", 200),
         ];
         for (method, path, status) in yes {
             assert!(should_touch(&method, path, StatusCode::from_u16(status).unwrap()), "{method} {path}");

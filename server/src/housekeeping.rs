@@ -1,14 +1,16 @@
 //! Storage overview and junk finder, answered from the file index.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::Json;
+use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::error::{db_err, ApiError};
-use crate::{auth, AppState};
+use crate::error::{db_err, ApiError, AppJson};
+use crate::{auth, paths, trash, AppState};
 
 pub const OS_JUNK: &str = "os-junk";
 pub const TEMP: &str = "temp";
@@ -95,6 +97,56 @@ pub async fn summary(State(state): State<AppState>, headers: HeaderMap) -> Resul
         Ok(json!({ "files": files, "bytes": bytes, "by_kind": by_kind, "shares": shares }))
     })?;
     Ok(Json(body))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CleanItem {
+    share_id: i64,
+    path: String,
+    /// Trash a folder even if it has contents. Left unset for folders from the empty-folders group.
+    #[serde(default)]
+    allow_non_empty: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CleanBody {
+    items: Vec<CleanItem>,
+}
+
+const MAX_CLEAN_ITEMS: usize = 500;
+
+/// Moves one item to its share's trash through the same checks as an ordinary delete.
+fn clean_one(state: &AppState, item: &CleanItem) -> Result<(), ApiError> {
+    let share = state.open_share(item.share_id, true)?;
+    if item.path.is_empty() || paths::normalize_relative(&item.path)?.is_empty() {
+        return Err(ApiError::bad("cannot clean share root"));
+    }
+    let resolved = paths::resolve_in_share(Path::new(&share.path), &item.path, true)?;
+    if resolved.relative.is_empty() {
+        return Err(ApiError::bad("cannot clean share root"));
+    }
+    // The index may be minutes old: a folder that was empty then can hold something now.
+    let meta = std::fs::symlink_metadata(&resolved.lexical)?;
+    if meta.is_dir() && !item.allow_non_empty && std::fs::read_dir(&resolved.lexical)?.next().is_some() {
+        return Err(ApiError::conflict("folder is not empty"));
+    }
+    trash::move_to_trash(state, &share, &resolved.relative, &resolved.lexical)
+}
+
+pub async fn clean(State(state): State<AppState>, headers: HeaderMap, AppJson(body): AppJson<CleanBody>) -> Result<Json<Value>, ApiError> {
+    auth::require(&state, &headers)?;
+    if body.items.is_empty() || body.items.len() > MAX_CLEAN_ITEMS {
+        return Err(ApiError::bad("send between 1 and 500 items"));
+    }
+    let mut trashed = 0usize;
+    let mut failed = Vec::new();
+    for item in &body.items {
+        match clean_one(&state, item) {
+            Ok(()) => trashed += 1,
+            Err(err) => failed.push(json!({ "share_id": item.share_id, "path": item.path, "error": err.message })),
+        }
+    }
+    Ok(Json(json!({ "trashed": trashed, "failed": failed })))
 }
 
 pub async fn junk(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
