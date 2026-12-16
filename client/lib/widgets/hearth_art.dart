@@ -2,259 +2,218 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-class HearthMark extends StatelessWidget {
-  const HearthMark({super.key, this.size = 36, this.color = const Color(0xFF2F6FED)});
+import '../theme/hearth_theme.dart';
+
+/// Used share of a disk as 0-100. Anything that is not a finite, positive total
+/// reads as 0 so rings never draw NaN or negative arcs.
+double ringPercent(num used, num total) {
+  if (!used.isFinite || !total.isFinite || total <= 0) return 0;
+  return (used / total * 100).clamp(0, 100).toDouble();
+}
+
+Path _outerFlame() => Path()
+  ..moveTo(16, 2)
+  ..cubicTo(16.9, 6.6, 23.2, 10, 23.2, 17.6)
+  ..arcToPoint(const Offset(8.8, 17.6), radius: const Radius.circular(7.2), clockwise: true)
+  ..cubicTo(8.8, 14.6, 10.4, 12.4, 12, 10.6)
+  ..cubicTo(12.2, 12.8, 13.3, 14, 14.6, 14.4)
+  ..cubicTo(14.2, 11, 14.4, 6.2, 16, 2)
+  ..close();
+
+Path _innerFlame() => Path()
+  ..moveTo(16, 14.8)
+  ..cubicTo(16.5, 17.1, 19.2, 18.2, 19.2, 20.8)
+  ..arcToPoint(const Offset(12.8, 20.8), radius: const Radius.circular(3.2), clockwise: true)
+  ..cubicTo(12.8, 19.1, 13.9, 18, 14.5, 16.9)
+  ..cubicTo(15, 17.7, 15.5, 18, 15.9, 18)
+  ..cubicTo(15.7, 17, 15.9, 15.8, 16, 14.8)
+  ..close();
+
+class HearthMark extends StatefulWidget {
+  const HearthMark({super.key, this.size = 28, this.animated = false});
 
   final double size;
-  final Color color;
+  final bool animated;
 
   @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size.square(size),
-      painter: _MarkPainter(color),
-    );
-  }
+  State<HearthMark> createState() => _HearthMarkState();
 }
 
-class _MarkPainter extends CustomPainter {
-  _MarkPainter(this.color);
+class _HearthMarkState extends State<HearthMark> with SingleTickerProviderStateMixin {
+  late final AnimationController _flicker =
+      AnimationController(vsync: this, duration: const Duration(seconds: 3));
 
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.07
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final w = size.width;
-    final h = size.height;
-    final roof = Path()
-      ..moveTo(w * 0.16, h * 0.52)
-      ..lineTo(w * 0.5, h * 0.16)
-      ..lineTo(w * 0.84, h * 0.52);
-    canvas.drawPath(roof, paint);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * 0.28, h * 0.48, w * 0.44, h * 0.36),
-        Radius.circular(w * 0.06),
-      ),
-      paint,
-    );
-    canvas.drawCircle(
-      Offset(w * 0.5, h * 0.66),
-      w * 0.045,
-      Paint()..color = color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _MarkPainter oldDelegate) => oldDelegate.color != color;
-}
-
-class StorageGlyph extends StatefulWidget {
-  const StorageGlyph({super.key, required this.kind, required this.used});
-
-  final String kind;
-  final double used;
-
-  @override
-  State<StorageGlyph> createState() => _StorageGlyphState();
-}
-
-class _StorageGlyphState extends State<StorageGlyph> with TickerProviderStateMixin {
-  late final AnimationController _spin;
-  late final AnimationController _level;
-
-  @override
-  void initState() {
-    super.initState();
-    _spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 2800));
-    _level = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    );
+  void _sync() {
+    final shouldRun = widget.animated && !HearthMotion.reduced(context);
+    if (shouldRun && !_flicker.isAnimating) {
+      _flicker.repeat();
+    } else if (!shouldRun && _flicker.isAnimating) {
+      _flicker.stop();
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    if (reduce) {
-      _spin.stop();
-      _level.value = widget.used.clamp(0, 1);
-    } else {
-      if (!_spin.isAnimating) {
-        _spin.repeat();
-      }
-      _level.animateTo(widget.used.clamp(0, 1));
-    }
+    _sync();
   }
 
   @override
-  void didUpdateWidget(StorageGlyph oldWidget) {
+  void didUpdateWidget(HearthMark oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.used != widget.used && !MediaQuery.disableAnimationsOf(context)) {
-      _level.animateTo(widget.used.clamp(0, 1));
-    }
+    _sync();
   }
 
   @override
   void dispose() {
-    _spin.dispose();
-    _level.dispose();
+    _flicker.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: Listenable.merge([_spin, _level]),
-      builder: (context, _) {
-        return CustomPaint(
-          size: const Size(112, 84),
-          painter: _StoragePainter(
-            kind: widget.kind,
-            level: _level.value,
-            spin: _spin.value,
-          ),
-        );
-      },
+    final palette = HearthScope.of(context);
+    return RepaintBoundary(
+      child: ExcludeSemantics(
+        child: CustomPaint(
+          size: Size.square(widget.size),
+          painter: _MarkPainter(palette: palette, t: _flicker),
+        ),
+      ),
     );
   }
 }
 
-class _StoragePainter extends CustomPainter {
-  _StoragePainter({required this.kind, required this.level, required this.spin});
+class _MarkPainter extends CustomPainter {
+  _MarkPainter({required this.palette, required this.t}) : super(repaint: t);
 
-  final String kind;
-  final double level;
-  final double spin;
+  final HearthPalette palette;
+  final Animation<double> t;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final external = kind == 'external';
-    final accent = external
-        ? const Color(0xFFF0A202)
-        : kind == 'unknown'
-            ? const Color(0xFF5B6B7C)
-            : const Color(0xFF2F6FED);
-    final wash = external
-        ? const Color(0xFFFFF4DC)
-        : kind == 'unknown'
-            ? const Color(0xFFEEF2F6)
-            : const Color(0xFFE7F0FF);
-    final w = size.width;
-    final h = size.height;
-    final body = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.02, h * 0.12, w * 0.58, h * 0.76),
-      Radius.circular(h * 0.16),
-    );
-    canvas.drawRRect(body, Paint()..color = wash);
-    canvas.drawRRect(
-      body,
-      Paint()
-        ..color = accent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
-    );
+    canvas.scale(size.width / 32, size.height / 32);
+    final gradient = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: [palette.accent, palette.accent2],
+      ).createShader(const Rect.fromLTWH(0, 2, 32, 28));
+    canvas.drawPath(_outerFlame(), gradient);
 
-    final inner = Rect.fromLTWH(w * 0.08, h * 0.22, w * 0.46, h * 0.56);
+    final wave = math.sin(t.value * math.pi * 2);
     canvas.save();
-    canvas.clipRRect(RRect.fromRectAndRadius(inner, Radius.circular(h * 0.1)));
-    final fillHeight = inner.height * level.clamp(0, 1);
-    canvas.drawRect(
-      Rect.fromLTWH(inner.left, inner.bottom - fillHeight, inner.width, fillHeight),
-      Paint()..color = accent.withValues(alpha: 0.34),
-    );
+    canvas.translate(16, 26);
+    canvas.scale(1 + 0.04 * wave, 1 - 0.05 * wave);
+    canvas.translate(-16, -26);
+    canvas.drawPath(_innerFlame(), Paint()..color = palette.bg.withValues(alpha: 0.88));
     canvas.restore();
 
-    if (external) {
-      final plug = RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * 0.58, h * 0.38, w * 0.1, h * 0.24),
-        const Radius.circular(2),
-      );
-      canvas.drawRRect(plug, Paint()..color = accent);
-      final phase = spin * 20;
-      final dash = Paint()
-        ..color = accent
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke;
-      for (var i = 0; i < 3; i++) {
-        final x = w * 0.72 + ((i * 8 + phase) % 22);
-        canvas.drawLine(Offset(x, h * 0.5), Offset(x + 4, h * 0.5), dash);
-      }
-    } else {
-      final center = Offset(w * 0.32, h * 0.5);
-      canvas.save();
-      canvas.translate(center.dx, center.dy);
-      canvas.rotate(spin * math.pi * 2);
-      final ring = Paint()
-        ..color = accent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4;
-      canvas.drawCircle(Offset.zero, h * 0.16, Paint()..color = Colors.white);
-      canvas.drawCircle(Offset.zero, h * 0.16, ring);
-      canvas.drawCircle(Offset.zero, h * 0.08, ring);
-      final spoke = Paint()
-        ..color = accent
-        ..strokeWidth = 1.2
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(Offset(0, -h * 0.14), Offset(0, -h * 0.05), spoke);
-      canvas.drawLine(Offset(0, h * 0.05), Offset(0, h * 0.14), spoke);
-      canvas.drawLine(Offset(-h * 0.14, 0), Offset(-h * 0.05, 0), spoke);
-      canvas.drawLine(Offset(h * 0.05, 0), Offset(h * 0.14, 0), spoke);
-      canvas.restore();
-      canvas.drawCircle(center, h * 0.028, Paint()..color = accent);
-      final arm = Paint()
-        ..color = accent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..strokeCap = StrokeCap.round;
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(w * 0.42, h * 0.5), radius: h * 0.2),
-        -math.pi / 2.4,
-        math.pi / 1.2,
-        false,
-        arm,
-      );
-    }
-
-    final ledOpacity = 0.35 + (0.65 * (0.5 + 0.5 * math.sin(spin * math.pi * 4)));
-    canvas.drawCircle(
-      Offset(w * 0.52, h * 0.24),
-      h * 0.035,
-      Paint()..color = const Color(0xFF22A06B).withValues(alpha: ledOpacity),
-    );
-
-    final ringCenter = Offset(w * 0.84, h * 0.5);
-    final radius = h * 0.2;
-    final track = Paint()
-      ..color = const Color(0xFFE6EDF5)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4;
-    final arc = Paint()
-      ..color = accent
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round;
-    canvas.drawCircle(ringCenter, radius, Paint()..color = Colors.white);
-    canvas.drawCircle(ringCenter, radius, track);
-    canvas.drawArc(
-      Rect.fromCircle(center: ringCenter, radius: radius),
-      -math.pi / 2,
-      math.pi * 2 * level.clamp(0, 1),
-      false,
-      arc,
+    canvas.drawLine(
+      const Offset(7, 28.5),
+      const Offset(25, 28.5),
+      Paint()
+        ..color = palette.muted.withValues(alpha: 0.6)
+        ..strokeWidth = 1.75
+        ..strokeCap = StrokeCap.round,
     );
   }
 
   @override
-  bool shouldRepaint(covariant _StoragePainter oldDelegate) {
-    return oldDelegate.kind != kind || oldDelegate.level != level || oldDelegate.spin != spin;
+  bool shouldRepaint(covariant _MarkPainter old) => old.palette != palette;
+}
+
+class StorageRing extends StatelessWidget {
+  const StorageRing({super.key, required this.used, required this.total, required this.label, this.size = 96});
+
+  final int used;
+  final int total;
+  final String label;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HearthScope.of(context);
+    final percent = ringPercent(used, total);
+    final rounded = percent.round();
+    final critical = percent >= 90;
+    final duration = HearthMotion.reduced(context) ? Duration.zero : HearthMotion.slow;
+    return Semantics(
+      label: '$label: $rounded% used',
+      container: true,
+      excludeSemantics: true,
+      child: SizedBox.square(
+        dimension: size,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: percent / 100),
+          duration: duration,
+          curve: HearthMotion.curve,
+          builder: (context, value, _) {
+            return CustomPaint(
+              painter: _RingPainter(
+                value: value,
+                track: palette.raised,
+                from: critical ? palette.danger : palette.accent,
+                to: critical ? palette.danger : palette.accent2,
+              ),
+              child: Center(
+                child: Text(
+                  '$rounded%',
+                  style: TextStyle(
+                    fontSize: size * 0.17,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                    color: critical ? palette.danger : palette.text,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
+}
+
+class _RingPainter extends CustomPainter {
+  _RingPainter({required this.value, required this.track, required this.from, required this.to});
+
+  final double value;
+  final Color track;
+  final Color from;
+  final Color to;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = size.width * (8 / 96);
+    final rect = Offset(stroke / 2, stroke / 2) & Size(size.width - stroke, size.height - stroke);
+    canvas.drawArc(
+      rect,
+      0,
+      math.pi * 2,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..color = track,
+    );
+    if (value <= 0) return;
+    canvas.drawArc(
+      rect,
+      -math.pi / 2,
+      math.pi * 2 * value,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.round
+        ..shader = LinearGradient(colors: [from, to], begin: Alignment.topLeft, end: Alignment.bottomRight)
+            .createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _RingPainter old) =>
+      old.value != value || old.track != track || old.from != from || old.to != to;
 }

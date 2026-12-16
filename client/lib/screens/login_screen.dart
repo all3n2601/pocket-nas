@@ -140,7 +140,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                           : math.sin(_float.value * math.pi) * -4;
                       return Transform.translate(offset: Offset(0, dy), child: child);
                     },
-                    child: const HearthMark(size: 42),
+                    child: const HearthMark(size: 42, animated: true),
                   ),
                   const SizedBox(height: 10),
                   Text(

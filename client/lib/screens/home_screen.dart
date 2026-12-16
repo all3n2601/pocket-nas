@@ -129,7 +129,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       child: Row(
         children: [
-          StorageGlyph(kind: disk.kind, used: pct),
+          StorageRing(used: used, total: disk.totalBytes, label: disk.name, size: 72),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
