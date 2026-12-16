@@ -483,12 +483,20 @@ class HearthApi {
   }
 
   /// Moves the items to the trash. Items that could not be moved come back in `failed`.
-  Future<CleanResult> cleanItems(List<({int shareId, String path})> items) async {
+  /// [allowNonEmpty] holds the `"<share>:<path>"` keys of folders that may be trashed with their contents.
+  Future<CleanResult> cleanItems(List<({int shareId, String path})> items, {Set<String> allowNonEmpty = const {}}) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '$baseUrl/api/v1/housekeeping/clean',
         data: {
-          'items': [for (final item in items) {'share_id': item.shareId, 'path': item.path}],
+          'items': [
+            for (final item in items)
+              {
+                'share_id': item.shareId,
+                'path': item.path,
+                if (allowNonEmpty.contains('${item.shareId}:${item.path}')) 'allow_non_empty': true,
+              },
+          ],
         },
       );
       return CleanResult.fromJson(response.data!);

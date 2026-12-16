@@ -338,6 +338,23 @@ void housekeepingTests() {
       expect(seen, isEmpty, reason: 'the default sort is not sent');
     });
 
+    test('cleanItems can allow a non-empty folder for chosen items only', () async {
+      Object? body;
+      final h = Harness({
+        'POST /api/v1/housekeeping/clean': (RequestOptions o) {
+          body = o.data;
+          return const FakeResponse(200, {'trashed': 2, 'failed': []});
+        },
+      });
+      await h.api.cleanItems([(shareId: 1, path: '__MACOSX'), (shareId: 1, path: 'a.jpg')], allowNonEmpty: {'1:__MACOSX'});
+      expect(body, {
+        'items': [
+          {'share_id': 1, 'path': '__MACOSX', 'allow_non_empty': true},
+          {'share_id': 1, 'path': 'a.jpg'},
+        ],
+      });
+    });
+
     test('a failed clean becomes HearthApiException', () async {
       final h = Harness({'POST /api/v1/housekeeping/clean': json({'error': 'send between 1 and 500 items'}, 400)});
       final error = await h.api.cleanItems([]).then<Object?>((_) => null, onError: (Object e) => e);

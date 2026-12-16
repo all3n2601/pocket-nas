@@ -313,4 +313,126 @@ void main() {
     await openTab(tester, 'Junk');
     expect(row(tester, '.DS_Store').value, isFalse);
   });
+
+  testWidgets('changing a filter clears the selection', (tester) async {
+    final c = Calls()..search = (_) => FakeResponse(200, {'results': [hit('movie.mkv'), hit('clip.mp4')], 'has_more': false});
+    await pumpTidy(tester, harness(c));
+    await openTab(tester, 'Large');
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'movie.mkv'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 item selected'), findsOneWidget);
+    await tester.tap(find.byType(DropdownButton<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1 GB').last);
+    await tester.pumpAndSettle();
+    expect(c.searches.last['min_size'], 1073741824);
+    expect(find.textContaining('selected'), findsNothing);
+  });
+
+  testWidgets('scanning again hides the old groups and clears the selection', (tester) async {
+    final c = Calls();
+    c.dup = (n) => switch (n) {
+          0 => FakeResponse(200, report()),
+          1 => FakeResponse(200, report(scanning: true, done: 1, total: 4)),
+          _ => FakeResponse(200, report()),
+        };
+    await pumpTidy(tester, harness(c));
+    await openTab(tester, 'Duplicates');
+    await tester.tap(find.text('Select all but the newest'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('3 items selected'), findsOneWidget);
+    await tester.tap(find.text('Scan again'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.textContaining('1 of 4'), findsOneWidget);
+    expect(find.text('new.bin'), findsNothing);
+    expect(find.textContaining('selected'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pumpAndSettle();
+    expect(find.text('new.bin'), findsOneWidget);
+    expect(row(tester, 'old.bin').value, isFalse);
+  });
+
+  testWidgets('says it is preparing while the index refreshes before hashing', (tester) async {
+    final c = Calls();
+    c.dup = (n) => n == 0 ? FakeResponse(200, report(scannedAt: null, groups: [])) : FakeResponse(200, report(scanning: true, scannedAt: null, groups: []));
+    await pumpTidy(tester, harness(c));
+    await openTab(tester, 'Duplicates');
+    await tester.tap(find.text('Find duplicates'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.textContaining('Preparing'), findsOneWidget);
+    // The fake keeps answering "scanning"; stop the poll before the test ends.
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('still shows groups after a server restart, when there is no scan time yet', (tester) async {
+    final c = Calls()..dup = (_) => FakeResponse(200, report(scannedAt: null));
+    await pumpTidy(tester, harness(c));
+    await openTab(tester, 'Duplicates');
+    expect(find.text('new.bin'), findsOneWidget);
+    expect(find.textContaining('2 groups of identical files'), findsOneWidget);
+    expect(find.text('Scan again'), findsOneWidget);
+  });
+
+  testWidgets('cleans a __MACOSX folder as a whole and does not send its children', (tester) async {
+    final c = Calls();
+    final h = Harness({
+      'GET /api/v1/housekeeping/summary': json(summaryJson),
+      'GET /api/v1/housekeeping/junk': json({
+        'groups': [
+          {
+            'id': 'os-junk',
+            'label': 'System clutter',
+            'description': 'Hidden files.',
+            'items': [
+              {'share_id': 1, 'share_name': 'Media', 'path': '__MACOSX', 'name': '__MACOSX', 'is_dir': true, 'size': 0},
+              {'share_id': 1, 'share_name': 'Media', 'path': '__MACOSX/._a', 'name': '._a', 'is_dir': false, 'size': 4},
+              {'share_id': 1, 'share_name': 'Media', 'path': '.DS_Store', 'name': '.DS_Store', 'is_dir': false, 'size': 7},
+            ],
+            'total_bytes': 11,
+            'truncated': false,
+          },
+        ],
+      }),
+      'POST /api/v1/housekeeping/clean': (RequestOptions o) {
+        c.cleaned.add(o.data);
+        return const FakeResponse(200, {'trashed': 2, 'failed': []});
+      },
+    });
+    await pumpTidy(tester, h);
+    await openTab(tester, 'Junk');
+    await tester.tap(find.byTooltip('Select all in System clutter'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('3 items selected'), findsOneWidget);
+    await tester.tap(find.text('Move 3 items to trash'));
+    await tester.pumpAndSettle();
+    await tester.tap(confirmButton());
+    await tester.pumpAndSettle();
+    expect(c.cleaned.single, {
+      'items': [
+        {'share_id': 1, 'path': '__MACOSX', 'allow_non_empty': true},
+        {'share_id': 1, 'path': '.DS_Store'},
+      ],
+    });
+    expect(find.text('._a'), findsNothing);
+    expect(find.textContaining('Moved 2 items to the trash'), findsOneWidget);
+  });
+
+  testWidgets('never allows a non-empty folder for the empty-folders group', (tester) async {
+    final c = Calls();
+    await pumpTidy(tester, harness(c));
+    await openTab(tester, 'Junk');
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'EmptyDir'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move 1 item to trash'));
+    await tester.pumpAndSettle();
+    await tester.tap(confirmButton());
+    await tester.pumpAndSettle();
+    expect(c.cleaned.single, {
+      'items': [
+        {'share_id': 1, 'path': 'EmptyDir'},
+      ],
+    });
+  });
 }

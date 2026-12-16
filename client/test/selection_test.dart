@@ -45,4 +45,17 @@ void main() {
   test('adds up the sizes of the selected items', () {
     expect(sumBytes({'1:a': 10, '1:b': 20, '1:c': 40}, {'1:a', '1:c', '9:missing'}), 50);
   });
+
+  test('knows when an item sits inside a folder in the same share', () {
+    expect(isInside('1:__MACOSX/._a', '1:__MACOSX'), isTrue);
+    expect(isInside('1:a/b/c', '1:a'), isTrue);
+    expect(isInside('1:__MACOSX', '1:__MACOSX'), isFalse);
+    expect(isInside('1:ab/c', '1:a'), isFalse);
+    expect(isInside('2:a/b', '1:a'), isFalse);
+  });
+
+  test('drops items inside another selected folder', () {
+    expect(withoutNested({'1:__MACOSX', '1:__MACOSX/._a', '1:other.txt', '2:__MACOSX/._b'}), {'1:__MACOSX', '1:other.txt', '2:__MACOSX/._b'});
+    expect(withoutNested({'1:a', '1:ab/c'}), {'1:a', '1:ab/c'});
+  });
 }

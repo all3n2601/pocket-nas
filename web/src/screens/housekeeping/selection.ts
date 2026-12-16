@@ -31,3 +31,16 @@ export function sumBytes(sizes: Map<Key, number>, selected: Set<Key>): number {
   for (const key of selected) total += sizes.get(key) ?? 0;
   return total;
 }
+
+/** True when `key` is a path inside the folder `folder`, in the same share. */
+export function isInside(key: Key, folder: Key): boolean {
+  const a = parseKey(key);
+  const b = parseKey(folder);
+  return a.share_id === b.share_id && a.path.startsWith(`${b.path}/`);
+}
+
+/** Drops items that live inside another selected folder: trashing the folder takes them along. */
+export function withoutNested(keys: Set<Key>): Set<Key> {
+  const all = [...keys];
+  return new Set(all.filter((key) => !all.some((other) => other !== key && isInside(key, other))));
+}

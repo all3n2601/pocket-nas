@@ -260,4 +260,107 @@ describe("Housekeeping", () => {
     await userEvent.click(tab("Junk"));
     expect(screen.getByRole("checkbox", { name: /\.DS_Store/ })).not.toBeChecked();
   });
+
+  it("clears the selection when a filter changes the list", async () => {
+    searchFiles.mockResolvedValue({ results: [hit("movie.mkv"), hit("clip.mp4")], has_more: false });
+    await renderPage();
+    await userEvent.click(tab("Large files"));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /movie\.mkv/ }));
+    expect(screen.getByRole("button", { name: /Move 1 item/ })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("At least"), "1073741824");
+    await waitFor(() => expect(searchFiles).toHaveBeenLastCalledWith(expect.objectContaining({ minSize: 1_073_741_824 })));
+    expect(screen.queryByRole("button", { name: /Move \d+ item/ })).toBeNull();
+  });
+
+  it("clears the selection and hides the old groups while duplicates are scanned again", async () => {
+    startScan.mockResolvedValue(undefined);
+    duplicates
+      .mockResolvedValueOnce(report()) // opening the tab
+      .mockResolvedValueOnce(report({ scanning: true, done: 1, total: 4 })) // still lists the old groups
+      .mockResolvedValue(report());
+    await renderPage();
+    await userEvent.click(tab("Duplicates"));
+    await screen.findByText("new.bin");
+    await userEvent.click(screen.getByRole("button", { name: "Select all but the newest" }));
+    expect(screen.getByRole("button", { name: /Move 3 items/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
+    expect(await screen.findByText(/1 of 4/)).toBeInTheDocument();
+    expect(screen.queryByText("new.bin")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Move \d+ item/ })).toBeNull();
+    expect(await screen.findByText("new.bin")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /old\.bin/ })).not.toBeChecked();
+  });
+
+  it("says it is preparing while the index refreshes before hashing", async () => {
+    startScan.mockResolvedValue(undefined);
+    duplicates
+      .mockResolvedValueOnce(report({ scanned_at: null, groups: [] }))
+      .mockResolvedValue(report({ scanning: true, done: 0, total: 0, scanned_at: null, groups: [] }));
+    await renderPage();
+    await userEvent.click(tab("Duplicates"));
+    await userEvent.click(await screen.findByRole("button", { name: "Find duplicates" }));
+    expect(await screen.findByText(/Preparing/)).toBeInTheDocument();
+  });
+
+  it("still shows groups after a server restart, when there is no scan time yet", async () => {
+    duplicates.mockResolvedValue(report({ scanned_at: null }));
+    await renderPage();
+    await userEvent.click(tab("Duplicates"));
+    expect(await screen.findByText("new.bin")).toBeInTheDocument();
+    expect(screen.getByText(/2 groups of identical files/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Scan again" })).toBeInTheDocument();
+  });
+
+  it("labels duplicate checkboxes with where each copy lives", async () => {
+    duplicates.mockResolvedValue(report());
+    await renderPage();
+    await userEvent.click(tab("Duplicates"));
+    await screen.findByText("new.bin");
+    expect(screen.getByRole("checkbox", { name: "Select new.bin, Media / keep" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Select old.bin, Media / old" })).toBeInTheDocument();
+  });
+
+  it("cleans a __MACOSX folder as a whole, allowing its contents, and does not list its children twice", async () => {
+    junk.mockResolvedValue({
+      groups: [
+        {
+          id: "os-junk",
+          label: "System clutter",
+          description: "Hidden files.",
+          items: [
+            { share_id: 1, share_name: "Media", path: "__MACOSX", name: "__MACOSX", is_dir: true, size: 0 },
+            { share_id: 1, share_name: "Media", path: "__MACOSX/._a", name: "._a", is_dir: false, size: 4 },
+            { share_id: 1, share_name: "Media", path: ".DS_Store", name: ".DS_Store", is_dir: false, size: 7 },
+          ],
+          total_bytes: 11,
+          truncated: false,
+        },
+      ],
+    });
+    cleanItems.mockResolvedValue({ trashed: 2, failed: [] });
+    await renderPage();
+    await userEvent.click(tab("Junk"));
+    await userEvent.click(await screen.findByRole("button", { name: "Select all in System clutter" }));
+    // Three rows are ticked, but the child goes with its folder, so two requests are sent.
+    await userEvent.click(screen.getByRole("button", { name: /Move 3 items/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, move to trash" }));
+    await waitFor(() => expect(cleanItems).toHaveBeenCalledTimes(1));
+    const sent = cleanItems.mock.calls[0][0];
+    expect(sent).toHaveLength(2);
+    expect(sent).toContainEqual({ share_id: 1, path: "__MACOSX", allow_non_empty: true });
+    expect(sent).toContainEqual({ share_id: 1, path: ".DS_Store" });
+    expect(await screen.findByText(/Moved 2 items to the trash/)).toBeInTheDocument();
+    expect(screen.queryByText("._a")).toBeNull();
+  });
+
+  it("never allows a non-empty folder for the empty-folders group", async () => {
+    cleanItems.mockResolvedValue({ trashed: 1, failed: [] });
+    await renderPage();
+    await userEvent.click(tab("Junk"));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /EmptyDir/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Move 1 item/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, move to trash" }));
+    await waitFor(() => expect(cleanItems).toHaveBeenCalledTimes(1));
+    expect(cleanItems).toHaveBeenCalledWith([{ share_id: 1, path: "EmptyDir" }]);
+  });
 });

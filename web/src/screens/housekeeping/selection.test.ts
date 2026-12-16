@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DuplicateGroup } from "../../types";
-import { groupsFullySelected, itemKey, parseKey, selectAllButNewest, sumBytes } from "./selection";
+import { groupsFullySelected, isInside, itemKey, parseKey, selectAllButNewest, sumBytes, withoutNested } from "./selection";
 
 function group(...files: [number, string][]): DuplicateGroup {
   return {
@@ -43,5 +43,19 @@ describe("selection", () => {
   it("adds up the sizes of the selected items", () => {
     const sizes = new Map([["1:a", 10], ["1:b", 20], ["1:c", 40]]);
     expect(sumBytes(sizes, new Set(["1:a", "1:c", "9:missing"]))).toBe(50);
+  });
+
+  it("knows when an item sits inside a folder in the same share", () => {
+    expect(isInside("1:__MACOSX/._a", "1:__MACOSX")).toBe(true);
+    expect(isInside("1:a/b/c", "1:a")).toBe(true);
+    expect(isInside("1:__MACOSX", "1:__MACOSX")).toBe(false);
+    expect(isInside("1:ab/c", "1:a")).toBe(false);
+    expect(isInside("2:a/b", "1:a")).toBe(false);
+  });
+
+  it("drops items inside another selected folder", () => {
+    const keys = new Set(["1:__MACOSX", "1:__MACOSX/._a", "1:other.txt", "2:__MACOSX/._b"]);
+    expect([...withoutNested(keys)].sort()).toEqual(["1:__MACOSX", "1:other.txt", "2:__MACOSX/._b"]);
+    expect([...withoutNested(new Set(["1:a", "1:ab/c"]))].sort()).toEqual(["1:a", "1:ab/c"]);
   });
 });

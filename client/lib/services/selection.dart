@@ -21,3 +21,16 @@ List<DuplicateGroup> groupsFullySelected(List<DuplicateGroup> groups, Set<String
     ];
 
 int sumBytes(Map<String, int> sizes, Set<String> selected) => selected.fold(0, (sum, key) => sum + (sizes[key] ?? 0));
+
+/// True when [key] is a path inside the folder [folder], in the same share.
+bool isInside(String key, String folder) {
+  final a = parseKey(key);
+  final b = parseKey(folder);
+  return a.shareId == b.shareId && a.path.startsWith('${b.path}/');
+}
+
+/// Drops items inside another selected folder: trashing the folder takes them along.
+Set<String> withoutNested(Set<String> keys) => {
+      for (final key in keys)
+        if (!keys.any((other) => other != key && isInside(key, other))) key,
+    };

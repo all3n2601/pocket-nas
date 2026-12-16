@@ -18,7 +18,7 @@ import { fileKind } from "../fileKind";
 import { Skeleton } from "../ui/Skeleton";
 import type { CleanResult, DuplicateReport, JunkGroup, SearchResult, StorageSummary } from "../types";
 import { dateYearsAgo, formatBytes, navigate, timeAgo } from "../utils";
-import { groupsFullySelected, itemKey, parseKey, selectAllButNewest, sumBytes, type Key } from "./housekeeping/selection";
+import { groupsFullySelected, isInside, itemKey, parseKey, selectAllButNewest, sumBytes, withoutNested, type Key } from "./housekeeping/selection";
 import "./housekeeping.css";
 
 type Props = { onLogout: () => void; pollMs?: number };
@@ -86,6 +86,9 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
   const [oldYears, setOldYears] = useState(1);
   const [old, setOld] = useState<Listing | null>(null);
   const poll = useRef<number | undefined>(undefined);
+  const mounted = useRef(true);
+  const largeRequest = useRef(0);
+  const oldRequest = useRef(0);
 
   const fail = useCallback((err: unknown, fallback: string) => setError(message(err, fallback)), []);
 
@@ -93,6 +96,7 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
     window.clearTimeout(poll.current);
     try {
       const report = await getDuplicates();
+      if (!mounted.current) return;
       setDup(report);
       if (report.scanning) poll.current = window.setTimeout(() => void loadDuplicates(), pollMs);
     } catch (err) {
@@ -100,7 +104,13 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
     }
   }, [pollMs, fail]);
 
-  useEffect(() => () => window.clearTimeout(poll.current), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(poll.current);
+    };
+  }, []);
 
   // Each tab loads when it opens. The overview is read fresh every time.
   useEffect(() => {
@@ -117,19 +127,25 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
 
   useEffect(() => {
     if (tab !== "large") return;
+    const id = ++largeRequest.current;
     setLarge(null);
+    setSelected(new Set());
+    setConfirming(false);
     searchFiles({ sort: "size", minSize: largeMin }).then(
-      (r) => setLarge({ results: r.results, hasMore: r.has_more }),
-      (err) => fail(err, "Could not list large files."),
+      (r) => id === largeRequest.current && setLarge({ results: r.results, hasMore: r.has_more }),
+      (err) => id === largeRequest.current && fail(err, "Could not list large files."),
     );
   }, [tab, largeMin, fail]);
 
   useEffect(() => {
     if (tab !== "old") return;
+    const id = ++oldRequest.current;
     setOld(null);
+    setSelected(new Set());
+    setConfirming(false);
     searchFiles({ sort: "oldest", before: dateYearsAgo(oldYears) }).then(
-      (r) => setOld({ results: r.results, hasMore: r.has_more }),
-      (err) => fail(err, "Could not list old files."),
+      (r) => id === oldRequest.current && setOld({ results: r.results, hasMore: r.has_more }),
+      (err) => id === oldRequest.current && fail(err, "Could not list old files."),
     );
   }, [tab, oldYears, fail]);
 
@@ -163,6 +179,8 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
 
   async function startScan() {
     setError("");
+    setSelected(new Set());
+    setConfirming(false);
     try {
       await startDuplicateScan();
       await loadDuplicates();
@@ -183,15 +201,42 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
 
   const allCopies = tab === "duplicates" ? groupsFullySelected(dup?.groups ?? [], selected) : [];
 
+  // Folders from the system-clutter group (like __MACOSX) are junk with their contents.
+  const wholeFolders = useMemo(() => {
+    const keys = new Set<Key>();
+    for (const g of junk ?? []) if (g.id === "os-junk") for (const i of g.items) if (i.is_dir) keys.add(itemKey(i.share_id, i.path));
+    return keys;
+  }, [junk]);
+
   async function moveToTrash() {
+    // Only what is on screen right now, whatever happened to the lists since it was ticked.
+    const visible = new Set(sizes.keys());
+    const ticked = new Set([...selected].filter((key) => visible.has(key)));
+    if (tab === "duplicates" && groupsFullySelected(dup?.groups ?? [], ticked).length > 0) {
+      setError("That would trash every copy of a file. Keep at least one copy of each.");
+      setConfirming(false);
+      return;
+    }
+    const keys = [...withoutNested(ticked)];
+    if (keys.length === 0) {
+      setSelected(new Set());
+      setConfirming(false);
+      return;
+    }
     setBusy(true);
     setError("");
     setConfirming(false);
-    const keys = [...selected];
     try {
-      const result = await cleanItems(keys.map(parseKey));
+      const result = await cleanItems(
+        keys.map((key) => {
+          const item = parseKey(key);
+          return wholeFolders.has(key) ? { ...item, allow_non_empty: true } : item;
+        }),
+      );
       const failed = new Set(result.failed.map((f) => itemKey(f.share_id, f.path)));
-      const gone = new Set(keys.filter((k) => !failed.has(k)));
+      const sent = new Set(keys.filter((k) => !failed.has(k)));
+      // A folder that moved took everything inside it along.
+      const gone = (key: Key) => sent.has(key) || [...sent].some((folder) => isInside(key, folder));
       setOutcome(result);
       setSelected(new Set());
       // The index trails the disk by a few seconds, so drop what moved instead of asking again.
@@ -346,27 +391,27 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
   );
 }
 
-function pruneDuplicates(report: DuplicateReport, gone: Set<Key>): DuplicateReport {
+function pruneDuplicates(report: DuplicateReport, gone: (key: Key) => boolean): DuplicateReport {
   const groups = report.groups
     .map((g) => {
-      const files = g.files.filter((f) => !gone.has(itemKey(f.share_id, f.path)));
+      const files = g.files.filter((f) => !gone(itemKey(f.share_id, f.path)));
       return { ...g, files, wasted: g.size * (files.length - 1) };
     })
     .filter((g) => g.files.length > 1);
   return { ...report, groups, wasted_bytes: groups.reduce((sum, g) => sum + g.wasted, 0) };
 }
 
-function pruneJunk(groups: JunkGroup[], gone: Set<Key>): JunkGroup[] {
+function pruneJunk(groups: JunkGroup[], gone: (key: Key) => boolean): JunkGroup[] {
   return groups
     .map((g) => {
-      const items = g.items.filter((i) => !gone.has(itemKey(i.share_id, i.path)));
+      const items = g.items.filter((i) => !gone(itemKey(i.share_id, i.path)));
       return { ...g, items, total_bytes: items.reduce((sum, i) => sum + i.size, 0) };
     })
     .filter((g) => g.items.length > 0);
 }
 
-function pruneListing(listing: Listing, gone: Set<Key>): Listing {
-  return { ...listing, results: listing.results.filter((r) => !gone.has(itemKey(r.share_id, r.path))) };
+function pruneListing(listing: Listing, gone: (key: Key) => boolean): Listing {
+  return { ...listing, results: listing.results.filter((r) => !gone(itemKey(r.share_id, r.path))) };
 }
 
 function Rows() {
@@ -456,18 +501,23 @@ function Duplicates({
   onScan,
 }: SelectProps & { report: DuplicateReport | null; onSelectAllButNewest: () => void; onClear: () => void; onScan: () => void }) {
   if (!report) return <Rows />;
+  // After a server restart the scan time is gone but the groups are still there.
+  const scanned = report.scanned_at !== null || report.groups.length > 0;
+  const hasGroups = report.groups.length > 0 && !report.scanning;
   return (
     <section>
       <div className="hk-dup-head">
         <p className="muted">
           {report.scanning
-            ? `Hashing ${report.done} of ${report.total} files…`
-            : report.scanned_at
+            ? report.total === 0
+              ? "Preparing…"
+              : `Hashing ${report.done} of ${report.total} files…`
+            : scanned
               ? `${plural(report.groups.length, "group")} of identical files · ${formatBytes(report.wasted_bytes)} wasted`
               : "Look for files that are exactly the same."}
         </p>
         <span className="hk-actions">
-          {report.groups.length > 0 && !report.scanning && (
+          {hasGroups && (
             <>
               <button type="button" onClick={onSelectAllButNewest}>
                 Select all but the newest
@@ -478,38 +528,41 @@ function Duplicates({
             </>
           )}
           <button type="button" className="primary" disabled={report.scanning} onClick={onScan}>
-            {report.scanned_at ? "Scan again" : "Find duplicates"}
+            {scanned ? "Scan again" : "Find duplicates"}
           </button>
         </span>
       </div>
-      {report.scanned_at && !report.scanning && report.groups.length === 0 && <Empty text="No duplicate files found." />}
-      {report.groups.map((group) => (
-        <div key={`${group.size}:${group.files[0]?.path}`} className="hk-group card">
-          <p className="hk-group-head small muted">
-            {formatBytes(group.size)} × {group.files.length} copies · {formatBytes(group.wasted)} wasted
-          </p>
-          <ul className="hk-list">
-            {group.files.map((f, i) => {
-              const key = itemKey(f.share_id, f.path);
-              return (
-                <li key={key} className="hk-row">
-                  <input type="checkbox" aria-label={`Select ${f.name}`} checked={selected.has(key)} onChange={() => onToggle(key)} />
-                  <FileIcon kind={fileKind(f.name, false)} size={28} />
-                  <span className="hk-copy">
-                    <strong className="trunc" title={f.name}>
-                      {f.name}
-                    </strong>
-                    <span className="small muted trunc">{whereIs(f.share_name, f.path)}</span>
-                  </span>
-                  <span className="small muted num">
-                    {i === 0 && <span className="chip">Newest</span>} {timeAgo(f.modified_at)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+      {scanned && !report.scanning && report.groups.length === 0 && <Empty text="No duplicate files found." />}
+      {/* While a scan runs the old groups may be about to change, so they are not offered. */}
+      {!report.scanning &&
+        report.groups.map((group) => (
+          <div key={group.files.map((f) => itemKey(f.share_id, f.path)).join("|")} className="hk-group card">
+            <p className="hk-group-head small muted">
+              {formatBytes(group.size)} × {group.files.length} copies · {formatBytes(group.wasted)} wasted
+            </p>
+            <ul className="hk-list">
+              {group.files.map((f, i) => {
+                const key = itemKey(f.share_id, f.path);
+                const where = whereIs(f.share_name, f.path);
+                return (
+                  <li key={key} className="hk-row">
+                    <input type="checkbox" aria-label={`Select ${f.name}, ${where}`} checked={selected.has(key)} onChange={() => onToggle(key)} />
+                    <FileIcon kind={fileKind(f.name, false)} size={28} />
+                    <span className="hk-copy">
+                      <strong className="trunc" title={f.name}>
+                        {f.name}
+                      </strong>
+                      <span className="small muted trunc">{where}</span>
+                    </span>
+                    <span className="small muted num">
+                      {i === 0 && <span className="chip">Newest</span>} {timeAgo(f.modified_at)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
     </section>
   );
 }

@@ -81,6 +81,8 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
   List<JunkGroup>? _junk;
   _Listing? _large;
   _Listing? _old;
+  int _largeReq = 0;
+  int _oldReq = 0;
   int _largeMin = _largeSizes[1].$1;
   int _oldAge = 1;
 
@@ -122,13 +124,21 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
         case 1:
           await _loadDuplicates();
         case 2:
-          setState(() => _large = null);
+          final id = ++_largeReq;
+          setState(() {
+            _large = null;
+            _selected = {};
+          });
           final page = await widget.api.search(sort: 'size', minSize: _largeMin);
-          if (mounted) setState(() => _large = _Listing(page.results, page.hasMore));
+          if (mounted && id == _largeReq) setState(() => _large = _Listing(page.results, page.hasMore));
         case 3:
-          setState(() => _old = null);
+          final id = ++_oldReq;
+          setState(() {
+            _old = null;
+            _selected = {};
+          });
           final page = await widget.api.search(sort: 'oldest', before: _yearsAgo(_oldAge));
-          if (mounted) setState(() => _old = _Listing(page.results, page.hasMore));
+          if (mounted && id == _oldReq) setState(() => _old = _Listing(page.results, page.hasMore));
         case 4:
           final groups = await widget.api.junk();
           if (mounted) setState(() => _junk = groups);
@@ -147,7 +157,10 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
   }
 
   Future<void> _scanDuplicates() async {
-    setState(() => _error = null);
+    setState(() {
+      _error = null;
+      _selected = {};
+    });
     try {
       await widget.api.startDuplicateScan();
       await _loadDuplicates();
@@ -197,12 +210,31 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     return sizes;
   }
 
+  /// Folders from the system-clutter group (like __MACOSX) are junk together with their contents.
+  Set<String> get _wholeFolders => {
+        for (final g in _junk ?? <JunkGroup>[])
+          if (g.id == 'os-junk')
+            for (final i in g.items)
+              if (i.isDir) itemKey(i.shareId, i.path),
+      };
+
   Future<void> _moveToTrash() async {
-    final count = _selected.length;
+    // Only what is on screen right now, whatever happened to the lists since it was ticked.
+    final visible = _sizes.keys.toSet();
+    final ticked = _selected.where(visible.contains).toSet();
+    if (_tab == 1 && groupsFullySelected(_dup?.groups ?? [], ticked).isNotEmpty) {
+      setState(() => _error = 'That would trash every copy of a file. Keep at least one copy of each.');
+      return;
+    }
+    final keys = withoutNested(ticked).toList();
+    if (keys.isEmpty) {
+      setState(() => _selected = {});
+      return;
+    }
     final ok = await confirmAction(
       context,
       title: 'Move to trash',
-      message: 'Move ${_plural(count, 'item')} to the trash? You can restore them for 30 days.',
+      message: 'Move ${_plural(ticked.length, 'item')} to the trash? You can restore them for 30 days.',
       confirmLabel: 'Move to trash',
     );
     if (!ok || !mounted) return;
@@ -210,27 +242,32 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
       _busy = true;
       _error = null;
     });
-    final keys = _selected.toList();
     try {
-      final result = await widget.api.cleanItems([for (final k in keys) parseKey(k)]);
+      final wholeFolders = _wholeFolders;
+      final result = await widget.api.cleanItems([for (final k in keys) parseKey(k)], allowNonEmpty: keys.where(wholeFolders.contains).toSet());
       final failed = {for (final f in result.failed) itemKey(f.shareId, f.path)};
-      final gone = keys.where((k) => !failed.contains(k)).toSet();
+      final sent = keys.where((k) => !failed.contains(k)).toSet();
+      // A folder that moved took everything inside it along.
+      bool gone(String key) => sent.contains(key) || sent.any((folder) => isInside(key, folder));
       if (!mounted) return;
       // The index trails the disk by a few seconds, so drop what moved instead of asking again.
       setState(() {
         _outcome = result;
         _selected = {};
-        _dup = _dup?.withGroups([
-          for (final g in _dup!.groups)
-            if (g.files.where((f) => !gone.contains(itemKey(f.shareId, f.path))).length > 1)
-              DuplicateGroup(
-                size: g.size,
-                wasted: g.size * (g.files.where((f) => !gone.contains(itemKey(f.shareId, f.path))).length - 1),
-                files: g.files.where((f) => !gone.contains(itemKey(f.shareId, f.path))).toList(),
-              ),
-        ]);
+        final dup = _dup;
+        if (dup != null) {
+          _dup = dup.withGroups([
+            for (final g in dup.groups)
+              if (g.files.where((f) => !gone(itemKey(f.shareId, f.path))).length > 1)
+                DuplicateGroup(
+                  size: g.size,
+                  wasted: g.size * (g.files.where((f) => !gone(itemKey(f.shareId, f.path))).length - 1),
+                  files: g.files.where((f) => !gone(itemKey(f.shareId, f.path))).toList(),
+                ),
+          ]);
+        }
         _junk = _junk
-            ?.map((g) => g.withItems(g.items.where((i) => !gone.contains(itemKey(i.shareId, i.path))).toList()))
+            ?.map((g) => g.withItems(g.items.where((i) => !gone(itemKey(i.shareId, i.path))).toList()))
             .where((g) => g.items.isNotEmpty)
             .toList();
         _large = _prune(_large, gone);
@@ -243,8 +280,8 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     }
   }
 
-  _Listing? _prune(_Listing? listing, Set<String> gone) =>
-      listing == null ? null : _Listing(listing.results.where((r) => !gone.contains(itemKey(r.shareId, r.path))).toList(), listing.hasMore);
+  _Listing? _prune(_Listing? listing, bool Function(String) gone) =>
+      listing == null ? null : _Listing(listing.results.where((r) => !gone(itemKey(r.shareId, r.path))).toList(), listing.hasMore);
 
   @override
   Widget build(BuildContext context) {
@@ -438,9 +475,12 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
   List<Widget> _duplicates(HearthPalette palette) {
     final r = _dup;
     if (r == null) return _skeleton();
+    // After a server restart the scan time is gone but the groups are still there.
+    final scanned = r.scannedAt != null || r.groups.isNotEmpty;
+    final hasGroups = r.groups.isNotEmpty && !r.scanning;
     final status = r.scanning
-        ? 'Hashing ${r.done} of ${r.total} files…'
-        : r.scannedAt != null
+        ? (r.total == 0 ? 'Preparing…' : 'Hashing ${r.done} of ${r.total} files…')
+        : scanned
             ? '${_plural(r.groups.length, 'group')} of identical files · ${formatBytes(r.wastedBytes)} wasted'
             : 'Look for files that are exactly the same.';
     return [
@@ -450,28 +490,30 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
         spacing: 8,
         runSpacing: 8,
         children: [
-          if (r.groups.isNotEmpty && !r.scanning) OutlinedButton(onPressed: () => _addAll(selectAllButNewest(r.groups)), child: const Text('Select all but the newest')),
-          if (r.groups.isNotEmpty && !r.scanning) TextButton(onPressed: () => setState(() => _selected = {}), child: const Text('Clear')),
-          FilledButton(onPressed: r.scanning ? null : _scanDuplicates, child: Text(r.scannedAt != null ? 'Scan again' : 'Find duplicates')),
+          if (hasGroups) OutlinedButton(onPressed: () => _addAll(selectAllButNewest(r.groups)), child: const Text('Select all but the newest')),
+          if (hasGroups) TextButton(onPressed: () => setState(() => _selected = {}), child: const Text('Clear')),
+          FilledButton(onPressed: r.scanning ? null : _scanDuplicates, child: Text(scanned ? 'Scan again' : 'Find duplicates')),
         ],
       ),
       const SizedBox(height: 14),
-      if (r.scannedAt != null && !r.scanning && r.groups.isEmpty) const EmptyState(kind: EmptyKind.folder, message: 'No duplicate files found.'),
-      for (final g in r.groups)
-        _card(palette, [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-            child: Text('${formatBytes(g.size)} × ${g.files.length} copies · ${formatBytes(g.wasted)} wasted', style: TextStyle(color: palette.muted, fontSize: 13)),
-          ),
-          for (var i = 0; i < g.files.length; i++)
-            _checkRow(
-              palette,
-              key: itemKey(g.files[i].shareId, g.files[i].path),
-              name: g.files[i].name,
-              isDir: false,
-              subtitle: '${_whereIs(g.files[i].shareName, g.files[i].path)} · ${i == 0 ? 'Newest · ' : ''}${timeAgo(g.files[i].modifiedAt)}',
+      if (scanned && !r.scanning && r.groups.isEmpty) const EmptyState(kind: EmptyKind.folder, message: 'No duplicate files found.'),
+      // While a scan runs the old groups may be about to change, so they are not offered.
+      if (!r.scanning)
+        for (final g in r.groups)
+          _card(palette, [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+              child: Text('${formatBytes(g.size)} × ${g.files.length} copies · ${formatBytes(g.wasted)} wasted', style: TextStyle(color: palette.muted, fontSize: 13)),
             ),
-        ]),
+            for (var i = 0; i < g.files.length; i++)
+              _checkRow(
+                palette,
+                key: itemKey(g.files[i].shareId, g.files[i].path),
+                name: g.files[i].name,
+                isDir: false,
+                subtitle: '${_whereIs(g.files[i].shareName, g.files[i].path)} · ${i == 0 ? 'Newest · ' : ''}${timeAgo(g.files[i].modifiedAt)}',
+              ),
+          ]),
     ];
   }
 
