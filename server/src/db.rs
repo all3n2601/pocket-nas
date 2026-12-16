@@ -488,6 +488,7 @@ pub fn delete_share(conn: &Connection, id: i64) -> Result<bool, ApiError> {
     tx.execute("DELETE FROM file_fts WHERE rowid IN (SELECT id FROM file_index WHERE share_id = ?1)", params![id])
         .map_err(db_err)?;
     tx.execute("DELETE FROM file_index WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    tx.execute("DELETE FROM file_hash WHERE share_id = ?1", params![id]).map_err(db_err)?;
     let n = tx.execute("DELETE FROM shares WHERE id = ?1", params![id]).map_err(db_err)?;
     tx.commit().map_err(db_err)?;
     Ok(n > 0)
@@ -984,5 +985,20 @@ mod tests {
         assert_eq!(index_count(&conn).unwrap(), 0);
         let fts: i64 = conn.query_row("SELECT count(*) FROM file_fts", [], |r| r.get(0)).unwrap();
         assert_eq!(fts, 0);
+    }
+
+    #[test]
+    fn deleting_a_share_removes_its_cached_hashes() {
+        let (_dir, path) = temp_db();
+        let mut conn = open(&path).unwrap();
+        let id = insert_share(&conn, "Media", "/x", true, "2026-01-01T00:00:00Z").unwrap();
+        hash_upsert(
+            &mut conn,
+            &[HashRow { share_id: id, path: "a.bin".into(), size: 2048, modified_at: "2026-01-01T00:00:00Z".into(), partial: Some("p".into()), full: Some("f".into()) }],
+        )
+        .unwrap();
+        assert!(delete_share(&conn, id).unwrap());
+        let rows: i64 = conn.query_row("SELECT count(*) FROM file_hash", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 0, "a later share that reuses this id must not inherit cached hashes");
     }
 }

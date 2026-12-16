@@ -69,6 +69,23 @@ pub fn full_hash(path: &Path) -> io::Result<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+/// Identifies the physical file behind `root/path`, so one file seen through two shares (or two
+/// hard links to it) is recognised as one. Falls back to a per-share identity when the file
+/// cannot be inspected.
+fn file_identity(root: &str, path: &str, share_id: i64) -> String {
+    let full = Path::new(root).join(path);
+    #[cfg(unix)]
+    if let Ok(meta) = std::fs::symlink_metadata(&full) {
+        use std::os::unix::fs::MetadataExt;
+        return format!("{}:{}", meta.dev(), meta.ino());
+    }
+    #[cfg(not(unix))]
+    if let Ok(canonical) = dunce::canonicalize(&full) {
+        return canonical.to_string_lossy().to_lowercase();
+    }
+    format!("share{share_id}:{path}")
+}
+
 /// Clears the "running" flag when a scan ends, however it ends.
 struct RunningGuard<'a>(&'a AtomicBool);
 
@@ -254,10 +271,16 @@ pub async fn start_scan(State(state): State<AppState>, headers: HeaderMap) -> Re
 
 pub async fn report(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
+    // Sampled before the groups are read: a scan that ends while we read must not look finished.
+    let running_before = state.dupes.running.load(Ordering::SeqCst);
+    Ok(Json(build_report(&state, running_before)?))
+}
+
+fn build_report(state: &AppState, running_before: bool) -> Result<Value, ApiError> {
     let rows = state.with_conn(|conn| {
         let mut stmt = conn
             .prepare(
-                "SELECT h.size, h.full, i.share_id, s.name, i.path, i.name, i.modified_at
+                "SELECT h.size, h.full, i.share_id, s.name, i.path, i.name, i.modified_at, s.path
                  FROM file_hash h
                  JOIN file_index i ON i.share_id = h.share_id AND i.path = h.path AND i.size = h.size AND i.modified_at = h.modified_at
                  JOIN shares s ON s.id = i.share_id
@@ -267,16 +290,22 @@ pub async fn report(State(state): State<AppState>, headers: HeaderMap) -> Result
             .map_err(db_err)?;
         let rows = stmt
             .query_map([], |r| {
+                let share_id = r.get::<_, i64>(2)?;
+                let path = r.get::<_, String>(4)?;
+                let root = r.get::<_, String>(7)?;
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, String>(1)?,
-                    json!({
-                        "share_id": r.get::<_, i64>(2)?,
-                        "share_name": r.get::<_, String>(3)?,
-                        "path": r.get::<_, String>(4)?,
-                        "name": r.get::<_, String>(5)?,
-                        "modified_at": r.get::<_, String>(6)?,
-                    }),
+                    (
+                        json!({
+                            "share_id": share_id,
+                            "share_name": r.get::<_, String>(3)?,
+                            "path": path,
+                            "name": r.get::<_, String>(5)?,
+                            "modified_at": r.get::<_, String>(6)?,
+                        }),
+                        file_identity(&root, &path, share_id),
+                    ),
                 ))
             })
             .map_err(db_err)?
@@ -287,13 +316,19 @@ pub async fn report(State(state): State<AppState>, headers: HeaderMap) -> Result
 
     // Rows arrive grouped by (size, full hash), newest first within a group.
     let mut groups: Vec<(i64, Vec<Value>)> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     let mut last: Option<(i64, String)> = None;
-    for (size, full, file) in rows {
-        if last.as_ref().is_some_and(|(s, f)| *s == size && *f == full) {
-            groups.last_mut().expect("a group was started").1.push(file);
-        } else {
-            groups.push((size, vec![file]));
+    for (size, full, (file, identity)) in rows {
+        let same_group = last.as_ref().is_some_and(|(s, f)| *s == size && *f == full);
+        if !same_group {
+            seen.clear();
+            groups.push((size, Vec::new()));
             last = Some((size, full));
+        }
+        // Two shares that overlap list one physical file twice, and hard links are one file
+        // with two names: neither wastes any space, so each real file counts once.
+        if seen.insert(identity) {
+            groups.last_mut().expect("a group was started").1.push(file);
         }
     }
     groups.retain(|(_, files)| files.len() > 1);
@@ -311,14 +346,14 @@ pub async fn report(State(state): State<AppState>, headers: HeaderMap) -> Result
 
     let d = &state.dupes;
     let scanned_at = d.scanned_at.lock().map_err(|_| ApiError::internal())?.clone();
-    Ok(Json(json!({
-        "scanning": d.running.load(Ordering::SeqCst),
+    Ok(json!({
+        "scanning": running_before || d.running.load(Ordering::SeqCst),
         "done": d.done.load(Ordering::SeqCst),
         "total": d.total.load(Ordering::SeqCst),
         "scanned_at": scanned_at,
         "wasted_bytes": wasted_total,
         "groups": groups,
-    })))
+    }))
 }
 
 #[cfg(test)]
@@ -518,5 +553,15 @@ mod tests {
         assert!(d.total.load(Ordering::SeqCst) > 0);
         assert!(d.scanned_at.lock().unwrap().is_some());
         let _ = index::status(&f.state).unwrap();
+    }
+
+    #[test]
+    fn a_scan_that_was_running_when_the_report_began_still_counts_as_scanning() {
+        let f = fixture();
+        assert!(!f.state.dupes.running.load(Ordering::SeqCst));
+        let report = build_report(&f.state, true).unwrap();
+        assert_eq!(report["scanning"], true, "the flag was set before the groups were read");
+        let idle = build_report(&f.state, false).unwrap();
+        assert_eq!(idle["scanning"], false);
     }
 }

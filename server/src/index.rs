@@ -116,7 +116,8 @@ fn walk_share(root: &Path) -> Option<Walk> {
             let Some(item) = entry_item(&entry, &rel) else {
                 continue;
             };
-            if rel.is_empty() && item.name.eq_ignore_ascii_case(paths::TRASH_DIR) {
+            // The share's own trash, and the trash of any share nested inside this one.
+            if item.name.eq_ignore_ascii_case(paths::TRASH_DIR) {
                 continue;
             }
             if item.is_dir {
@@ -976,5 +977,17 @@ mod tests {
         });
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)), Ok(true), "opening a pipe must not wait for a writer");
         assert!(open_plain_file(&pipe).is_err());
+    }
+
+    #[test]
+    fn a_trash_folder_at_any_depth_is_not_indexed() {
+        // An outer share that contains another share also contains that share's trash folder.
+        let f = fixture();
+        fs::create_dir_all(f.root.join("photos/.hearth-trash/abc")).unwrap();
+        fs::write(f.root.join("photos/.hearth-trash/abc/trashed.txt"), "trashed").unwrap();
+        fs::write(f.root.join("photos/ok.txt"), "ok").unwrap();
+        scan_all(&f.state).unwrap();
+        assert_eq!(paths(&f), vec!["photos", "photos/ok.txt"]);
+        assert!(found(&f, "trashed").is_empty());
     }
 }

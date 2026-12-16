@@ -603,7 +603,7 @@ Only files of at least 1,024 bytes that share their size with another file (in a
 }
 ```
 
-A group is two or more files with identical content, verified by the whole-file hash and still matching the index (an edited file drops out until the next scan). `files` is newest first. `wasted` is `size × (files − 1)`. Groups are sorted by `wasted`, largest first, at most 200; `wasted_bytes` totals all groups, not only those returned. `scanned_at` is `null` until the first scan after the server starts. While `scanning` is true, `done` and `total` show progress.
+A group is two or more files with identical content, verified by the whole-file hash and still matching the index (a file that was edited drops out as soon as the index notices the change, within minutes or at once after "Rescan now"). The same physical file is counted once even when two overlapping shares both list it, and hard links to one file are not duplicates of each other. `files` is newest first. `wasted` is `size × (files − 1)`. Groups are sorted by `wasted`, largest first, at most 200; `wasted_bytes` totals all groups, not only those returned. `scanned_at` is `null` until the first scan after the server starts. While `scanning` is true, `done` and `total` show progress.
 
 ### `POST /api/v1/housekeeping/clean`
 

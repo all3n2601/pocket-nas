@@ -2152,3 +2152,55 @@ async fn cleaned_files_leave_search_after_a_rescan() {
     rescan(&server).await;
     assert!(!names(&search(&server, &[("q", "b")]).await).contains(&"b.mp4".to_string()));
 }
+
+#[tokio::test]
+async fn overlapping_shares_do_not_make_a_file_its_own_duplicate() {
+    let (dir, server) = fresh_server().await;
+    let inner = share_dir(&dir).join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::write(inner.join("a.bin"), pattern(2048, 1)).unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "Inner", "path": inner, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    // The same physical file is now listed twice, once per share.
+    assert!(group_paths(&find_dupes(&server).await).is_empty());
+}
+
+#[tokio::test]
+async fn overlapping_shares_still_report_real_duplicates_once_each() {
+    let (dir, server) = fresh_server().await;
+    let inner = share_dir(&dir).join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::write(inner.join("a.bin"), pattern(2048, 1)).unwrap();
+    std::fs::write(inner.join("b.bin"), pattern(2048, 1)).unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "Inner", "path": inner, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let body = find_dupes(&server).await;
+    let groups = body["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 1);
+    let mut names: Vec<&str> = groups[0]["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, vec!["a.bin", "b.bin"], "each real file once, not once per share");
+    assert_eq!(groups[0]["wasted"], 2048);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn hard_links_are_not_duplicates() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("a.bin"), pattern(4096, 3)).unwrap();
+    std::fs::hard_link(share.join("a.bin"), share.join("linked.bin")).unwrap();
+    assert!(group_paths(&find_dupes(&server).await).is_empty(), "two names for one file waste nothing");
+}
