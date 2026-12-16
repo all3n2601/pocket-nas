@@ -2,8 +2,11 @@ import type {
   ApiError,
   BackupLibrary,
   BackupSettings,
+  BackupDevice,
   Disk,
   FileList,
+  SessionInfo,
+  TrashList,
   SetupBody,
   SetupStatus,
   Share,
@@ -12,22 +15,32 @@ import type {
 
 const API = "/api/v1";
 
-async function parseError(res: Response): Promise<string> {
+async function parseError(res: Response): Promise<{ message: string; retryAfter?: number }> {
   try {
-    const body = (await res.json()) as ApiError;
-    if (body.error) return body.error;
+    const body = (await res.json()) as ApiError & { retry_after_seconds?: number };
+    if (body.error) {
+      const retry = body.retry_after_seconds;
+      return { message: body.error, retryAfter: typeof retry === "number" ? retry : undefined };
+    }
   } catch {
     /* ignore */
   }
-  return res.statusText || `HTTP ${res.status}`;
+  return { message: res.statusText || `HTTP ${res.status}` };
+}
+
+function failure(status: number, parsed: { message: string; retryAfter?: number }): ApiException {
+  return new ApiException(status, parsed.message, parsed.retryAfter);
 }
 
 export class ApiException extends Error {
   readonly status: number;
+  /** Seconds to wait before trying again (sent with a 429). */
+  readonly retryAfter?: number;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, retryAfter?: number) {
     super(message);
     this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -44,7 +57,7 @@ async function request<T>(
     },
   });
   if (!res.ok) {
-    throw new ApiException(res.status, await parseError(res));
+    throw failure(res.status, await parseError(res));
   }
   if (res.status === 204) {
     return { data: undefined as T, res };
@@ -163,7 +176,7 @@ export async function uploadFile(
     body: form,
   });
   if (!res.ok) {
-    throw new ApiException(res.status, await parseError(res));
+    throw failure(res.status, await parseError(res));
   }
 }
 
@@ -188,4 +201,35 @@ export function putBackupSettings(body: {
 
 export function getBackupLibrary(): Promise<BackupLibrary> {
   return request<BackupLibrary>("/backup/library").then((r) => r.data);
+}
+export function getSessions(): Promise<SessionInfo[]> {
+  return request<{ sessions: SessionInfo[] }>("/sessions").then((r) => r.data.sessions);
+}
+
+export function revokeSession(id: string): Promise<void> {
+  return request(`/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }).then(() => undefined);
+}
+
+export function revokeOtherSessions(): Promise<number> {
+  return request<{ revoked: number }>("/sessions/revoke-others", { method: "POST" }).then((r) => r.data.revoked);
+}
+
+export function getBackupDevices(): Promise<BackupDevice[]> {
+  return request<{ devices: BackupDevice[] }>("/backup/devices").then((r) => r.data.devices);
+}
+
+export function getTrash(): Promise<TrashList> {
+  return request<TrashList>("/trash").then((r) => r.data);
+}
+
+export function restoreTrash(id: string): Promise<{ path: string }> {
+  return request<{ path: string }>(`/trash/${encodeURIComponent(id)}/restore`, { method: "POST" }).then((r) => r.data);
+}
+
+export function deleteTrashItem(id: string): Promise<void> {
+  return request(`/trash/${encodeURIComponent(id)}`, { method: "DELETE" }).then(() => undefined);
+}
+
+export function emptyTrash(): Promise<number> {
+  return request<{ deleted: number }>("/trash", { method: "DELETE" }).then((r) => r.data.deleted);
 }

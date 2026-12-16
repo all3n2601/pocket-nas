@@ -75,3 +75,37 @@ export interface SetupBody {
     folder: string;
   };
 }
+
+export interface SessionInfo {
+  id: string;
+  device_name: string;
+  ip: string;
+  created_at: string;
+  last_seen_at: string;
+  current: boolean;
+}
+
+export interface BackupDevice {
+  device_id: string;
+  device_name: string;
+  photos: number;
+  bytes: number;
+  last_backup_at: string;
+}
+
+export interface TrashItem {
+  id: string;
+  share_id: number;
+  share_name: string;
+  name: string;
+  original_path: string;
+  is_dir: boolean;
+  size: number;
+  deleted_at: string;
+  expires_at: string;
+}
+
+export interface TrashList {
+  retention_days: number;
+  items: TrashItem[];
+}

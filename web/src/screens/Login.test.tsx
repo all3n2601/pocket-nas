@@ -66,6 +66,22 @@ describe("Login", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not sign in.");
   });
 
+  it("explains a lockout with the time to wait", async () => {
+    postLogin.mockRejectedValue(new api.ApiException(429, "too many attempts", 600));
+    render(<Login setupRequired={false} onLoggedIn={() => {}} />);
+    await fill("a", "b");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many attempts. Try again in 10 minutes.");
+  });
+
+  it("assumes the full lockout time when the server does not say", async () => {
+    postLogin.mockRejectedValue(new api.ApiException(429, "too many attempts"));
+    render(<Login setupRequired={false} onLoggedIn={() => {}} />);
+    await fill("a", "b");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many attempts. Try again in 15 minutes.");
+  });
+
   it("does not call the API when the username is empty", async () => {
     render(<Login setupRequired={false} onLoggedIn={() => {}} />);
     await fill("", "pw");

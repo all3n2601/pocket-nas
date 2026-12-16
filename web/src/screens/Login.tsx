@@ -3,7 +3,7 @@ import { ApiException, getMe, postLogin } from "../api";
 import { Logo } from "../art/Logo";
 import { ProgressRing } from "../art/ProgressRing";
 import type { User } from "../types";
-import { navigate } from "../utils";
+import { lockoutMessage, navigate } from "../utils";
 import "./auth.css";
 
 type Props = {
@@ -30,7 +30,13 @@ export function Login({ setupRequired, onLoggedIn }: Props) {
       const me = await getMe();
       onLoggedIn(me);
     } catch (err) {
-      setError(err instanceof ApiException ? err.message : "Could not sign in.");
+      setError(
+        err instanceof ApiException
+          ? err.status === 429
+            ? lockoutMessage(err.retryAfter ?? 900)
+            : err.message
+          : "Could not sign in.",
+      );
       setShaking(true);
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => setShaking(false), 450);

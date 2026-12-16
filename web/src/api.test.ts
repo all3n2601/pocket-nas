@@ -1,0 +1,97 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ApiException,
+  deleteTrashItem,
+  emptyTrash,
+  getBackupDevices,
+  getSessions,
+  getTrash,
+  postLogin,
+  restoreTrash,
+  revokeOtherSessions,
+  revokeSession,
+} from "./api";
+
+function reply(status: number, body: unknown): Response {
+  return new Response(status === 204 ? null : JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("api", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+  afterEach(() => {
+    fetchMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it("carries the retry delay from a 429", async () => {
+    fetchMock.mockResolvedValue(reply(429, { error: "too many attempts", retry_after_seconds: 90 }));
+    const err = await postLogin("ada", "x").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiException);
+    expect((err as ApiException).status).toBe(429);
+    expect((err as ApiException).retryAfter).toBe(90);
+  });
+
+  it("leaves retryAfter empty on other errors", async () => {
+    fetchMock.mockResolvedValue(reply(401, { error: "invalid credentials" }));
+    const err = (await postLogin("ada", "x").catch((e: unknown) => e)) as ApiException;
+    expect(err.retryAfter).toBeUndefined();
+  });
+
+  it("lists sessions", async () => {
+    fetchMock.mockResolvedValue(reply(200, { sessions: [{ id: "abc", current: true }] }));
+    expect(await getSessions()).toEqual([{ id: "abc", current: true }]);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/sessions");
+  });
+
+  it("revokes a session with DELETE", async () => {
+    fetchMock.mockResolvedValue(reply(204, null));
+    await revokeSession("abc");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/sessions/abc");
+    expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
+  });
+
+  it("revokes other sessions and returns the count", async () => {
+    fetchMock.mockResolvedValue(reply(200, { revoked: 3 }));
+    expect(await revokeOtherSessions()).toBe(3);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/sessions/revoke-others");
+    expect(fetchMock.mock.calls[0][1].method).toBe("POST");
+  });
+
+  it("lists backup devices", async () => {
+    fetchMock.mockResolvedValue(reply(200, { devices: [{ device_id: "p1" }] }));
+    expect(await getBackupDevices()).toEqual([{ device_id: "p1" }]);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/backup/devices");
+  });
+
+  it("reads the trash", async () => {
+    fetchMock.mockResolvedValue(reply(200, { retention_days: 30, items: [] }));
+    expect(await getTrash()).toEqual({ retention_days: 30, items: [] });
+  });
+
+  it("restores a trash item", async () => {
+    fetchMock.mockResolvedValue(reply(200, { path: "a.txt" }));
+    expect(await restoreTrash("x1")).toEqual({ path: "a.txt" });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/trash/x1/restore");
+    expect(fetchMock.mock.calls[0][1].method).toBe("POST");
+  });
+
+  it("deletes one trash item and empties the trash", async () => {
+    fetchMock.mockResolvedValueOnce(reply(204, null));
+    await deleteTrashItem("x1");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/trash/x1");
+    expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
+    fetchMock.mockResolvedValueOnce(reply(200, { deleted: 4 }));
+    expect(await emptyTrash()).toBe(4);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/trash");
+  });
+
+  it("encodes ids in paths", async () => {
+    fetchMock.mockResolvedValue(reply(204, null));
+    await revokeSession("a/b");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/sessions/a%2Fb");
+  });
+});

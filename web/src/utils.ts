@@ -56,3 +56,26 @@ export function replace(path: string): void {
   window.history.replaceState(null, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
+
+export function lockoutMessage(seconds: number): string {
+  const minutes = Math.ceil(seconds / 60);
+  const wait = minutes <= 1 ? "a minute" : `${minutes} minutes`;
+  return `Too many attempts. Try again in ${wait}.`;
+}
+
+export function timeAgo(iso: string, now: Date = new Date()): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return iso;
+  const seconds = Math.max(0, Math.floor((now.getTime() - then) / 1000));
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"} ago`;
+  if (seconds < 60) return "Just now";
+  if (seconds < 3600) return unit(Math.floor(seconds / 60), "minute");
+  if (seconds < 86400) return unit(Math.floor(seconds / 3600), "hour");
+  return unit(Math.floor(seconds / 86400), "day");
+}
+
+export function daysLeft(expiresIso: string, now: Date = new Date()): number {
+  const end = new Date(expiresIso).getTime();
+  if (Number.isNaN(end)) return 0;
+  return Math.max(0, Math.ceil((end - now.getTime()) / 86_400_000));
+}
