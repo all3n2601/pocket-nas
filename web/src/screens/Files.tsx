@@ -10,69 +10,17 @@ import {
   renameFile,
   uploadFile,
 } from "../api";
+import { Icon } from "../art/Icon";
+import { EmptyFolder, OfflineShare } from "../art/Illustrations";
 import { AppShell } from "../components/AppShell";
-import { Icon } from "../components/Icon";
 import type { FileEntry, Share } from "../types";
-import { formatBytes, formatDate } from "../utils";
-
-type ViewMode = "grid" | "list";
-type MediaKind = "image" | "video" | "file";
-
-function fileKind(name: string): MediaKind {
-  const lower = name.toLowerCase();
-  if (/\.(jpe?g|png|gif|webp)$/.test(lower)) return "image";
-  if (/\.(mp4|mov|m4v|webm)$/.test(lower)) return "video";
-  return "file";
-}
-
-function extensionLabel(name: string): string {
-  const dot = name.lastIndexOf(".");
-  if (dot <= 0 || dot === name.length - 1) return "FILE";
-  return name.slice(dot + 1, dot + 5).toUpperCase();
-}
-
-function mediaUrl(shareId: number, path: string): string {
-  return `${downloadUrl(shareId, path)}&inline=true`;
-}
-
-function FileFace({
-  shareId,
-  entry,
-  small,
-}: {
-  shareId: number;
-  entry: FileEntry;
-  small?: boolean;
-}) {
-  const [failed, setFailed] = useState(false);
-  const size = small ? " small" : "";
-  if (entry.is_dir) {
-    return (
-      <span className={`face folder${size}`}>
-        <Icon name="folder" size={small ? 18 : 42} />
-      </span>
-    );
-  }
-  const kind = fileKind(entry.name);
-  if (kind === "image" && !failed) {
-    return (
-      <img
-        className={`face-img${size}`}
-        alt=""
-        src={mediaUrl(shareId, entry.path)}
-        onError={() => setFailed(true)}
-      />
-    );
-  }
-  if (kind === "video") {
-    return (
-      <span className={`face video${size}`}>
-        <span className="play-mark" />
-      </span>
-    );
-  }
-  return <span className={`face file${size}`}>{extensionLabel(entry.name)}</span>;
-}
+import { isImageFilename, formatBytes, formatDate } from "../utils";
+import { Skeleton } from "../ui/Skeleton";
+import { FileThumb } from "./files/FileThumb";
+import { isVideoFilename, mediaUrl, readView, saveView, type ViewMode } from "./files/helpers";
+import { Lightbox } from "./files/Lightbox";
+import { UploadTray, type UploadItem } from "./files/UploadTray";
+import "./files/files.css";
 
 type Props = {
   onLogout: () => void;
@@ -97,7 +45,7 @@ export function Files({ onLogout }: Props) {
   const [activeShareId, setActiveShareId] = useState<number | null>(null);
   const [dirPath, setDirPath] = useState("");
   const [entries, setEntries] = useState<FileEntry[]>([]);
-  const [view, setView] = useState<ViewMode>("grid");
+  const [view, setView] = useState<ViewMode>(readView);
   const [openFile, setOpenFile] = useState<FileEntry | null>(null);
   const [menuPath, setMenuPath] = useState<string | null>(null);
   const [menuConfirm, setMenuConfirm] = useState(false);
@@ -105,7 +53,7 @@ export function Files({ onLogout }: Props) {
   const [listError, setListError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [uploadLabel, setUploadLabel] = useState("");
+  const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
@@ -196,8 +144,7 @@ export function Files({ onLogout }: Props) {
         openDir(entry);
         return;
       }
-      const kind = fileKind(entry.name);
-      if (kind === "image" || kind === "video") {
+      if (isImageFilename(entry.name) || isVideoFilename(entry.name)) {
         setOpenFile(entry);
         return;
       }
@@ -229,22 +176,41 @@ export function Files({ onLogout }: Props) {
     if (!files?.length || activeShareId == null || !canMutate) return;
     setActionError("");
     setBusy(true);
+    const batch = Array.from(files);
+    const stamp = Date.now();
+    const items: UploadItem[] = batch.map((f, i) => ({ id: stamp + i, name: f.name, state: "queued" }));
+    setUploads(items);
+    const mark = (id: number, state: UploadItem["state"]) =>
+      setUploads((cur) => cur.map((u) => (u.id === id ? { ...u, state } : u)));
     try {
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        setUploadLabel(`Uploading ${file.name}…`);
-        await uploadFile(activeShareId, dirPath, file);
+      for (let i = 0; i < batch.length; i++) {
+        mark(items[i].id, "uploading");
+        try {
+          await uploadFile(activeShareId, dirPath, batch[i]);
+        } catch (err) {
+          mark(items[i].id, "error");
+          throw err;
+        }
+        mark(items[i].id, "done");
       }
       await loadDirectory(activeShareId, dirPath);
     } catch (err) {
-      setActionError(
-        err instanceof ApiException ? err.message : "Upload failed.",
-      );
+      setActionError(err instanceof ApiException ? err.message : "Upload failed.");
     } finally {
-      setUploadLabel("");
       setBusy(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
+  }
+
+  useEffect(() => {
+    if (uploads.length === 0 || uploads.some((u) => u.state === "queued" || u.state === "uploading")) return;
+    const t = window.setTimeout(() => setUploads([]), 3500);
+    return () => window.clearTimeout(t);
+  }, [uploads]);
+
+  function changeView(next: ViewMode) {
+    setView(next);
+    saveView(next);
   }
 
   async function submitNewFolder(e: FormEvent) {
@@ -411,6 +377,41 @@ export function Files({ onLogout }: Props) {
     );
   }
 
+  const offline = activeShare !== null && !activeShare.online;
+  const crumbs = breadcrumbParts;
+
+  function nameBlock(entry: FileEntry) {
+    return (
+      <span className="trunc" title={entry.name}>
+        {entry.name}
+      </span>
+    );
+  }
+
+  function renameBox(entry: FileEntry) {
+    return (
+      <div className="rename-inline" onClick={(ev) => ev.stopPropagation()}>
+        <input
+          type="text"
+          aria-label={`New name for ${entry.name}`}
+          value={renameValue}
+          autoFocus
+          onChange={(ev) => setRenameValue(ev.target.value)}
+          onKeyDown={(ev) => {
+            if (ev.key === "Enter") void commitRename(entry);
+            if (ev.key === "Escape") setRenamingPath(null);
+          }}
+        />
+        <button type="button" onClick={() => void commitRename(entry)}>
+          Save
+        </button>
+        <button type="button" className="ghost" onClick={() => setRenamingPath(null)}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+
   return (
     <AppShell
       shares={shares}
@@ -419,143 +420,135 @@ export function Files({ onLogout }: Props) {
       currentPath="/files"
       onLogout={() => void handleLogout()}
     >
-      <header className="page-header">
-        <h1>{dirPath ? breadcrumbParts[breadcrumbParts.length - 1] : activeShare?.name ?? "Files"}</h1>
-        {activeShare && !activeShare.writable && <p className="muted">Read-only</p>}
+      <header className="page-header reveal">
+        <h1 className="trunc" title={dirPath ? crumbs[crumbs.length - 1] : activeShare?.name ?? "Files"}>
+          {dirPath ? crumbs[crumbs.length - 1] : activeShare?.name ?? "Files"}
+        </h1>
+        {activeShare && !activeShare.writable && (
+          <p className="muted">
+            <Icon name="lock" size={14} /> Read-only
+          </p>
+        )}
       </header>
 
       {!activeShareId ? (
         <div className="empty-state">
-          No shares configured. Open Settings to add one.
+          <EmptyFolder />
+          <p>{loading ? "Loading…" : "No shares configured. Open Settings to add one."}</p>
+          {listError && <p className="error">{listError}</p>}
         </div>
       ) : (
         <>
           <div className="toolbar">
-            {canMutate && (
-              <>
-                <button
-                  type="button"
-                  className="tool"
-                  disabled={busy}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Icon name="upload" size={18} />
-                  Upload
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  className="sr-only"
-                  multiple
-                  onChange={(ev) => void onUploadChange(ev.target.files)}
-                />
-                <button
-                  type="button"
-                  className="tool"
-                  disabled={busy}
-                  onClick={() => {
-                    setNewFolderOpen((v) => !v);
-                    setNewFolderName("");
-                  }}
-                >
-                  <Icon name="folder" size={18} />
-                  New folder
-                </button>
-              </>
-            )}
-            <div className="view-toggle">
-              <button
-                type="button"
-                className={view === "grid" ? "active" : ""}
-                onClick={() => setView("grid")}
-              >
-                Grid
+            <nav className="crumbs" aria-label="Folder">
+              <button type="button" className={dirPath ? "crumb" : "crumb current"} onClick={() => navigateBreadcrumb(-1)}>
+                {activeShare?.name ?? "Files"}
               </button>
-              <button
-                type="button"
-                className={view === "list" ? "active" : ""}
-                onClick={() => setView("list")}
-              >
-                List
-              </button>
+              {crumbs.map((part, i) => (
+                <span key={`${part}-${i}`} className="crumb-step">
+                  <Icon name="chevron-right" size={14} />
+                  <button
+                    type="button"
+                    className={i === crumbs.length - 1 ? "crumb current" : "crumb"}
+                    onClick={() => navigateBreadcrumb(i)}
+                  >
+                    {part}
+                  </button>
+                </span>
+              ))}
+            </nav>
+            <div className="toolbar-actions">
+              {canMutate && (
+                <>
+                  <button type="button" className="tool" disabled={busy} onClick={() => fileInputRef.current?.click()}>
+                    <Icon name="upload" size={18} />
+                    Upload
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    className="sr-only"
+                    aria-label="Upload files"
+                    multiple
+                    onChange={(ev) => void onUploadChange(ev.target.files)}
+                  />
+                  <button
+                    type="button"
+                    className="tool"
+                    disabled={busy}
+                    onClick={() => {
+                      setNewFolderOpen((v) => !v);
+                      setNewFolderName("");
+                    }}
+                  >
+                    <Icon name="plus" size={18} />
+                    New folder
+                  </button>
+                </>
+              )}
+              <div className="view-toggle" role="group" aria-label="View">
+                <button type="button" aria-pressed={view === "grid"} className={view === "grid" ? "active" : ""} onClick={() => changeView("grid")}>
+                  <Icon name="grid" size={16} />
+                  Grid
+                </button>
+                <button type="button" aria-pressed={view === "list"} className={view === "list" ? "active" : ""} onClick={() => changeView("list")}>
+                  <Icon name="list" size={16} />
+                  List
+                </button>
+              </div>
             </div>
           </div>
 
-          {uploadLabel && <p className="progress-text">{uploadLabel}</p>}
-          {actionError && <p className="error">{actionError}</p>}
-          {listError && <p className="error">{listError}</p>}
+          {actionError && <p className="error" role="alert">{actionError}</p>}
+          {listError && !offline && <p className="error" role="alert">{listError}</p>}
 
           {newFolderOpen && canMutate && (
-            <form
-              className="inline-form"
-              onSubmit={(e) => void submitNewFolder(e)}
-            >
+            <form className="inline-form" onSubmit={(e) => void submitNewFolder(e)}>
               <div className="field">
                 <label htmlFor="new-folder-name">Folder name</label>
-                <input
-                  id="new-folder-name"
-                  type="text"
-                  value={newFolderName}
-                  onChange={(ev) => setNewFolderName(ev.target.value)}
-                  autoFocus
-                />
+                <input id="new-folder-name" type="text" value={newFolderName} onChange={(ev) => setNewFolderName(ev.target.value)} autoFocus />
               </div>
               <button type="submit" className="primary" disabled={busy}>
                 Create
               </button>
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => setNewFolderOpen(false)}
-              >
+              <button type="button" className="ghost" onClick={() => setNewFolderOpen(false)}>
                 Cancel
               </button>
             </form>
           )}
 
-          <nav className="crumbs" aria-label="Folder">
-            <button
-              type="button"
-              className={dirPath ? "crumb" : "crumb current"}
-              onClick={() => navigateBreadcrumb(-1)}
-            >
-              {activeShare?.name ?? "Files"}
-            </button>
-            {breadcrumbParts.map((part, i) => (
-              <span key={`${part}-${i}`} className="crumb-step">
-                <span className="crumb-chevron" aria-hidden="true">
-                  ›
-                </span>
-                <button
-                  type="button"
-                  className={i === breadcrumbParts.length - 1 ? "crumb current" : "crumb"}
-                  onClick={() => navigateBreadcrumb(i)}
-                >
-                  {part}
-                </button>
-              </span>
-            ))}
-          </nav>
-
-          {activeShare && !activeShare.online ? (
-            <div className="offline-banner">
-              This share is offline. Its disk path is missing or unreachable.
-              File uploads and changes are disabled until the disk is available
-              again.
+          {offline ? (
+            <div className="empty-state offline-banner">
+              <OfflineShare />
+              <p>
+                This share is offline. Its disk path is missing or unreachable. File uploads and changes are disabled until the disk is
+                available again.
+              </p>
             </div>
           ) : loading ? (
-            <p className="muted">Loading…</p>
-          ) : entries.length === 0 ? (
-            <div className="empty-state">This folder is empty.</div>
+            <div className={view === "grid" ? "file-grid" : "file-skel-list"} aria-busy="true">
+              {Array.from({ length: view === "grid" ? 8 : 6 }, (_, n) =>
+                view === "grid" ? (
+                  <div key={n} className="fcard">
+                    <Skeleton width="100%" height="120px" radius="12px" />
+                    <Skeleton width="70%" height="0.9rem" />
+                  </div>
+                ) : (
+                  <Skeleton key={n} width="100%" height="44px" radius="12px" />
+                ),
+              )}
+            </div>
+          ) : entries.length === 0 && !listError ? (
+            <div className="empty-state">
+              <EmptyFolder />
+              <p>This folder is empty.</p>
+            </div>
           ) : view === "grid" ? (
             <div className="file-grid">
-              {entries.map((entry) => (
-                <div
-                  key={entry.path}
-                  className={`file-grid-item${entry.is_dir ? " dir" : ""}`}
-                >
+              {entries.map((entry, i) => (
+                <div key={entry.path} className="fcard reveal" style={{ "--i": Math.min(i, 12) } as React.CSSProperties}>
                   <div
-                    className="file-preview"
+                    className="fcard-preview"
                     onClick={() => openEntry(entry)}
                     onKeyDown={(ev) => {
                       if (ev.key === "Enter" || ev.key === " ") {
@@ -564,35 +557,19 @@ export function Files({ onLogout }: Props) {
                       }
                     }}
                     role="button"
+                    aria-label={entry.name}
                     tabIndex={0}
                   >
-                    {activeShareId != null && (
-                      <FileFace shareId={activeShareId} entry={entry} />
-                    )}
+                    {activeShareId != null && <FileThumb shareId={activeShareId} entry={entry} size={56} />}
                   </div>
-                  <div className="file-card-foot">
-                    <div className="file-card-copy">
+                  <div className="fcard-foot">
+                    <div className="fcard-copy">
                       {renamingPath === entry.path ? (
-                        <div className="rename-inline">
-                          <input
-                            type="text"
-                            value={renameValue}
-                            onChange={(ev) => setRenameValue(ev.target.value)}
-                            onKeyDown={(ev) => {
-                              if (ev.key === "Enter") void commitRename(entry);
-                              if (ev.key === "Escape") setRenamingPath(null);
-                            }}
-                          />
-                          <button type="button" onClick={() => void commitRename(entry)}>
-                            Save
-                          </button>
-                        </div>
+                        renameBox(entry)
                       ) : (
                         <>
-                          <div className="name">{entry.name}</div>
-                          <p className="meta">
-                            {entry.is_dir ? "Folder" : formatBytes(entry.size)}
-                          </p>
+                          <div className="name">{nameBlock(entry)}</div>
+                          <p className="meta">{entry.is_dir ? "Folder" : formatBytes(entry.size)}</p>
                         </>
                       )}
                     </div>
@@ -613,81 +590,39 @@ export function Files({ onLogout }: Props) {
               </thead>
               <tbody>
                 {entries.map((entry) => (
-                  <tr
-                    key={entry.path}
-                    className={entry.is_dir ? "dir-row" : undefined}
-                    onClick={() => entry.is_dir && openDir(entry)}
-                  >
+                  <tr key={entry.path} className={entry.is_dir ? "dir-row" : undefined}>
                     <td>
                       <div className="file-row-name">
-                        {activeShareId != null && renamingPath !== entry.path && (
-                          <FileFace shareId={activeShareId} entry={entry} small />
+                        {activeShareId != null && renamingPath !== entry.path && <FileThumb shareId={activeShareId} entry={entry} size={28} />}
+                        {renamingPath === entry.path ? (
+                          renameBox(entry)
+                        ) : (
+                          <button type="button" className="name-button" onClick={() => openEntry(entry)}>
+                            {nameBlock(entry)}
+                          </button>
                         )}
-                        <div>
-                      {renamingPath === entry.path ? (
-                        <div
-                          className="rename-inline"
-                          onClick={(ev) => ev.stopPropagation()}
-                        >
-                          <input
-                            type="text"
-                            value={renameValue}
-                            onChange={(ev) => setRenameValue(ev.target.value)}
-                            onKeyDown={(ev) => {
-                              if (ev.key === "Enter") void commitRename(entry);
-                              if (ev.key === "Escape") setRenamingPath(null);
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void commitRename(entry)}
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost"
-                            onClick={() => setRenamingPath(null)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button type="button" className="name-button" onClick={() => openEntry(entry)}>
-                          {entry.name}
-                        </button>
-                      )}
-                        </div>
                       </div>
                     </td>
-                    <td>{entry.is_dir ? "—" : formatBytes(entry.size)}</td>
-                    <td>
-                      {entry.is_dir ? "—" : formatDate(entry.modified_at)}
-                    </td>
-                    <td onClick={(ev) => ev.stopPropagation()}>
-                      {renderMenu(entry)}
-                    </td>
+                    <td className="num">{entry.is_dir ? "—" : formatBytes(entry.size)}</td>
+                    <td className="num">{entry.is_dir ? "—" : formatDate(entry.modified_at)}</td>
+                    <td>{renderMenu(entry)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-
         </>
       )}
 
+      <UploadTray items={uploads} />
+
       {openFile && activeShareId != null && (
-        <div className="lightbox" role="dialog" aria-label={openFile.name}>
-          <button type="button" className="lightbox-close" onClick={() => setOpenFile(null)}>
-            Close
-          </button>
-          {fileKind(openFile.name) === "video" ? (
-            <video src={mediaUrl(activeShareId, openFile.path)} controls autoPlay />
-          ) : (
-            <img src={mediaUrl(activeShareId, openFile.path)} alt={openFile.name} />
-          )}
-          <p className="lightbox-name">{openFile.name}</p>
-        </div>
+        <Lightbox
+          name={openFile.name}
+          src={mediaUrl(activeShareId, openFile.path)}
+          kind={isVideoFilename(openFile.name) ? "video" : "image"}
+          onClose={() => setOpenFile(null)}
+        />
       )}
     </AppShell>
   );

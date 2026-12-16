@@ -225,3 +225,21 @@ label {
   cursor: pointer;
 }
 .check-row input { accent-color: var(--accent); width: 1.05rem; height: 1.05rem; }
+
+.trunc {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 2.5rem 1rem;
+  text-align: center;
+  color: var(--muted);
+}
+.empty-state p { max-width: 38ch; }
