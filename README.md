@@ -27,6 +27,12 @@ On disk the repo folder may still be `D:\nas` until you stop the server and rena
 
 Videos play straight from the server and can be seeked, on the web and in the app, without downloading first. MP4, MOV, M4V and WebM are supported. MKV, AVI and many HEVC files need converting first; that is not built in yet, so they still download.
 
+## Search
+
+Hearth keeps an index of every file and folder in your shares so you can find things by name and, for text files, by what is inside them. Open Search from the Files screen (web and app). With nothing typed it lists your most recently changed files. Filter by type (images, docs, sheets and so on) and by when a file was modified.
+
+The index refreshes by itself every 10 minutes and a couple of seconds after any change made through Hearth, so files you copy straight onto the disk show up within minutes; "Rescan now" does it immediately. Text inside PDF and Office files is not read yet.
+
 ## Run
 
 Build the UI, then start the server. The server serves `web/dist`.
