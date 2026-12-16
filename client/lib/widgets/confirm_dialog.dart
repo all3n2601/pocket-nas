@@ -8,23 +8,20 @@ Future<bool> confirmAction(
   required String message,
   String confirmLabel = 'Confirm',
 }) async {
+  final palette = HearthScope.of(context);
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: HearthScope.of(context).card,
       title: Text(title),
-      content: Text(message, style: const TextStyle(color: HearthColors.muted)),
+      content: Text(message, style: TextStyle(color: palette.muted)),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(false),
-          child: const Text('Cancel'),
+          child: Text('Cancel', style: TextStyle(color: palette.muted)),
         ),
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(
-            confirmLabel,
-            style: const TextStyle(color: HearthColors.danger),
-          ),
+          child: Text(confirmLabel, style: TextStyle(color: palette.danger, fontWeight: FontWeight.w700)),
         ),
       ],
     ),

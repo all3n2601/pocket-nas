@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/hearth_api.dart';
 import '../theme/hearth_theme.dart';
+import 'motion.dart';
 
 bool isImageName(String name) {
   final lower = name.toLowerCase();
@@ -14,6 +15,49 @@ bool isImageName(String name) {
       lower.endsWith('.gif') ||
       lower.endsWith('.webp');
 }
+
+enum FileKind { folder, image, video, audio, doc, sheet, archive, code, other }
+
+FileKind fileKindOf(String name, {bool isDir = false}) {
+  if (isDir) return FileKind.folder;
+  final dot = name.lastIndexOf('.');
+  if (dot <= 0) return FileKind.other;
+  const byExt = {
+    'jpg': FileKind.image, 'jpeg': FileKind.image, 'png': FileKind.image, 'gif': FileKind.image, 'webp': FileKind.image, 'heic': FileKind.image,
+    'mp4': FileKind.video, 'mov': FileKind.video, 'm4v': FileKind.video, 'webm': FileKind.video, 'mkv': FileKind.video,
+    'mp3': FileKind.audio, 'wav': FileKind.audio, 'flac': FileKind.audio, 'm4a': FileKind.audio, 'ogg': FileKind.audio,
+    'pdf': FileKind.doc, 'doc': FileKind.doc, 'docx': FileKind.doc, 'txt': FileKind.doc, 'md': FileKind.doc, 'rtf': FileKind.doc,
+    'xls': FileKind.sheet, 'xlsx': FileKind.sheet, 'csv': FileKind.sheet, 'numbers': FileKind.sheet,
+    'zip': FileKind.archive, 'rar': FileKind.archive, '7z': FileKind.archive, 'tar': FileKind.archive, 'gz': FileKind.archive,
+    'rs': FileKind.code, 'ts': FileKind.code, 'js': FileKind.code, 'py': FileKind.code, 'dart': FileKind.code, 'json': FileKind.code,
+    'html': FileKind.code, 'css': FileKind.code, 'sh': FileKind.code, 'yml': FileKind.code, 'yaml': FileKind.code, 'toml': FileKind.code,
+  };
+  return byExt[name.substring(dot + 1).toLowerCase()] ?? FileKind.other;
+}
+
+Color kindColor(FileKind kind) => switch (kind) {
+      FileKind.folder => const Color(0xFFFFB347),
+      FileKind.image => const Color(0xFF4FB3C4),
+      FileKind.video => const Color(0xFFA98BE6),
+      FileKind.audio => const Color(0xFFE87FA3),
+      FileKind.doc => const Color(0xFF6C9BEA),
+      FileKind.sheet => const Color(0xFF4CB782),
+      FileKind.archive => const Color(0xFFC9A15B),
+      FileKind.code => const Color(0xFFFF7A3D),
+      FileKind.other => const Color(0xFF8F8478),
+    };
+
+IconData kindIcon(FileKind kind) => switch (kind) {
+      FileKind.folder => Icons.folder_rounded,
+      FileKind.image => Icons.image_outlined,
+      FileKind.video => Icons.play_circle_outline_rounded,
+      FileKind.audio => Icons.music_note_rounded,
+      FileKind.doc => Icons.description_outlined,
+      FileKind.sheet => Icons.table_chart_outlined,
+      FileKind.archive => Icons.folder_zip_outlined,
+      FileKind.code => Icons.code_rounded,
+      FileKind.other => Icons.insert_drive_file_outlined,
+    };
 
 bool isVideoName(String name) {
   final lower = name.toLowerCase();
@@ -69,44 +113,24 @@ class _FileThumbState extends State<FileThumb> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.entry.isDir) {
-      return const ColoredBox(
-        color: Color(0xFFE7F0FF),
-        child: Center(child: Icon(Icons.folder_rounded, color: HearthColors.brass, size: 42)),
-      );
-    }
-    if (isVideoName(widget.entry.name)) {
-      return const ColoredBox(
-        color: Color(0xFF243044),
-        child: Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 42)),
-      );
-    }
+    final palette = HearthScope.of(context);
     if (_bytes != null) {
-      return Image.memory(_bytes!, fit: BoxFit.cover, gaplessPlayback: true);
-    }
-    if (!_failed && isImageName(widget.entry.name)) {
-      return const ColoredBox(
-        color: Color(0xFFE8EEF5),
-        child: Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+      return TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: HearthMotion.reduced(context) ? Duration.zero : HearthMotion.medium,
+        builder: (context, t, child) => Opacity(opacity: t, child: child),
+        child: Image.memory(_bytes!, fit: BoxFit.cover, gaplessPlayback: true),
       );
     }
+    final kind = fileKindOf(widget.entry.name, isDir: widget.entry.isDir);
+    final loading = !_failed && kind == FileKind.image;
     return ColoredBox(
-      color: const Color(0xFFE8EEF5),
+      color: palette.raised,
       child: Center(
-        child: Text(
-          _extension(widget.entry.name),
-          style: const TextStyle(color: HearthColors.brass, fontWeight: FontWeight.w700),
-        ),
+        child: loading
+            ? const Skeleton(height: double.infinity, radius: 0)
+            : Icon(kindIcon(kind), color: kindColor(kind), size: kind == FileKind.folder ? 52 : 44),
       ),
     );
-  }
-
-  String _extension(String name) {
-    final dot = name.lastIndexOf('.');
-    if (dot <= 0 || dot == name.length - 1) {
-      return 'FILE';
-    }
-    final ext = name.substring(dot + 1);
-    return ext.length > 4 ? ext.substring(0, 4).toUpperCase() : ext.toUpperCase();
   }
 }

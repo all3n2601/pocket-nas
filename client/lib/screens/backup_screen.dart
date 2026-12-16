@@ -6,6 +6,7 @@ import '../photo/photo_roll_scanner.dart';
 import '../services/app_preferences.dart';
 import '../services/hearth_api.dart';
 import '../theme/hearth_theme.dart';
+import '../widgets/backup_ring.dart';
 
 class BackupScreen extends StatefulWidget {
   const BackupScreen({
@@ -75,43 +76,40 @@ class _BackupScreenState extends State<BackupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = HearthScope.of(context);
     final supported = photoRollSupported;
-    final progress = _progress;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        BackupStatusCard(progress: _progress, running: _running),
+        const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: HearthScope.of(context).card,
-            borderRadius: BorderRadius.circular(18),
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(HearthRadius.lg),
+            border: Border.all(color: palette.line),
           ),
-          child: const Text(
+          child: Text(
             'Backup copies new photos and videos from your camera roll into the '
             'backup folder on your Hearth server. Your originals stay on this device. '
             'Nothing is uploaded until you run a backup (or the scheduled Android task runs).',
-            style: TextStyle(color: HearthColors.muted, height: 1.45),
+            style: TextStyle(color: palette.muted, height: 1.45),
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
         if (!supported)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(12),
-              child: Text(
-                'The camera roll is not available on this desktop. '
-                'Use the mobile or macOS app to back up photos.',
-                style: TextStyle(color: HearthColors.muted),
-              ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              'The camera roll is not available on this desktop. Use the mobile or macOS app to back up photos.',
+              style: TextStyle(color: palette.muted),
             ),
           ),
         SwitchListTile(
           title: const Text('Wi‑Fi only'),
-          subtitle: const Text(
-            'When on, backup runs only on Wi‑Fi or Ethernet.',
-            style: TextStyle(color: HearthColors.muted),
-          ),
+          subtitle: Text('When on, backup runs only on Wi‑Fi or Ethernet.', style: TextStyle(color: palette.muted)),
           value: _wifiOnly,
           onChanged: supported ? _toggleWifi : null,
         ),
@@ -129,48 +127,89 @@ class _BackupScreenState extends State<BackupScreen> {
         ElevatedButton(
           onPressed: !supported || _running ? null : _runBackup,
           child: _running
-              ? const SizedBox(
+              ? SizedBox(
                   width: 22,
                   height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: palette.onAccent),
                 )
               : const Text('Run backup now'),
         ),
-        if (progress != null) ...[
-          const SizedBox(height: 24),
-          if (progress.blockedMessage != null)
-            Text(
-              progress.blockedMessage!,
-              style: const TextStyle(color: HearthColors.danger),
-            )
-          else if (progress.total > 0) ...[
-            Text(
-              '${progress.completed} of ${progress.total} uploaded',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            if (progress.currentFilename != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  progress.currentFilename!,
-                  style: const TextStyle(color: HearthColors.muted),
-                ),
-              ),
-          ] else if (progress.finished)
-            const Text(
-              'Everything is already backed up.',
-              style: TextStyle(color: HearthColors.muted),
-            ),
-          if (progress.lastError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                'Last error: ${progress.lastError}',
-                style: const TextStyle(color: HearthColors.danger),
-              ),
-            ),
-        ],
       ],
+    );
+  }
+}
+
+/// Shows where a backup run stands: a ring plus one or two lines of detail.
+class BackupStatusCard extends StatelessWidget {
+  const BackupStatusCard({super.key, required this.progress, required this.running});
+
+  final BackupProgress? progress;
+  final bool running;
+
+  double? get _ringValue {
+    final p = progress;
+    if (p == null) return running ? null : 0;
+    if (p.total > 0) return p.completed / p.total;
+    return p.finished ? 1 : (running ? null : 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HearthScope.of(context);
+    final p = progress;
+    final value = _ringValue;
+
+    final lines = <Widget>[];
+    void line(String text, {Color? color, bool strong = false}) {
+      lines.add(Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text(
+          text,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: color ?? palette.muted, fontWeight: strong ? FontWeight.w700 : FontWeight.w400, fontSize: strong ? 17 : 14),
+        ),
+      ));
+    }
+
+    if (p == null) {
+      line(running ? 'Preparing…' : 'Ready when you are.', color: palette.text, strong: true);
+    } else if (p.blockedMessage != null) {
+      line(p.blockedMessage!, color: palette.danger);
+    } else if (p.total > 0) {
+      line('${p.completed} of ${p.total} uploaded', color: palette.text, strong: true);
+      if (p.currentFilename != null) line(p.currentFilename!);
+    } else if (p.finished) {
+      line('Everything is already backed up.', color: palette.text, strong: true);
+    } else {
+      line('Preparing…', color: palette.text, strong: true);
+    }
+    if (p?.lastError != null) line('Last error: ${p!.lastError}', color: palette.danger);
+
+    final done = value != null && value >= 1;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(HearthRadius.lg),
+        border: Border.all(color: palette.line),
+        boxShadow: palette.shadow,
+      ),
+      child: Row(
+        children: [
+          BackupRing(
+            value: value,
+            size: 104,
+            child: Icon(
+              done ? Icons.check_rounded : Icons.cloud_upload_outlined,
+              color: done ? palette.success : palette.muted,
+              size: 32,
+            ),
+          ),
+          const SizedBox(width: 18),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: lines)),
+        ],
+      ),
     );
   }
 }

@@ -1,0 +1,114 @@
+import 'package:flutter/material.dart';
+
+import '../theme/hearth_theme.dart';
+
+/// Fades and lifts [child] in once, later for higher [index]. Does nothing when
+/// the platform asks for reduced motion.
+class StaggerIn extends StatelessWidget {
+  const StaggerIn({super.key, required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (HearthMotion.reduced(context)) return child;
+    final total = 380 + index * 70;
+    final curve = Interval(index * 70 / total, 1, curve: Curves.easeOutCubic);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: total),
+      curve: curve,
+      child: child,
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(offset: Offset(0, (1 - t) * 10), child: child),
+      ),
+    );
+  }
+}
+
+/// Scales its child down slightly while pressed.
+class Pressable extends StatefulWidget {
+  const Pressable({super.key, required this.onTap, required this.child, this.borderRadius = 16});
+
+  final VoidCallback? onTap;
+  final Widget child;
+  final double borderRadius;
+
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = HearthMotion.reduced(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) => setState(() => _down = false),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: _down && !reduced ? 0.97 : 1,
+        duration: HearthMotion.fast,
+        curve: HearthMotion.curve,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// A pulsing placeholder box for loading states.
+class Skeleton extends StatefulWidget {
+  const Skeleton({super.key, this.width, this.height = 16, this.radius = 8});
+
+  final double? width;
+  final double height;
+  final double radius;
+
+  @override
+  State<Skeleton> createState() => _SkeletonState();
+}
+
+class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (HearthMotion.reduced(context)) {
+      _pulse.stop();
+      _pulse.value = 0.5;
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HearthScope.of(context);
+    return ExcludeSemantics(
+      child: AnimatedBuilder(
+        animation: _pulse,
+        builder: (context, _) => Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            color: Color.lerp(palette.raised, palette.line, 0.4 + 0.6 * _pulse.value),
+            borderRadius: BorderRadius.circular(widget.radius),
+          ),
+        ),
+      ),
+    );
+  }
+}

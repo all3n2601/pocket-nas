@@ -1,0 +1,128 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hearth/services/hearth_api.dart';
+import 'package:hearth/services/token_storage.dart';
+import 'package:hearth/theme/hearth_theme.dart';
+
+class FakeResponse {
+  const FakeResponse(this.status, [this.body]);
+  final int status;
+  final Object? body;
+}
+
+/// Answers Dio requests from a route table keyed by "METHOD /path".
+class FakeAdapter implements HttpClientAdapter {
+  FakeAdapter(this.routes);
+
+  final Map<String, FakeResponse Function(RequestOptions)> routes;
+  final List<String> requests = [];
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    final key = '${options.method} ${options.uri.path}';
+    requests.add(key);
+    final handler = routes[key];
+    final res = handler?.call(options) ?? const FakeResponse(404, {'error': 'not found'});
+    final text = res.body == null ? '' : jsonEncode(res.body);
+    return ResponseBody.fromString(
+      text,
+      res.status,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class MemoryTokenStorage extends TokenStorage {
+  String? value;
+
+  @override
+  Future<String?> read() async => value;
+
+  @override
+  Future<void> write(String token) async => value = token;
+
+  @override
+  Future<void> delete() async => value = null;
+}
+
+class Harness {
+  Harness(Map<String, FakeResponse Function(RequestOptions)> routes)
+      : adapter = FakeAdapter(routes),
+        tokens = MemoryTokenStorage() {
+    api = HearthApi(
+      baseUrl: 'http://hearth.test',
+      token: 'tok',
+      dio: Dio()..httpClientAdapter = adapter,
+      tokenStorage: tokens,
+    );
+  }
+
+  final FakeAdapter adapter;
+  final MemoryTokenStorage tokens;
+  late final HearthApi api;
+
+  /// Builds an api for an arbitrary base URL that shares this harness's routes.
+  HearthApi apiFor(String baseUrl) => HearthApi(
+        baseUrl: baseUrl,
+        dio: Dio()..httpClientAdapter = adapter,
+        tokenStorage: tokens,
+      );
+}
+
+FakeResponse Function(RequestOptions) json(Object? body, [int status = 200]) => (_) => FakeResponse(status, body);
+
+Map<String, Object?> disk(String name, int total, int free, {String kind = 'internal'}) => {
+      'name': name,
+      'path': '/$name',
+      'total_bytes': total,
+      'free_bytes': free,
+      'kind': kind,
+      'online': true,
+    };
+
+Map<String, Object?> share(int id, String name, {bool writable = true, bool online = true}) => {
+      'id': id,
+      'name': name,
+      'path': '/$name',
+      'writable': writable,
+      'online': online,
+    };
+
+Map<String, Object?> entry(String name, {bool dir = false, int size = 2048}) => {
+      'name': name,
+      'path': name,
+      'is_dir': dir,
+      'size': size,
+      'modified_at': '2026-03-05T10:00:00Z',
+    };
+
+/// Wraps [child] with the palette scope and a phone-sized, opaque theme.
+Widget app(Widget child, {bool dark = false}) {
+  return HearthScope(
+    palette: dark ? HearthPalette.night : HearthPalette.light,
+    child: MaterialApp(
+      theme: buildHearthTheme(dark: dark),
+      home: child,
+    ),
+  );
+}
+
+void phoneSize(WidgetTester tester) {
+  tester.view.physicalSize = const Size(360, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+void reduceMotion(WidgetTester tester) {
+  tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+}

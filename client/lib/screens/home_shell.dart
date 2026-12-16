@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../services/app_preferences.dart';
 import '../services/hearth_api.dart';
 import '../services/hearth_api_error.dart';
+import '../theme/hearth_theme.dart';
+import '../widgets/hearth_art.dart';
 import 'backup_screen.dart';
 import 'files_screen.dart';
 import 'home_screen.dart';
@@ -60,25 +62,23 @@ class _HomeShellState extends State<HomeShell> {
     ];
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Hearth'),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            HearthMark(size: 28),
+            SizedBox(width: 10),
+            Flexible(child: Text('Hearth', maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: widget.dark ? 'Light mode' : 'Dark mode',
             onPressed: widget.onToggleTheme,
             icon: Icon(widget.dark ? Icons.wb_sunny_outlined : Icons.dark_mode_outlined),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: Center(
-              child: Text(
-                widget.username,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          ),
           TextButton(
+            // Signed-in name lives in the Home greeting; the app bar stays narrow-phone safe.
             onPressed: _loggingOut ? null : _logout,
             child: _loggingOut
                 ? const SizedBox(
@@ -90,9 +90,9 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
-      body: IndexedStack(
+      body: _FadeOnChange(
         index: _index,
-        children: pages,
+        child: IndexedStack(index: _index, children: pages),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -115,6 +115,43 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Fades its child in whenever [index] changes, without rebuilding the pages.
+class _FadeOnChange extends StatefulWidget {
+  const _FadeOnChange({required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<_FadeOnChange> createState() => _FadeOnChangeState();
+}
+
+class _FadeOnChangeState extends State<_FadeOnChange> with SingleTickerProviderStateMixin {
+  late final AnimationController _fade = AnimationController(vsync: this, duration: HearthMotion.medium, value: 1);
+
+  @override
+  void didUpdateWidget(_FadeOnChange oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index && !HearthMotion.reduced(context)) {
+      _fade.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: CurvedAnimation(parent: _fade, curve: HearthMotion.curve),
+      child: widget.child,
     );
   }
 }

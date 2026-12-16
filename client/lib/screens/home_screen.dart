@@ -7,6 +7,13 @@ import '../services/hearth_api.dart';
 import '../services/hearth_api_error.dart';
 import '../theme/hearth_theme.dart';
 import '../widgets/hearth_art.dart';
+import '../widgets/motion.dart';
+
+String greeting(int hour) {
+  if (hour >= 18) return 'Good evening';
+  if (hour >= 12) return 'Good afternoon';
+  return 'Good morning';
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -27,7 +34,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  List<HearthDisk> _disks = [];
+  List<HearthDisk>? _disks;
+  bool _failed = false;
 
   @override
   void initState() {
@@ -43,7 +51,10 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } on HearthApiException {
       if (mounted) {
-        setState(() => _disks = []);
+        setState(() {
+          _disks = [];
+          _failed = true;
+        });
       }
     }
   }
@@ -51,86 +62,76 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final palette = HearthScope.of(context);
+    final disks = _disks;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
-        Text('Home', style: Theme.of(context).textTheme.headlineMedium),
-        const SizedBox(height: 4),
-        Text(
-          'Hi ${widget.username}. Open an app, or check how full each disk is.',
-          style: TextStyle(color: palette.muted),
+        StaggerIn(
+          index: 0,
+          child: Text(greeting(DateTime.now().hour), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontSize: 28)),
         ),
-        const SizedBox(height: 18),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _AppTile(
-                    label: 'Files',
-                    color: const Color(0xFF2F6FED),
-                    icon: Icons.folder_outlined,
-                    motion: _TileMotion.tilt,
-                    onTap: widget.onOpenFiles,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _AppTile(
-                    label: 'Backup',
-                    color: const Color(0xFFF0A202),
-                    icon: Icons.photo_outlined,
-                    motion: _TileMotion.float,
-                    onTap: widget.onOpenBackup,
-                  ),
-                ),
-              ],
-            ),
+        const SizedBox(height: 4),
+        StaggerIn(
+          index: 0,
+          child: Text(
+            'Hi ${widget.username}. Open an app, or check how full each disk is.',
+            style: TextStyle(color: palette.muted),
           ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 18),
+        StaggerIn(
+          index: 1,
+          child: Row(
+            children: [
+              Expanded(
+                child: _AppTile(label: 'Files', hint: 'Browse your shares', icon: Icons.folder_outlined, onTap: widget.onOpenFiles),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _AppTile(label: 'Backup', hint: 'Camera roll', icon: Icons.photo_outlined, onTap: widget.onOpenBackup),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 26),
         Text('Storage', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth > 720;
-            final cards = _disks.map(_diskCard).toList();
-            if (!wide) {
-              return Column(children: cards);
-            }
-            final width = (constraints.maxWidth - 12) / 2;
-            return Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                for (final card in cards) SizedBox(width: width, child: card),
-              ],
-            );
-          },
-        ),
+        if (disks == null)
+          for (var i = 0; i < 2; i++) const _DiskSkeleton()
+        else if (_failed)
+          Text('Could not load storage.', style: TextStyle(color: palette.muted))
+        else if (disks.isEmpty)
+          Text('No disks reported by the server.', style: TextStyle(color: palette.muted))
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth > 720;
+              final cards = [for (var i = 0; i < disks.length; i++) StaggerIn(index: i + 2, child: _diskCard(disks[i]))];
+              if (!wide) return Column(children: cards);
+              final width = (constraints.maxWidth - 12) / 2;
+              return Wrap(spacing: 12, runSpacing: 12, children: [for (final c in cards) SizedBox(width: width, child: c)]);
+            },
+          ),
       ],
     );
   }
 
   Widget _diskCard(HearthDisk disk) {
-    final used = math.max(0, disk.totalBytes - disk.freeBytes);
-    final pct = disk.totalBytes == 0 ? 0.0 : (used / disk.totalBytes).clamp(0, 1).toDouble();
     final palette = HearthScope.of(context);
-    final accent = disk.kind == 'external' ? const Color(0xFFF0A202) : palette.accent;
+    final used = math.max(0, disk.totalBytes - disk.freeBytes);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(18),
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(HearthRadius.lg),
         border: Border.all(color: palette.line),
+        boxShadow: palette.shadow,
       ),
       child: Row(
         children: [
-          StorageRing(used: used, total: disk.totalBytes, label: disk.name, size: 72),
-          const SizedBox(width: 12),
+          StorageRing(used: used, total: disk.totalBytes, label: disk.name, size: 80),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -138,42 +139,22 @@ class _HomeScreenState extends State<HomeScreen> {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(
-                        disk.name,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: Text(disk.name, style: const TextStyle(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
                     ),
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEEF2F6),
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Text(
-                        disk.kind,
-                        style: TextStyle(color: palette.muted, fontSize: 12),
-                      ),
+                      decoration: BoxDecoration(color: palette.raised, borderRadius: BorderRadius.circular(99)),
+                      child: Text(disk.kind, style: TextStyle(color: palette.muted, fontSize: 12, fontWeight: FontWeight.w600)),
                     ),
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text(disk.path, style: TextStyle(color: palette.muted, fontSize: 13)),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: LinearProgressIndicator(
-                    value: pct,
-                    minHeight: 8,
-                    backgroundColor: const Color(0xFFE6EDF5),
-                    color: accent,
-                  ),
-                ),
+                Text(disk.path, style: TextStyle(color: palette.muted, fontSize: 13), overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 6),
                 Text(
                   '${formatBytes(disk.freeBytes)} free of ${formatBytes(disk.totalBytes)}',
-                  style: TextStyle(color: palette.muted, fontSize: 13),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                 ),
               ],
             ),
@@ -184,90 +165,70 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-enum _TileMotion { tilt, float }
-
-class _AppTile extends StatefulWidget {
-  const _AppTile({
-    required this.label,
-    required this.color,
-    required this.icon,
-    required this.motion,
-    required this.onTap,
-  });
-
-  final String label;
-  final Color color;
-  final IconData icon;
-  final _TileMotion motion;
-  final VoidCallback onTap;
-
-  @override
-  State<_AppTile> createState() => _AppTileState();
-}
-
-class _AppTileState extends State<_AppTile> with SingleTickerProviderStateMixin {
-  late final AnimationController _motion;
-
-  @override
-  void initState() {
-    super.initState();
-    _motion = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _motion.stop();
-    } else if (!_motion.isAnimating) {
-      _motion.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _motion.dispose();
-    super.dispose();
-  }
+class _DiskSkeleton extends StatelessWidget {
+  const _DiskSkeleton();
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: widget.color,
-      borderRadius: BorderRadius.circular(22),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(22),
-        onTap: widget.onTap,
-        child: SizedBox(
-          height: 120,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+    final palette = HearthScope.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(HearthRadius.lg),
+        border: Border.all(color: palette.line),
+      ),
+      child: const Row(
+        children: [
+          Skeleton(width: 80, height: 80, radius: 40),
+          SizedBox(width: 14),
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AnimatedBuilder(
-                  animation: _motion,
-                  builder: (context, child) {
-                    final t = _motion.value;
-                    final transform = widget.motion == _TileMotion.tilt
-                        ? Matrix4.rotationZ((t - 0.5) * 0.3)
-                        : Matrix4.translationValues(0, math.sin(t * math.pi) * -4, 0);
-                    return Transform(alignment: Alignment.center, transform: transform, child: child);
-                  },
-                  child: Icon(widget.icon, color: Colors.white, size: 28),
-                ),
-                const Spacer(),
-                Text(
-                  widget.label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+              children: [Skeleton(width: 120, height: 16), SizedBox(height: 8), Skeleton(height: 12), SizedBox(height: 8), Skeleton(width: 90, height: 12)],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppTile extends StatelessWidget {
+  const _AppTile({required this.label, required this.hint, required this.icon, required this.onTap});
+
+  final String label;
+  final String hint;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HearthScope.of(context);
+    return Pressable(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(HearthRadius.lg),
+          border: Border.all(color: palette.line),
+          boxShadow: palette.shadow,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(gradient: palette.accentGradient, borderRadius: BorderRadius.circular(14)),
+              child: Icon(icon, color: palette.onAccent, size: 24),
+            ),
+            const SizedBox(height: 14),
+            Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(hint, style: TextStyle(color: palette.muted, fontSize: 12.5)),
+          ],
         ),
       ),
     );

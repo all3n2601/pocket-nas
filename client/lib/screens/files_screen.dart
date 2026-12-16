@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -10,7 +11,9 @@ import '../services/hearth_api.dart';
 import '../services/hearth_api_error.dart';
 import '../theme/hearth_theme.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
+import '../widgets/motion.dart';
 
 class FilesScreen extends StatefulWidget {
   const FilesScreen({super.key, required this.api});
@@ -132,21 +135,18 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   Widget _folderCrumbs() {
+    final palette = HearthScope.of(context);
     final parts = _path.isEmpty ? <String>[] : _path.split('/');
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Wrap(
-        spacing: 6,
+        spacing: 4,
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          _crumb(
-            _share?.name ?? 'Files',
-            current: _path.isEmpty,
-            onTap: () => _openCrumb(''),
-          ),
+          _crumb(_share?.name ?? 'Files', current: _path.isEmpty, onTap: () => _openCrumb('')),
           for (var i = 0; i < parts.length; i++) ...[
-            const Text('›', style: TextStyle(color: HearthColors.muted, fontSize: 18)),
+            Icon(Icons.chevron_right_rounded, size: 18, color: palette.muted),
             _crumb(
               parts[i],
               current: i == parts.length - 1,
@@ -161,23 +161,70 @@ class _FilesScreenState extends State<FilesScreen> {
   Widget _crumb(String label, {required bool current, required VoidCallback onTap}) {
     final palette = HearthScope.of(context);
     return Material(
-      color: current ? (palette.dark ? const Color(0xFF243656) : const Color(0xFFE8F0FF)) : palette.surface,
-      borderRadius: BorderRadius.circular(99),
+      color: current ? palette.accentSoft : palette.surface,
+      shape: StadiumBorder(side: BorderSide(color: current ? Colors.transparent : palette.line)),
       child: InkWell(
-        borderRadius: BorderRadius.circular(99),
+        customBorder: const StadiumBorder(),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: current ? palette.accent : palette.text,
-              fontWeight: current ? FontWeight.w600 : FontWeight.w400,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 180),
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: current ? palette.accent : palette.text,
+                fontWeight: current ? FontWeight.w700 : FontWeight.w500,
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _showActions(FileEntry entry) async {
+    final palette = HearthScope.of(context);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Row(
+                children: [
+                  Icon(kindIcon(fileKindOf(entry.name, isDir: entry.isDir)), color: kindColor(fileKindOf(entry.name, isDir: entry.isDir))),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
+                ],
+              ),
+            ),
+            if (!entry.isDir)
+              ListTile(leading: const Icon(Icons.download_rounded), title: const Text('Download'), onTap: () => Navigator.pop(ctx, 'download')),
+            if (_canMutate)
+              ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename'), onTap: () => Navigator.pop(ctx, 'rename')),
+            if (_canMutate)
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: palette.danger),
+                title: Text('Delete', style: TextStyle(color: palette.danger)),
+                onTap: () => Navigator.pop(ctx, 'delete'),
+              ),
+          ],
+        ),
+      ),
+    );
+    switch (action) {
+      case 'download':
+        await _download(entry);
+      case 'rename':
+        await _rename(entry);
+      case 'delete':
+        await _delete(entry);
+    }
   }
 
   Future<void> _upload() async {
@@ -340,27 +387,34 @@ class _FilesScreenState extends State<FilesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = HearthScope.of(context);
+    final share = _share;
     return Column(
       children: [
         SizedBox(
-          height: 52,
+          height: 56,
           child: ListView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             children: [
-              for (final share in _shares)
+              for (final s in _shares)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ChoiceChip(
-                    label: Text(share.online ? share.name : '${share.name} offline'),
-                    selected: _share?.id == share.id,
-                    selectedColor: HearthColors.brass,
+                    label: Text(s.online ? s.name : '${s.name} offline'),
+                    selected: share?.id == s.id,
+                    showCheckmark: false,
+                    selectedColor: palette.accent,
+                    backgroundColor: palette.surface,
+                    side: BorderSide(color: share?.id == s.id ? Colors.transparent : palette.line),
+                    shape: const StadiumBorder(),
                     labelStyle: TextStyle(
-                      color: _share?.id == share.id ? Colors.white : HearthColors.text,
+                      color: share?.id == s.id ? palette.onAccent : palette.text,
+                      fontWeight: FontWeight.w600,
                     ),
                     onSelected: (_) async {
                       setState(() {
-                        _share = share;
+                        _share = s;
                         _path = '';
                       });
                       await _loadFiles();
@@ -376,49 +430,30 @@ class _FilesScreenState extends State<FilesScreen> {
             children: [
               const Spacer(),
               if (_canMutate) ...[
-                IconButton(
-                  tooltip: 'Upload',
-                  onPressed: _upload,
-                  icon: const Icon(Icons.upload_file),
-                ),
-                IconButton(
-                  tooltip: 'New folder',
-                  onPressed: _mkdir,
-                  icon: const Icon(Icons.create_new_folder_outlined),
-                ),
+                IconButton(tooltip: 'Upload', onPressed: _upload, icon: const Icon(Icons.upload_file)),
+                IconButton(tooltip: 'New folder', onPressed: _mkdir, icon: const Icon(Icons.create_new_folder_outlined)),
               ],
             ],
           ),
         ),
         _folderCrumbs(),
-        if (_share != null && !_share!.online)
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: Text(
-              'This share is offline. File changes are disabled.',
-              style: TextStyle(color: HearthColors.danger),
-            ),
+        if (share != null && !share.online)
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text('This share is offline. File changes are disabled.', style: TextStyle(color: palette.danger)),
           ),
-        if (_share != null && !_share!.writable)
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: Text(
-              'This share is read-only.',
-              style: TextStyle(color: HearthColors.muted),
-            ),
+        if (share != null && !share.writable)
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text('This share is read-only.', style: TextStyle(color: palette.muted)),
           ),
         Expanded(
           child: _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? _loadingGrid()
               : _error != null
-                  ? Center(child: Text(_error!))
+                  ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)))
                   : _entries.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'Empty folder',
-                            style: TextStyle(color: HearthColors.muted),
-                          ),
-                        )
+                      ? const Center(child: SingleChildScrollView(child: EmptyState(kind: EmptyKind.folder, message: 'This folder is empty.')))
                       : GridView.builder(
                           padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
                           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -428,105 +463,63 @@ class _FilesScreenState extends State<FilesScreen> {
                             childAspectRatio: 0.78,
                           ),
                           itemCount: _entries.length,
-                          itemBuilder: (context, i) {
-                            final entry = _entries[i];
-                            return Material(
-                              color: HearthScope.of(context).card,
-                              borderRadius: BorderRadius.circular(16),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(16),
-                                onTap: () => _openEntry(entry),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    Expanded(
-                                      child: ClipRRect(
-                                        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                                        child: FileThumb(
-                                          key: ValueKey(entry.path),
-                                          api: widget.api,
-                                          shareId: _share!.id,
-                                          entry: entry,
-                                        ),
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              entry.name,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          if (!entry.isDir || _canMutate)
-                                            PopupMenuButton<String>(
-                                              icon: const Icon(Icons.more_horiz),
-                                              onSelected: (value) {
-                                                if (value == 'download') {
-                                                  _download(entry);
-                                                } else if (value == 'rename') {
-                                                  _rename(entry);
-                                                } else if (value == 'delete') {
-                                                  _delete(entry);
-                                                }
-                                              },
-                                              itemBuilder: (context) => [
-                                                if (!entry.isDir)
-                                                  const PopupMenuItem(
-                                                    value: 'download',
-                                                    child: _MenuRow(icon: Icons.download_rounded, label: 'Download'),
-                                                  ),
-                                                if (_canMutate)
-                                                  const PopupMenuItem(
-                                                    value: 'rename',
-                                                    child: _MenuRow(icon: Icons.edit_outlined, label: 'Rename'),
-                                                  ),
-                                                if (_canMutate)
-                                                  const PopupMenuItem(
-                                                    value: 'delete',
-                                                    child: _MenuRow(
-                                                      icon: Icons.delete_outline,
-                                                      label: 'Delete',
-                                                      danger: true,
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
+                          itemBuilder: (context, i) => StaggerIn(index: math.min(i, 8), child: _card(_entries[i])),
                         ),
         ),
       ],
     );
   }
-}
 
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({required this.icon, required this.label, this.danger = false});
+  Widget _loadingGrid() {
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 180,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.78,
+      ),
+      itemCount: 6,
+      itemBuilder: (context, i) => const Skeleton(radius: HearthRadius.md),
+    );
+  }
 
-  final IconData icon;
-  final String label;
-  final bool danger;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _card(FileEntry entry) {
     final palette = HearthScope.of(context);
-    final color = danger ? palette.danger : palette.text;
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: color),
-        const SizedBox(width: 10),
-        Text(label, style: TextStyle(color: color)),
-      ],
+    return Pressable(
+      onTap: () => _openEntry(entry),
+      child: Container(
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(HearthRadius.md),
+          border: Border.all(color: palette.line),
+          boxShadow: palette.shadow,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: FileThumb(key: ValueKey(entry.path), api: widget.api, shareId: _share!.id, entry: entry),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 0, 8),
+              child: Row(
+                children: [
+                  Expanded(child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+                  if (!entry.isDir || _canMutate)
+                    IconButton(
+                      tooltip: 'Actions for ${entry.name}',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.more_horiz, color: palette.muted),
+                      onPressed: () => _showActions(entry),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -541,7 +534,6 @@ Future<String?> _promptText(
   return showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: HearthColors.surface,
       title: Text(title),
       content: TextField(
         controller: controller,
