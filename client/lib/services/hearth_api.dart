@@ -7,10 +7,21 @@ import '../models/models.dart';
 import 'hearth_api_error.dart';
 import 'token_storage.dart';
 
+const defaultPort = 8787;
+
+/// Cleans up a typed server address. A bare host or IP gets `http://` and the
+/// default port; an explicit scheme is respected and gets no port added.
 String normalizeBaseUrl(String raw) {
   var url = raw.trim();
-  if (url.endsWith('/')) {
+  while (url.endsWith('/')) {
     url = url.substring(0, url.length - 1);
+  }
+  if (url.isEmpty) {
+    return url;
+  }
+  if (!url.contains('://')) {
+    final hasPort = RegExp(r':\d+$').hasMatch(url);
+    url = 'http://$url${hasPort ? '' : ':$defaultPort'}';
   }
   return url;
 }
@@ -24,7 +35,7 @@ class HearthApi {
   })  : _token = token,
         _dio = dio ?? Dio(),
         _tokenStorage = tokenStorage ?? TokenStorage() {
-    _dio.options.connectTimeout = const Duration(seconds: 30);
+    _dio.options.connectTimeout = const Duration(seconds: 10);
     _dio.options.receiveTimeout = const Duration(minutes: 30);
     _dio.interceptors.add(
       InterceptorsWrapper(
