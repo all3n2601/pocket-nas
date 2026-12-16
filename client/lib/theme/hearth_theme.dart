@@ -1,55 +1,103 @@
 import 'package:flutter/material.dart';
 
+/// Light-mode constants kept for screens that have not read the palette from
+/// [HearthScope] yet. New code should use [HearthScope.of].
 abstract final class HearthColors {
-  static const background = Color(0xFFEEF2F6);
+  static const background = Color(0xFFFAF6F1);
   static const surface = Color(0xFFFFFFFF);
-  static const text = Color(0xFF1C2430);
-  static const muted = Color(0xFF526072);
-  static const brass = Color(0xFF2F6FED);
-  static const danger = Color(0xFFD14343);
+  static const text = Color(0xFF2A211B);
+  static const muted = Color(0xFF7A6C60);
+  static const brass = Color(0xFFFF7A3D);
+  static const danger = Color(0xFFE5584F);
+}
+
+abstract final class HearthRadius {
+  static const double sm = 12;
+  static const double md = 16;
+  static const double lg = 24;
+}
+
+abstract final class HearthMotion {
+  static const fast = Duration(milliseconds: 150);
+  static const medium = Duration(milliseconds: 260);
+  static const slow = Duration(milliseconds: 900);
+  static const curve = Curves.easeOutCubic;
+
+  /// True when the platform asks for reduced or no animation.
+  static bool reduced(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 }
 
 class HearthPalette {
   const HearthPalette({
     required this.dark,
+    required this.bg,
     required this.surface,
+    required this.raised,
     required this.text,
     required this.muted,
-    required this.accent,
-    required this.danger,
-    required this.card,
     required this.line,
+    required this.accent,
+    required this.accent2,
+    required this.success,
+    required this.danger,
   });
 
   final bool dark;
+  final Color bg;
   final Color surface;
+  final Color raised;
   final Color text;
   final Color muted;
-  final Color accent;
-  final Color danger;
-  final Color card;
   final Color line;
+  final Color accent;
+  final Color accent2;
+  final Color success;
+  final Color danger;
+
+  /// Same as [surface]; kept for older call sites.
+  Color get card => surface;
+  Color get accentSoft => accent.withValues(alpha: dark ? 0.16 : 0.12);
+  Color get dangerSoft => danger.withValues(alpha: dark ? 0.18 : 0.12);
+  Color get onAccent => const Color(0xFF2A1205);
+  LinearGradient get accentGradient => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [accent, accent2],
+      );
+  List<BoxShadow> get shadow => [
+        BoxShadow(
+          color: dark ? const Color(0x4D000000) : const Color(0x14502D14),
+          blurRadius: 14,
+          offset: const Offset(0, 4),
+        ),
+      ];
 
   static const light = HearthPalette(
     dark: false,
-    surface: Color(0xD9FFFFFF),
-    text: Color(0xFF1C2430),
-    muted: Color(0xFF526072),
-    accent: Color(0xFF2F6FED),
-    danger: Color(0xFFD14343),
-    card: Color(0xD9FFFFFF),
-    line: Color(0xB3FFFFFF),
+    bg: Color(0xFFFAF6F1),
+    surface: Color(0xFFFFFFFF),
+    raised: Color(0xFFF3ECE4),
+    text: Color(0xFF2A211B),
+    muted: Color(0xFF7A6C60),
+    line: Color(0x1A2A211B),
+    accent: Color(0xFFFF7A3D),
+    accent2: Color(0xFFFFB347),
+    success: Color(0xFF4CB782),
+    danger: Color(0xFFE5584F),
   );
 
   static const night = HearthPalette(
     dark: true,
-    surface: Color(0xC7101824),
-    text: Color(0xFFEEF3F8),
-    muted: Color(0xFFC5D0DC),
-    accent: Color(0xFF7AA2FF),
-    danger: Color(0xFFFF8D8D),
-    card: Color(0xC7101824),
-    line: Color(0x14FFFFFF),
+    bg: Color(0xFF14110F),
+    surface: Color(0xFF1D1916),
+    raised: Color(0xFF26211D),
+    text: Color(0xFFF4EEE8),
+    muted: Color(0xFFA89C90),
+    line: Color(0x1AF4EEE8),
+    accent: Color(0xFFFF7A3D),
+    accent2: Color(0xFFFFB347),
+    success: Color(0xFF4CB782),
+    danger: Color(0xFFE5584F),
   );
 }
 
@@ -68,96 +116,133 @@ class HearthScope extends InheritedWidget {
 }
 
 ThemeData buildHearthTheme({required bool dark}) {
-  final palette = dark ? HearthPalette.night : HearthPalette.light;
+  final p = dark ? HearthPalette.night : HearthPalette.light;
   final colorScheme = (dark ? ColorScheme.dark : ColorScheme.light)(
-    surface: palette.surface,
-    onSurface: palette.text,
-    primary: palette.accent,
-    onPrimary: Colors.white,
-    error: palette.danger,
-    onError: palette.text,
+    surface: p.surface,
+    onSurface: p.text,
+    primary: p.accent,
+    onPrimary: p.onAccent,
+    secondary: p.accent2,
+    error: p.danger,
+    onError: Colors.white,
+    outline: p.line,
   );
+
+  OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(HearthRadius.sm),
+        borderSide: BorderSide(color: color, width: width),
+      );
 
   return ThemeData(
     useMaterial3: true,
     brightness: dark ? Brightness.dark : Brightness.light,
-    scaffoldBackgroundColor: Colors.transparent,
+    scaffoldBackgroundColor: p.bg,
     colorScheme: colorScheme,
+    splashFactory: InkSparkle.splashFactory,
     appBarTheme: AppBarTheme(
-      backgroundColor: palette.surface,
-      foregroundColor: palette.text,
+      backgroundColor: p.bg,
+      foregroundColor: p.text,
       elevation: 0,
+      scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(color: p.text, fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3),
     ),
     cardTheme: CardThemeData(
-      color: palette.card,
+      color: p.surface,
       elevation: 0,
       margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(HearthRadius.lg),
+        side: BorderSide(color: p.line),
+      ),
     ),
-    dividerColor: palette.muted.withValues(alpha: 0.35),
+    dividerColor: p.line,
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: palette.card,
-      hintStyle: TextStyle(color: palette.muted),
-      labelStyle: TextStyle(color: palette.muted),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: palette.muted.withValues(alpha: 0.4)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: palette.accent),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: palette.danger),
-      ),
+      fillColor: p.raised,
+      hintStyle: TextStyle(color: p.muted),
+      labelStyle: TextStyle(color: p.muted),
+      enabledBorder: border(p.line),
+      focusedBorder: border(p.accent, 1.5),
+      errorBorder: border(p.danger),
+      focusedErrorBorder: border(p.danger, 1.5),
     ),
     textTheme: TextTheme(
-      bodyLarge: TextStyle(color: palette.text),
-      bodyMedium: TextStyle(color: palette.text),
-      bodySmall: TextStyle(color: palette.muted),
-      titleLarge: TextStyle(color: palette.text, fontWeight: FontWeight.w600),
-      titleMedium: TextStyle(color: palette.text),
+      headlineSmall: TextStyle(color: p.text, fontWeight: FontWeight.w700, letterSpacing: -0.4),
+      titleLarge: TextStyle(color: p.text, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+      titleMedium: TextStyle(color: p.text, fontWeight: FontWeight.w600),
+      bodyLarge: TextStyle(color: p.text),
+      bodyMedium: TextStyle(color: p.text),
+      bodySmall: TextStyle(color: p.muted),
+      labelLarge: TextStyle(color: p.text, fontWeight: FontWeight.w600),
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: palette.card,
-      contentTextStyle: TextStyle(color: palette.text),
-      actionTextColor: palette.accent,
+      backgroundColor: p.raised,
+      behavior: SnackBarBehavior.floating,
+      contentTextStyle: TextStyle(color: p.text),
+      actionTextColor: p.accent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.sm)),
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.selected)) {
-          return palette.accent;
-        }
-        return palette.muted;
-      }),
-      trackColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.selected)) {
-          return palette.accent.withValues(alpha: 0.35);
-        }
-        return palette.muted.withValues(alpha: 0.25);
-      }),
+      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : p.muted),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.accent : p.raised),
+      trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.accent : p.line),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: palette.surface,
-      indicatorColor: dark ? const Color(0xFF243656) : const Color(0xFFE8F0FF),
+      backgroundColor: p.surface,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: p.accentSoft,
       height: 68,
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (s) => TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: s.contains(WidgetState.selected) ? p.accent : p.muted,
+        ),
+      ),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (s) => IconThemeData(color: s.contains(WidgetState.selected) ? p.accent : p.muted),
+      ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: palette.accent,
-        foregroundColor: Colors.white,
+        backgroundColor: p.accent,
+        foregroundColor: p.onAccent,
+        elevation: 0,
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.sm)),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: p.accent,
+        foregroundColor: p.onAccent,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.sm)),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: p.text,
+        side: BorderSide(color: p.line),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.sm)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(foregroundColor: palette.accent),
+      style: TextButton.styleFrom(foregroundColor: p.accent),
     ),
-    listTileTheme: ListTileThemeData(
-      iconColor: palette.muted,
-      textColor: palette.text,
+    dialogTheme: DialogThemeData(
+      backgroundColor: p.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.lg)),
     ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: p.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(HearthRadius.lg))),
+    ),
+    listTileTheme: ListTileThemeData(iconColor: p.muted, textColor: p.text),
   );
 }

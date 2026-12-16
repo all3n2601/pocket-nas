@@ -7,7 +7,6 @@ import 'services/app_preferences.dart';
 import 'services/hearth_api.dart';
 import 'services/hearth_api_error.dart';
 import 'theme/hearth_theme.dart';
-import 'widgets/scenery.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -91,17 +90,8 @@ class _HearthAppState extends State<HearthApp> {
       child: MaterialApp(
         title: 'Hearth',
         theme: buildHearthTheme(dark: _dark),
-        builder: (context, child) {
-          return Stack(
-            children: [
-              Positioned.fill(child: Scenery(dark: _dark)),
-              if (child != null) child,
-            ],
-          );
-        },
         home: _bootstrapping
             ? const Scaffold(
-                backgroundColor: Colors.transparent,
                 body: Center(child: CircularProgressIndicator()),
               )
             : _api != null && _username != null
