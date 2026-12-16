@@ -574,6 +574,37 @@ Counts cover files only (not folders). `by_kind` is sorted by bytes, largest fir
 
 Each group: `{"id", "label", "description", "items": [{"share_id", "share_name", "path", "name", "is_dir", "size"}], "total_bytes", "truncated"}`. `items` holds at most 500 entries (by share, then path); `total_bytes` and `truncated` cover the whole group.
 
+### `POST /api/v1/housekeeping/duplicates/scan`
+
+Starts looking for duplicate files and returns `202` `{"scanning": true}` at once. If a scan is already running, nothing new starts and the same answer is returned. The scan first refreshes the file index, then reads files in the background without blocking the server.
+
+Only files of at least 1,024 bytes that share their size with another file (in any share) are looked at. Each is hashed in two stages: SHA-256 of the size and the first 64 KiB, then, only where those match, SHA-256 of the whole file. Hashes are cached and reused while a file's size and modified time are unchanged, so later scans are fast. The trash folder is never included.
+
+### `GET /api/v1/housekeeping/duplicates`
+
+`200`:
+
+```json
+{
+  "scanning": false,
+  "done": 6,
+  "total": 6,
+  "scanned_at": "2026-12-16T10:00:00Z",
+  "wasted_bytes": 8192,
+  "groups": [
+    {
+      "size": 4096,
+      "wasted": 8192,
+      "files": [
+        { "share_id": 1, "share_name": "Media", "path": "b/new.bin", "name": "new.bin", "modified_at": "2026-12-01T10:00:00Z" }
+      ]
+    }
+  ]
+}
+```
+
+A group is two or more files with identical content, verified by the whole-file hash and still matching the index (an edited file drops out until the next scan). `files` is newest first. `wasted` is `size × (files − 1)`. Groups are sorted by `wasted`, largest first, at most 200; `wasted_bytes` totals all groups, not only those returned. `scanned_at` is `null` until the first scan after the server starts. While `scanning` is true, `done` and `total` show progress.
+
 ## Photo backup
 
 Files land on the backup share at:
