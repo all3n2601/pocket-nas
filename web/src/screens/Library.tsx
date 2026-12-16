@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ApiException, getBackupLibrary, getBackupSettings, getShares, postLogout } from "../api";
+import { ApiException, downloadUrl, getBackupLibrary, getBackupSettings, getShares, postLogout } from "../api";
 import { FileIcon } from "../art/FileIcon";
 import { EmptyPhotos } from "../art/Illustrations";
 import { AppShell } from "../components/AppShell";
@@ -162,6 +162,7 @@ export function Library({ onLogout }: Props) {
         <Lightbox
           name={open.filename}
           src={mediaUrl(backupShareId, open.relative_path)}
+          downloadHref={downloadUrl(backupShareId, open.relative_path)}
           kind={isVideoFilename(open.filename) ? "video" : "image"}
           onClose={() => setOpen(null)}
         />

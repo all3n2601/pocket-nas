@@ -80,6 +80,9 @@
 .lightbox { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 1.5rem; background: rgba(12, 9, 7, 0.88); animation: fade-in 200ms var(--ease-out) both; }
 .lightbox-stage { display: grid; gap: 0.75rem; justify-items: center; max-width: 100%; animation: pop-in 260ms var(--ease-out) both; }
 .lightbox-stage img, .lightbox-stage video { max-width: min(92vw, 1200px); max-height: 80vh; border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
+.lightbox-error { display: grid; gap: 1rem; justify-items: center; padding: 2rem 2.25rem; border-radius: var(--radius-md); background: rgba(255, 255, 255, 0.08); color: #F4EEE8; text-align: center; max-width: min(92vw, 420px); }
+.lightbox-error a { display: inline-flex; align-items: center; padding: 0.6rem 1.1rem; border-radius: 999px; font-weight: 600; text-decoration: none; color: var(--accent-ink); background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+.lightbox-error a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .lightbox-name { color: #F4EEE8; max-width: min(92vw, 640px); text-align: center; }
 .lightbox-close { position: absolute; top: 1rem; right: 1rem; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; border-color: transparent; box-shadow: none; }
 .lightbox-close:hover:not(:disabled) { background: rgba(255, 255, 255, 0.22); border-color: transparent; }

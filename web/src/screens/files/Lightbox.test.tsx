@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Lightbox } from "./Lightbox";
@@ -43,5 +43,29 @@ describe("Lightbox", () => {
     render(<Lightbox name="a.png" src="/a.png" kind="image" onClose={onClose} />);
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Lightbox video errors", () => {
+  it("shows an error and a download link when the video fails", () => {
+    render(<Lightbox name="v.mkv" src="/v" kind="video" downloadHref="/d" onClose={() => {}} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.error(document.querySelector("video") as HTMLVideoElement);
+    expect(screen.getByRole("alert")).toHaveTextContent("This video can't be played in your browser.");
+    expect(screen.getByRole("link", { name: "Download instead" })).toHaveAttribute("href", "/d");
+    expect(document.querySelector("video")).toBeNull();
+  });
+
+  it("omits the link when no download address is given", () => {
+    render(<Lightbox name="v.mkv" src="/v" kind="video" onClose={() => {}} />);
+    fireEvent.error(document.querySelector("video") as HTMLVideoElement);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Download instead" })).toBeNull();
+  });
+
+  it("never shows the video error for an image", () => {
+    render(<Lightbox name="a.png" src="/a" kind="image" downloadHref="/d" onClose={() => {}} />);
+    fireEvent.error(screen.getByRole("img", { name: "a.png" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

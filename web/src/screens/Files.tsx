@@ -636,6 +636,7 @@ export function Files({ onLogout }: Props) {
         <Lightbox
           name={openFile.name}
           src={mediaUrl(activeShareId, openFile.path)}
+          downloadHref={downloadUrl(activeShareId, openFile.path)}
           kind={isVideoFilename(openFile.name) ? "video" : "image"}
           onClose={() => setOpenFile(null)}
         />

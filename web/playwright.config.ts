@@ -23,7 +23,7 @@ export default defineConfig({
   reporter: [["list"]],
   outputDir: "test-results/pw",
   globalSetup: "./e2e/global-setup.ts",
-  webServer: [server("flowDesktop"), server("flowPhone"), server("shared"), server("safety")],
+  webServer: [server("flowDesktop"), server("flowPhone"), server("shared"), server("safety"), server("stream")],
   use: { trace: "retain-on-failure" },
   projects: [
     {
@@ -40,6 +40,11 @@ export default defineConfig({
       name: "safety",
       testMatch: /safety\.spec\.ts/,
       use: { baseURL: url(instances.safety.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
+    },
+    {
+      name: "stream",
+      testMatch: /stream\.spec\.ts/,
+      use: { baseURL: url(instances.stream.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
     },
     {
       name: "responsive-light",

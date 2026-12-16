@@ -1,6 +1,7 @@
 // Wipes and recreates the e2e work dirs and fixture files. Run before playwright.
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { dirsFor, instances, workRoot } from "./paths.mjs";
 import { gradient, makePng } from "./png.mjs";
 
@@ -12,6 +13,10 @@ for (const name of Object.keys(instances)) {
   fs.writeFileSync(path.join(share, "hello.txt"), "hello from hearth\n");
   fs.writeFileSync(path.join(share, "pic.png"), makePng(96, 96, gradient(0)));
   fs.writeFileSync(path.join(share, "Docs", "note.txt"), "a note\n");
+  if (name === "stream") {
+    fs.copyFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "clip.webm"), path.join(share, "clip.webm"));
+    fs.writeFileSync(path.join(share, "broken.mp4"), "this is not a video\n");
+  }
   if (name === "shared") {
     fs.writeFileSync(path.join(share, `${"long-name-".repeat(20)}.txt`), "long\n");
     fs.writeFileSync(path.join(share, "résumé final ✓.pdf"), "%PDF-1.4\n");

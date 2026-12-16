@@ -10,6 +10,7 @@ export const instances = {
   flowPhone: { port: 8797 },
   shared: { port: 8798 },
   safety: { port: 8795 },
+  stream: { port: 8794 },
 };
 
 export function dirsFor(name) {

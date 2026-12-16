@@ -1,11 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../art/Icon";
 
-type Props = { name: string; src: string; kind: "image" | "video"; onClose: () => void };
+type Props = { name: string; src: string; kind: "image" | "video"; downloadHref?: string; onClose: () => void };
 
 const FOCUSABLE = 'button, [href], input, select, textarea, video[controls], [tabindex]:not([tabindex="-1"])';
 
-export function Lightbox({ name, src, kind, onClose }: Props) {
+export function Lightbox({ name, src, kind, downloadHref, onClose }: Props) {
+  const [videoFailed, setVideoFailed] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   // Callers pass inline arrows; keep the latest in a ref so the effect below runs once.
@@ -51,7 +52,22 @@ export function Lightbox({ name, src, kind, onClose }: Props) {
         <Icon name="close" size={20} />
       </button>
       <div className="lightbox-stage" onClick={(ev) => ev.stopPropagation()}>
-        {kind === "video" ? <video src={src} controls autoPlay muted playsInline /> : <img src={src} alt={name} />}
+        {kind === "video" ? (
+          videoFailed ? (
+            <div className="lightbox-error" role="alert">
+              <p>This video can't be played in your browser.</p>
+              {downloadHref && (
+                <a href={downloadHref} download>
+                  Download instead
+                </a>
+              )}
+            </div>
+          ) : (
+            <video src={src} controls autoPlay muted playsInline onError={() => setVideoFailed(true)} />
+          )
+        ) : (
+          <img src={src} alt={name} />
+        )}
         <p className="lightbox-name trunc" title={name}>
           {name}
         </p>
