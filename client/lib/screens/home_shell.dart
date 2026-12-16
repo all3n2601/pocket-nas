@@ -6,6 +6,7 @@ import '../services/hearth_api_error.dart';
 import '../theme/hearth_theme.dart';
 import '../widgets/hearth_art.dart';
 import 'backup_screen.dart';
+import 'devices_screen.dart';
 import 'files_screen.dart';
 import 'home_screen.dart';
 
@@ -59,6 +60,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       FilesScreen(api: widget.api),
       BackupScreen(api: widget.api, preferences: widget.preferences),
+      DevicesScreen(api: widget.api, active: _index == 3),
     ];
 
     return Scaffold(
@@ -112,6 +114,11 @@ class _HomeShellState extends State<HomeShell> {
             icon: Icon(Icons.photo_outlined),
             selectedIcon: Icon(Icons.photo),
             label: 'Backup',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.devices_outlined),
+            selectedIcon: Icon(Icons.devices),
+            label: 'Devices',
           ),
         ],
       ),

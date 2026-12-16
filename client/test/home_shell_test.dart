@@ -51,6 +51,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected(tester), 2);
     expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 2);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Devices')));
+    await tester.pumpAndSettle();
+    expect(selected(tester), 3);
+    expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 3);
+  });
+
+  testWidgets('there are four destinations', (tester) async {
+    await pumpShell(tester, {});
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations, hasLength(4));
   });
 
   testWidgets('sign out calls the API and then the callback', (tester) async {
