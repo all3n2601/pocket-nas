@@ -13,6 +13,7 @@ mod disks;
 mod error;
 mod files;
 mod paths;
+mod ratelimit;
 mod uploads;
 mod web;
 
