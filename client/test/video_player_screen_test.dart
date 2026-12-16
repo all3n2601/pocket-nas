@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hearth/screens/video_player_screen.dart';
@@ -9,6 +11,8 @@ class FakeVideoBackend extends ValueNotifier<VideoState> implements VideoBackend
   FakeVideoBackend() : super(const VideoState());
 
   Object? initializeError;
+  Object? playError;
+  Completer<void>? seekGate;
   final calls = <String>[];
   Duration? lastSeek;
   bool disposed = false;
@@ -25,6 +29,9 @@ class FakeVideoBackend extends ValueNotifier<VideoState> implements VideoBackend
   @override
   Future<void> play() async {
     calls.add('play');
+    if (playError != null) {
+      throw playError!;
+    }
     value = value.copyWith(playing: true);
   }
 
@@ -38,6 +45,7 @@ class FakeVideoBackend extends ValueNotifier<VideoState> implements VideoBackend
   Future<void> seekTo(Duration position) async {
     calls.add('seekTo');
     lastSeek = position;
+    await seekGate?.future;
     value = value.copyWith(position: position);
   }
 
@@ -59,13 +67,18 @@ class Opened {
 Future<FakeVideoBackend> pumpPlayer(
   WidgetTester tester, {
   Object? initializeError,
+  Object? playError,
+  Completer<void>? seekGate,
   Opened? opened,
   Future<void> Function()? onDownload,
   bool settle = true,
 }) async {
   phoneSize(tester);
   reduceMotion(tester);
-  final fake = FakeVideoBackend()..initializeError = initializeError;
+  final fake = FakeVideoBackend()
+    ..initializeError = initializeError
+    ..playError = playError
+    ..seekGate = seekGate;
   final h = Harness({});
   await tester.pumpWidget(
     app(
@@ -192,5 +205,28 @@ void main() {
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(fake.disposed, isTrue);
+  });
+
+  testWidgets('the seek bar stays where it was dropped until the seek finishes', (tester) async {
+    final gate = Completer<void>();
+    final fake = await pumpPlayer(tester, seekGate: gate);
+    double sliderValue() => tester.widget<Slider>(find.byType(Slider)).value;
+    final before = sliderValue();
+    expect(before, 42000);
+    await tester.drag(find.byType(Slider), const Offset(120, 0));
+    await tester.pump();
+    final dropped = sliderValue();
+    expect(dropped, greaterThan(before), reason: 'must not snap back to the old position while seeking');
+    gate.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(sliderValue(), fake.value.position.inMilliseconds.toDouble());
+  });
+
+  testWidgets('a play that fails after loading shows the error state instead of crashing', (tester) async {
+    await pumpPlayer(tester, playError: Exception('cannot play'));
+    expect(tester.takeException(), isNull);
+    expect(find.text("This video can't be played here."), findsOneWidget);
+    expect(find.text('Download instead'), findsOneWidget);
   });
 }

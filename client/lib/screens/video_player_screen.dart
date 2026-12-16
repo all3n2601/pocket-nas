@@ -47,11 +47,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     super.initState();
     final factory = widget.backendFactory ?? videoPlayerBackend;
     _backend = factory(widget.api.streamUri(widget.shareId, widget.path), widget.api.streamHeaders);
-    _backend.initialize().then((_) {
-      if (mounted) _backend.play();
-    }).catchError((Object _) {
+    _start();
+  }
+
+  /// Loads the video and starts it; any failure on the way ends in the error state.
+  Future<void> _start() async {
+    try {
+      await _backend.initialize();
+      if (!mounted) return;
+      await _backend.play();
+    } catch (_) {
       if (mounted) setState(() => _initFailed = true);
-    });
+    }
   }
 
   @override
@@ -162,9 +169,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 value: current,
                 max: totalMs.toDouble(),
                 onChanged: (v) => setState(() => _dragMs = v),
-                onChangeEnd: (v) {
-                  setState(() => _dragMs = null);
-                  _backend.seekTo(Duration(milliseconds: v.round()));
+                onChangeEnd: (v) async {
+                  // Hold the thumb where it was dropped until the player reports the new position.
+                  try {
+                    await _backend.seekTo(Duration(milliseconds: v.round()));
+                  } finally {
+                    if (mounted) setState(() => _dragMs = null);
+                  }
                 },
               ),
             ),
