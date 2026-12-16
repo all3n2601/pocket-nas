@@ -56,10 +56,15 @@ cd D:\hearth\server
 cargo test
 
 cd D:\hearth\web
-npm run build
+npm run build       # type-check and bundle
+npm test            # unit tests (Vitest)
+npm run test:e2e    # builds the web UI and the server, then runs Playwright against a real server
 
 cd D:\hearth\client
 flutter analyze
+flutter test
 ```
+
+`npm run test:e2e` needs Chromium once: `npx playwright install chromium`. It writes screenshots of every screen (light and dark, phone and desktop width) to `web/test-results/screens`.
 
 Tests create their own temporary directories. They do not write to the owner's media disks.
