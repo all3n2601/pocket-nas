@@ -67,3 +67,4 @@
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
 }
+.ill-spark.s2 { animation: ill-pulse 2.4s ease-in-out 1.2s 3; }

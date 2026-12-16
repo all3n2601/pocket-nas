@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiException, getMe, getSetupStatus } from "./api";
+import { Logo } from "./art/Logo";
 import { ShellContext } from "./components/ShellContext";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Setup } from "./screens/Setup";
@@ -100,7 +101,11 @@ export function App() {
 
   let screen;
   if (booting) {
-    screen = <div className="app-loading">Loading…</div>;
+    screen = (
+      <div className="app-loading" role="status" aria-label="Loading">
+        <Logo size={56} animated />
+      </div>
+    );
   } else if (setupRequired) {
     screen = <Setup onComplete={onAuthenticated} />;
   } else if (!user) {
