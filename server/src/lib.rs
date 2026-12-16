@@ -13,6 +13,7 @@ mod disks;
 mod error;
 mod files;
 mod paths;
+mod range;
 mod ratelimit;
 mod sessions;
 mod trash;
