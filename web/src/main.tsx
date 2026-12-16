@@ -5,6 +5,7 @@ import { applyTheme, readTheme } from "./theme";
 import "./styles.css";
 import "./design/tokens.css";
 import "./design/base.css";
+import "./art/art.css";
 
 applyTheme(readTheme());
 

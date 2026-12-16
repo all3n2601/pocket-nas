@@ -1,0 +1,69 @@
+.logo .flicker { transform-origin: 16px 26px; animation: flicker 3s ease-in-out infinite; }
+@keyframes flicker {
+  0%, 100% { transform: scale(1, 1) skewX(0); }
+  25% { transform: scale(0.94, 1.08) skewX(-3deg); }
+  50% { transform: scale(1.04, 0.95) skewX(2deg); }
+  75% { transform: scale(0.97, 1.05) skewX(-1deg); }
+}
+
+.storage-ring { position: relative; width: 96px; height: 96px; flex: none; }
+.storage-ring svg { display: block; }
+.ring-track { fill: none; stroke: var(--raised); stroke-width: 8; }
+.ring-arc {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--dur-slow) var(--ease-out);
+}
+.ring-value {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-weight: 650;
+  font-size: 1.05rem;
+  letter-spacing: -0.02em;
+}
+.storage-ring.is-critical .ring-value { color: var(--danger); }
+
+.progress-ring { display: inline-block; line-height: 0; }
+.pr-track { fill: none; stroke: var(--raised); stroke-width: 2.5; }
+.pr-arc { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; transition: stroke-dashoffset var(--dur-med) var(--ease-out); }
+.progress-ring.indeterminate svg { animation: spin 0.9s linear infinite; }
+
+.file-icon { flex: none; --k: #8f8478; }
+.file-icon[data-kind="folder"] { --k: #FFB347; }
+.file-icon[data-kind="image"] { --k: #4FB3C4; }
+.file-icon[data-kind="video"] { --k: #A98BE6; }
+.file-icon[data-kind="audio"] { --k: #E87FA3; }
+.file-icon[data-kind="doc"] { --k: #6C9BEA; }
+.file-icon[data-kind="sheet"] { --k: #4CB782; }
+.file-icon[data-kind="archive"] { --k: #C9A15B; }
+.file-icon[data-kind="code"] { --k: #FF7A3D; }
+.fi-sheet { fill: color-mix(in srgb, var(--k) 18%, var(--surface)); stroke: var(--k); stroke-width: 1.75; stroke-linejoin: round; }
+.fi-fold { stroke: var(--k); stroke-width: 1.75; stroke-linejoin: round; fill: color-mix(in srgb, var(--k) 30%, var(--surface)); }
+.fi-mark { stroke: var(--k); }
+.fi-fill { fill: var(--k); }
+.fi-back { fill: color-mix(in srgb, var(--k) 70%, var(--bg)); }
+.fi-front { fill: var(--k); }
+
+.illustration { max-width: 100%; height: auto; }
+.ill-shadow { fill: var(--raised); }
+.ill-back { fill: var(--raised); stroke: var(--line); stroke-width: 1.5; }
+.ill-front { fill: var(--surface); stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.ill-hill { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ill-sun { fill: var(--accent-2); }
+.ill-spark { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+.ill-dot { fill: var(--accent-2); }
+.ill-float { animation: ill-float 4s ease-in-out 3; }
+.ill-dot.d1 { animation: ill-pulse 2.4s ease-in-out 3; }
+.ill-dot.d2 { animation: ill-pulse 2.4s ease-in-out 0.6s 3; }
+@keyframes ill-float { 50% { transform: translateY(-5px); } }
+@keyframes ill-pulse { 50% { opacity: 0.35; } }
+
+.skeleton {
+  display: block;
+  background: linear-gradient(90deg, var(--raised) 25%, color-mix(in srgb, var(--raised) 60%, var(--surface)) 50%, var(--raised) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}

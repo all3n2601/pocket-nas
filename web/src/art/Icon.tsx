@@ -1,0 +1,80 @@
+export const ICON_NAMES = [
+  "disk", "folder", "photo", "settings", "lock", "check", "more", "download", "rename",
+  "trash", "upload", "sun", "moon", "plus", "home", "grid", "list", "search", "close",
+  "chevron-right", "chevron-down", "logout", "warning", "cloud",
+] as const;
+
+export type IconName = (typeof ICON_NAMES)[number];
+
+type Props = { name: IconName; size?: number };
+
+export function Icon({ name, size = 20 }: Props) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {glyph(name)}
+    </svg>
+  );
+}
+
+function glyph(name: IconName) {
+  switch (name) {
+    case "disk":
+      return (<><rect x="3" y="5" width="18" height="14" rx="3.5" /><path d="M3 14h18M7 17h.01M11 17h3" /></>);
+    case "folder":
+      return <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />;
+    case "photo":
+      return (<><rect x="3" y="4.5" width="18" height="15" rx="3.5" /><circle cx="9" cy="10" r="1.5" /><path d="m21 16-4.5-4.5L8 19.5" /></>);
+    case "settings":
+      return (<><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>);
+    case "lock":
+      return (<><rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>);
+    case "check":
+      return <path d="m5 12.5 4.5 4.5L19 7.5" />;
+    case "more":
+      return (<><circle cx="5.5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="18.5" cy="12" r="1" /></>);
+    case "download":
+      return <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" />;
+    case "upload":
+      return <path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 19h14" />;
+    case "rename":
+      return <path d="m4 20 1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1ZM14.5 6.5l3 3" />;
+    case "trash":
+      return <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10 11v5M14 11v5" />;
+    case "sun":
+      return (<><circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" /></>);
+    case "moon":
+      return <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />;
+    case "plus":
+      return <path d="M12 5v14M5 12h14" />;
+    case "home":
+      return <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1v-7.5Z" />;
+    case "grid":
+      return (<><rect x="4" y="4" width="6.5" height="6.5" rx="1.8" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8" /></>);
+    case "list":
+      return <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />;
+    case "search":
+      return (<><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></>);
+    case "close":
+      return <path d="M6 6l12 12M18 6 6 18" />;
+    case "chevron-right":
+      return <path d="m9 6 6 6-6 6" />;
+    case "chevron-down":
+      return <path d="m6 9 6 6 6-6" />;
+    case "logout":
+      return <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" />;
+    case "warning":
+      return <path d="M12 4 3 19h18L12 4ZM12 10v4M12 17h.01" />;
+    case "cloud":
+      return <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.25 4.25 0 0 1 17.5 18H7Z" />;
+  }
+}

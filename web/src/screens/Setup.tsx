@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { ApiException, getDisks, getMe, postSetup } from "../api";
 import { Icon } from "../components/Icon";
+import { Logo } from "../art/Logo";
 import { StorageGlyph } from "../components/StorageGlyph";
 import type { Disk, SetupShareInput, User } from "../types";
 import { formatBytes } from "../utils";
@@ -162,7 +163,7 @@ export function Setup({ onComplete }: Props) {
   return (
     <div className="setup-page">
       <div className="brand">
-        <Icon name="mark" size={36} />
+        <Logo size={36} animated />
         <h1 className="wordmark">Hearth</h1>
       </div>
       <p className="muted">Three short steps. You can change disks later.</p>

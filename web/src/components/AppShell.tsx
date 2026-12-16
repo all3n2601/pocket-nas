@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Share } from "../types";
 import { navigate } from "../utils";
 import { Icon } from "./Icon";
+import { Logo } from "../art/Logo";
 
 type Props = {
   children: ReactNode;
@@ -28,7 +29,7 @@ export function AppShell({
     <div className="shell">
       <header className="topbar">
         <button type="button" className="brand-btn" onClick={() => open("/home")}>
-          <Icon name="mark" size={26} />
+          <Logo size={26} />
           <span className="wordmark">Hearth</span>
         </button>
         <nav className="applauncher" aria-label="Apps">
