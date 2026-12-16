@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiException, getMe, getSetupStatus } from "./api";
-import { Icon } from "./components/Icon";
-import { Scenery } from "./scenery";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { Setup } from "./screens/Setup";
 import { Login } from "./screens/Login";
 import { Files } from "./screens/Files";
@@ -124,15 +123,7 @@ export function App() {
 
   return (
     <>
-      <Scenery />
-      <button
-        type="button"
-        className="theme-toggle"
-        onClick={toggleTheme}
-        aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-      >
-        <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
-      </button>
+      <ThemeToggle theme={theme} onToggle={toggleTheme} floating />
       {screen}
     </>
   );
