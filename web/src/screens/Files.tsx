@@ -26,6 +26,10 @@ type Props = {
   onLogout: () => void;
 };
 
+function readPathFromUrl(): string {
+  return new URLSearchParams(window.location.search).get("path") ?? "";
+}
+
 function readShareIdFromUrl(): number | null {
   const raw = new URLSearchParams(window.location.search).get("share");
   if (!raw) return null;
@@ -65,18 +69,20 @@ export function Files({ onLogout }: Props) {
   const canMutate =
     activeShare?.online === true && activeShare?.writable === true;
 
-  const loadDirectory = useCallback(async (shareId: number, path: string) => {
+  const loadDirectory = useCallback(async (shareId: number, path: string): Promise<boolean> => {
     setListError("");
     setLoading(true);
     try {
       const data = await getShareFiles(shareId, path);
       setDirPath(data.path);
       setEntries(data.entries);
+      return true;
     } catch (err) {
       setEntries([]);
       setListError(
         err instanceof ApiException ? err.message : "Could not load files.",
       );
+      return false;
     } finally {
       setLoading(false);
     }
@@ -90,12 +96,15 @@ export function Files({ onLogout }: Props) {
         if (cancelled) return;
         setShares(list);
         const fromUrl = readShareIdFromUrl();
+        const startPath = readPathFromUrl();
         const pick =
           list.find((s) => s.id === fromUrl)?.id ?? list[0]?.id ?? null;
         setActiveShareId(pick);
         if (pick != null) {
           setShareInUrl(pick);
-          await loadDirectory(pick, "");
+          // A folder named in the address (from search) opens directly; a stale one falls back to the root.
+          const opened = await loadDirectory(pick, startPath);
+          if (!opened && startPath) await loadDirectory(pick, "");
         } else {
           setLoading(false);
         }
@@ -498,6 +507,10 @@ export function Files({ onLogout }: Props) {
                   </button>
                 </>
               )}
+              <button type="button" className="tool" onClick={() => navigate("/search")}>
+                <Icon name="search" size={18} />
+                Search
+              </button>
               <button type="button" className="tool" onClick={() => navigate("/trash")}>
                 <Icon name="trash" size={18} />
                 Trash

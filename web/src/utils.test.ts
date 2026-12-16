@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarKey, daysLeft, formatBytes, formatDate, isImageFilename, lockoutMessage, timeAgo } from "./utils";
+import { calendarKey, dateFilterToAfter, daysLeft, formatBytes, formatDate, highlightParts, isImageFilename, lockoutMessage, timeAgo } from "./utils";
 
 describe("utils", () => {
   it("formats bytes", () => {
@@ -51,5 +51,36 @@ describe("utils", () => {
     expect(daysLeft("2026-05-10T13:00:00Z", now)).toBe(1);
     expect(daysLeft("2026-05-09T12:00:00Z", now)).toBe(0);
     expect(daysLeft("garbage", now)).toBe(0);
+  });
+});
+
+describe("search helpers", () => {
+  it("splits a snippet into plain and matched parts", () => {
+    expect(highlightParts("a \u0002b\u0003 c")).toEqual([
+      { text: "a ", match: false },
+      { text: "b", match: true },
+      { text: " c", match: false },
+    ]);
+  });
+
+  it("returns one plain part when there are no markers", () => {
+    expect(highlightParts("just text")).toEqual([{ text: "just text", match: false }]);
+    expect(highlightParts("")).toEqual([]);
+  });
+
+  it("tolerates an unclosed marker", () => {
+    expect(highlightParts("x \u0002open")).toEqual([
+      { text: "x ", match: false },
+      { text: "open", match: true },
+    ]);
+  });
+
+  it("turns a date filter into an after-date in UTC", () => {
+    const now = new Date("2026-12-16T10:00:00Z");
+    expect(dateFilterToAfter("any", now)).toBeUndefined();
+    expect(dateFilterToAfter("today", now)).toBe("2026-12-16");
+    expect(dateFilterToAfter("week", now)).toBe("2026-12-09");
+    expect(dateFilterToAfter("month", now)).toBe("2026-11-16");
+    expect(dateFilterToAfter("year", now)).toBe("2025-12-16");
   });
 });

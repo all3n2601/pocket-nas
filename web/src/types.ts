@@ -109,3 +109,27 @@ export interface TrashList {
   retention_days: number;
   items: TrashItem[];
 }
+
+export interface SearchResult {
+  share_id: number;
+  share_name: string;
+  path: string;
+  name: string;
+  is_dir: boolean;
+  size: number;
+  modified_at: string;
+  kind: string;
+  /** Matched text with U+0002 before and U+0003 after each match, or null. */
+  snippet: string | null;
+}
+
+export interface SearchResponse {
+  results: SearchResult[];
+  has_more: boolean;
+}
+
+export interface IndexStatus {
+  files: number;
+  scanned_at: string | null;
+  scanning: boolean;
+}

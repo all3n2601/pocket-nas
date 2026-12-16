@@ -11,6 +11,7 @@ export const instances = {
   shared: { port: 8798 },
   safety: { port: 8795 },
   stream: { port: 8794 },
+  search: { port: 8792 },
 };
 
 export function dirsFor(name) {

@@ -1,4 +1,6 @@
 import type {
+  IndexStatus,
+  SearchResponse,
   ApiError,
   BackupLibrary,
   BackupSettings,
@@ -251,4 +253,29 @@ export function deleteTrashItem(id: string): Promise<void> {
 
 export function emptyTrash(): Promise<number> {
   return request<{ deleted: number }>("/trash", { method: "DELETE" }).then((r) => r.data.deleted);
+}
+
+export function searchFiles(params: {
+  q?: string;
+  type?: string;
+  after?: string;
+  shareId?: number;
+  offset?: number;
+}): Promise<SearchResponse> {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  if (params.type && params.type !== "all") query.set("type", params.type);
+  if (params.after) query.set("after", params.after);
+  if (params.shareId != null) query.set("share_id", String(params.shareId));
+  if (params.offset) query.set("offset", String(params.offset));
+  const suffix = query.toString();
+  return request<SearchResponse>(`/search${suffix ? `?${suffix}` : ""}`).then((r) => r.data);
+}
+
+export function getIndexStatus(): Promise<IndexStatus> {
+  return request<IndexStatus>("/index/status").then((r) => r.data);
+}
+
+export function rescanIndex(): Promise<IndexStatus> {
+  return request<IndexStatus>("/index/rescan", { method: "POST" }).then((r) => r.data);
 }

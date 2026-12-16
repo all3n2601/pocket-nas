@@ -236,6 +236,36 @@ describe("Files", () => {
     expect(window.location.pathname).toBe("/trash");
   });
 
+  it("has a Search button that opens the search page", async () => {
+    list([entry("a.txt")]);
+    await renderFiles();
+    await screen.findByText("a.txt");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(window.location.pathname).toBe("/search");
+  });
+
+  it("opens the folder named in the address", async () => {
+    window.history.replaceState(null, "", "/files?share=1&path=Reports%2F2023");
+    getShareFiles.mockResolvedValue({ path: "Reports/2023", entries: [entry("budget.csv", { path: "Reports/2023/budget.csv" })] });
+    render(<Files onLogout={() => {}} />);
+    expect(await screen.findByText("budget.csv")).toBeInTheDocument();
+    expect(getShareFiles).toHaveBeenCalledWith(1, "Reports/2023");
+    expect(screen.getByRole("navigation", { name: "Folder" })).toHaveTextContent("2023");
+  });
+
+  it("falls back to the share root when the folder in the address is gone", async () => {
+    window.history.replaceState(null, "", "/files?share=1&path=Gone");
+    getShareFiles.mockImplementation(async (_id, path) => {
+      if (path === "Gone") throw new api.ApiException(404, "not found");
+      return { path: "", entries: [entry("root.txt")] };
+    });
+    render(<Files onLogout={() => {}} />);
+    expect(await screen.findByText("root.txt")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(getShareFiles).toHaveBeenNthCalledWith(1, 1, "Gone");
+    expect(getShareFiles).toHaveBeenNthCalledWith(2, 1, "");
+  });
+
   it("shows the Trash button on read-only shares too", async () => {
     getShares.mockResolvedValue([{ ...share, writable: false }]);
     list([entry("a.txt")]);
