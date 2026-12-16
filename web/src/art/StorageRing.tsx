@@ -25,7 +25,7 @@ export function StorageRing({ used, total, kind, label }: Props) {
       role="img"
       aria-label={`${label}: ${rounded}% used`}
     >
-      <svg viewBox="0 0 96 96" width="96" height="96" aria-hidden="true">
+      <svg viewBox="0 0 96 96" width="100%" height="100%" aria-hidden="true">
         <defs>
           <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor={critical ? "var(--danger)" : "var(--accent)"} />

@@ -1,10 +1,12 @@
 import { FormEvent, useEffect, useState } from "react";
 import { ApiException, getDisks, getMe, postSetup } from "../api";
-import { Icon } from "../components/Icon";
+import { Icon } from "../art/Icon";
 import { Logo } from "../art/Logo";
-import { StorageGlyph } from "../components/StorageGlyph";
+import { StorageRing } from "../art/StorageRing";
+import { ProgressRing } from "../art/ProgressRing";
 import type { Disk, SetupShareInput, User } from "../types";
 import { formatBytes } from "../utils";
+import "./auth.css";
 
 type DraftShare = SetupShareInput & { key: string };
 
@@ -160,280 +162,275 @@ export function Setup({ onComplete }: Props) {
     }
   }
 
-  return (
-    <div className="setup-page">
-      <div className="brand">
-        <Logo size={36} animated />
-        <h1 className="wordmark">Hearth</h1>
-      </div>
-      <p className="muted">Three short steps. You can change disks later.</p>
-      <ol className="wizard-steps">
-        {["Account", "Storage", "Backup"].map((label, index) => (
-          <li key={label} className={index === step ? "on" : index < step ? "done" : ""}>
-            <span>{index + 1}</span>
-            {label}
-          </li>
-        ))}
-      </ol>
+  const steps = ["Account", "Storage", "Backup"];
 
-      <form onSubmit={onSubmit}>
-        <div key={step} className="wizard-panel">
-        {step === 0 && (
-        <div className="section" style={{ borderTop: "none", paddingTop: 0 }}>
-          <h2>Create the owner account</h2>
-          <div className="field">
-            <label htmlFor="setup-user">Username</label>
-            <input
-              id="setup-user"
-              type="text"
-              autoComplete="username"
-              value={username}
-              onChange={(ev) => setUsername(ev.target.value)}
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="setup-pass">Password</label>
-            <input
-              id="setup-pass"
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(ev) => setPassword(ev.target.value)}
-              minLength={8}
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="setup-confirm">Confirm password</label>
-            <input
-              id="setup-confirm"
-              type="password"
-              autoComplete="new-password"
-              value={confirm}
-              onChange={(ev) => setConfirm(ev.target.value)}
-              required
-            />
-          </div>
+  return (
+    <div className="auth-shell setup">
+      <div className="auth-glow" aria-hidden="true" />
+      <div className="auth-card card wide">
+        <div className="auth-brand reveal">
+          <Logo size={56} animated />
+          <h1>Set up Hearth</h1>
+          <p className="muted">Three short steps. You can change disks later.</p>
         </div>
 
-        )}
-        {step === 1 && (
-        <>
-        <div className="section">
-          <h2>Choose what to share</h2>
-          <p className="muted">Tap Enable on a disk. Nothing is shared until you finish.</p>
-          {diskError && <p className="error">{diskError}</p>}
-          <div className="disk-list">
-            {disks.map((disk) => {
-              const enabled = shares.some((s) => s.path === disk.path);
-              const isEnabling = enablingDisk === disk.path;
-              const usedPct = disk.total_bytes
-                ? Math.min(100, ((disk.total_bytes - disk.free_bytes) / disk.total_bytes) * 100)
-                : 0;
-              return (
-                <div key={disk.path} className={`disk-row${enabled ? " is-on" : ""}`}>
-                  <StorageGlyph kind={disk.kind} usedPercent={usedPct} />
-                  <div className="disk-meta">
-                    <div className="disk-head">
-                      <strong>{disk.name}</strong>
-                      <span className="kind-tag">{disk.kind}</span>
-                    </div>
-                    <div className="muted" style={{ fontSize: "0.88rem" }}>
-                      {disk.path}
-                    </div>
-                    <div className="muted" style={{ fontSize: "0.88rem" }}>
-                      {formatBytes(disk.free_bytes)} free of{" "}
-                      {formatBytes(disk.total_bytes)}
-                    </div>
-                    <div
-                      className="meter"
-                      role="meter"
-                      aria-valuemin={0}
-                      aria-valuemax={disk.total_bytes}
-                      aria-valuenow={Math.max(0, disk.total_bytes - disk.free_bytes)}
-                      aria-label={`${disk.name} used space`}
-                    >
-                      <span
-                        style={{
-                          width: `${disk.total_bytes ? Math.min(100, ((disk.total_bytes - disk.free_bytes) / disk.total_bytes) * 100) : 0}%`,
-                        }}
+        <ol className="wz-steps" aria-label="Progress">
+          {steps.map((label, index) => (
+            <li
+              key={label}
+              className={index === step ? "on" : index < step ? "done" : ""}
+              aria-current={index === step ? "step" : undefined}
+            >
+              <span className="wz-dot">{index < step ? <Icon name="check" size={14} /> : index + 1}</span>
+              <span className="wz-label">{label}</span>
+            </li>
+          ))}
+          <span className="wz-track" aria-hidden="true">
+            <span className="wz-fill" style={{ width: `${(step / (steps.length - 1)) * 100}%` }} />
+          </span>
+        </ol>
+
+        <form onSubmit={onSubmit}>
+          <div key={step} className="wz-panel">
+            {step === 0 && (
+              <section>
+                <h2>Create the owner account</h2>
+                <div className="field">
+                  <label htmlFor="setup-user">Username</label>
+                  <input
+                    id="setup-user"
+                    type="text"
+                    autoComplete="username"
+                    value={username}
+                    onChange={(ev) => setUsername(ev.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="setup-pass">Password</label>
+                  <input
+                    id="setup-pass"
+                    type="password"
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(ev) => setPassword(ev.target.value)}
+                    minLength={8}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="setup-confirm">Confirm password</label>
+                  <input
+                    id="setup-confirm"
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirm}
+                    onChange={(ev) => setConfirm(ev.target.value)}
+                    required
+                  />
+                </div>
+              </section>
+            )}
+
+            {step === 1 && (
+              <>
+                <section>
+                  <h2>Choose what to share</h2>
+                  <p className="muted">Tap Enable on a disk. Nothing is shared until you finish.</p>
+                  {diskError && <p className="error">{diskError}</p>}
+                  <div className="su-disks">
+                    {disks.map((disk) => {
+                      const enabled = shares.some((s) => s.path === disk.path);
+                      const isEnabling = enablingDisk === disk.path;
+                      const used = Math.max(0, disk.total_bytes - disk.free_bytes);
+                      return (
+                        <div key={disk.path} className={`su-disk${enabled ? " is-on" : ""}`}>
+                          <div className="su-disk-main">
+                            <div style={{ "--ring-size": "64px" } as React.CSSProperties}>
+                              <StorageRing used={used} total={disk.total_bytes} kind={disk.kind} label={disk.name} />
+                            </div>
+                            <div className="su-disk-meta">
+                              <div className="su-disk-head">
+                                <strong>{disk.name}</strong>
+                                <span className="chip">{disk.kind}</span>
+                              </div>
+                              <div className="muted small">{disk.path}</div>
+                              <div className="muted small num">
+                                {formatBytes(disk.free_bytes)} free of {formatBytes(disk.total_bytes)}
+                              </div>
+                            </div>
+                            {enabled ? (
+                              <span className="chip ok">
+                                <Icon name="check" size={14} />
+                                Enabled
+                              </span>
+                            ) : (
+                              !isEnabling && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEnablingDisk(disk.path);
+                                    setDiskShareName(disk.name);
+                                    setDiskReadOnly(false);
+                                  }}
+                                >
+                                  Enable
+                                </button>
+                              )
+                            )}
+                          </div>
+                          {isEnabling && !enabled && (
+                            <div className="su-enable">
+                              <div className="field">
+                                <label htmlFor={`share-name-${disk.path}`}>Share name</label>
+                                <input
+                                  id={`share-name-${disk.path}`}
+                                  type="text"
+                                  value={diskShareName}
+                                  onChange={(ev) => setDiskShareName(ev.target.value)}
+                                  placeholder={disk.name}
+                                />
+                              </div>
+                              <label className="check-row">
+                                <input
+                                  type="checkbox"
+                                  checked={diskReadOnly}
+                                  onChange={(ev) => setDiskReadOnly(ev.target.checked)}
+                                />
+                                Read-only
+                              </label>
+                              <div className="row">
+                                <button type="button" className="primary" onClick={() => confirmEnableDisk(disk)}>
+                                  Add share
+                                </button>
+                                <button type="button" className="ghost" onClick={() => setEnablingDisk(null)}>
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {disks.length === 0 && !diskError && <p className="muted">No disks reported by the system.</p>}
+                </section>
+
+                <section>
+                  <h2>Add folder</h2>
+                  <div className="su-folder">
+                    <div className="field">
+                      <label htmlFor="folder-path">Folder path</label>
+                      <input
+                        id="folder-path"
+                        type="text"
+                        placeholder="Folder path"
+                        value={folderPath}
+                        onChange={(ev) => setFolderPath(ev.target.value)}
                       />
                     </div>
-                  </div>
-                  {enabled ? (
-                    <span className="status-pill">
-                      <Icon name="check" size={16} />
-                      Enabled
-                    </span>
-                  ) : isEnabling ? (
-                    <div className="disk-enable">
-                      <div className="field">
-                        <label>Share name</label>
-                        <input
-                          type="text"
-                          value={diskShareName}
-                          onChange={(ev) => setDiskShareName(ev.target.value)}
-                          placeholder={disk.name}
-                        />
-                      </div>
-                      <label className="toggle-row">
-                        <input
-                          type="checkbox"
-                          checked={diskReadOnly}
-                          onChange={(ev) => setDiskReadOnly(ev.target.checked)}
-                        />
-                        Read-only
-                      </label>
-                      <div className="row-actions">
-                        <button
-                          type="button"
-                          className="primary"
-                          onClick={() => confirmEnableDisk(disk)}
-                        >
-                          Add share
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost"
-                          onClick={() => setEnablingDisk(null)}
-                        >
-                          Cancel
-                        </button>
-                      </div>
+                    <div className="field">
+                      <label htmlFor="folder-name">Share name</label>
+                      <input
+                        id="folder-name"
+                        type="text"
+                        value={folderName}
+                        onChange={(ev) => setFolderName(ev.target.value)}
+                      />
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEnablingDisk(disk.path);
-                        setDiskShareName(disk.name);
-                        setDiskReadOnly(false);
-                      }}
-                    >
-                      Enable
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={folderReadOnly}
+                        onChange={(ev) => setFolderReadOnly(ev.target.checked)}
+                      />
+                      Read-only
+                    </label>
+                    <button type="button" onClick={addFolderShare}>
+                      Add
                     </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          {disks.length === 0 && !diskError && (
-            <p className="muted">No disks reported by the system.</p>
-          )}
-        </div>
-
-        <div className="section">
-          <h2>Add folder</h2>
-          <div className="inline-form">
-            <div className="field">
-              <label htmlFor="folder-path">Folder path</label>
-              <input
-                id="folder-path"
-                type="text"
-                placeholder="Folder path"
-                value={folderPath}
-                onChange={(ev) => setFolderPath(ev.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="folder-name">Share name</label>
-              <input
-                id="folder-name"
-                type="text"
-                value={folderName}
-                onChange={(ev) => setFolderName(ev.target.value)}
-              />
-            </div>
-            <label className="toggle-row field">
-              <input
-                type="checkbox"
-                checked={folderReadOnly}
-                onChange={(ev) => setFolderReadOnly(ev.target.checked)}
-              />
-              Read-only
-            </label>
-            <button type="button" onClick={addFolderShare}>
-              Add
-            </button>
-          </div>
-        </div>
-
-        {shares.length > 0 && (
-          <div className="section">
-            <h2>Shares to create</h2>
-            <div className="share-draft-list">
-              {shares.map((s) => (
-                <div key={s.key} className="share-draft-row">
-                  <div className="disk-meta">
-                    <strong>{s.name}</strong>
-                    <div className="muted" style={{ fontSize: "0.88rem" }}>
-                      {s.path}
-                      {s.writable ? "" : " · read-only"}
-                    </div>
                   </div>
-                  <button type="button" className="danger" onClick={() => removeShare(s.key)}>
-                    Remove
-                  </button>
+                </section>
+
+                {shares.length > 0 && (
+                  <section>
+                    <h2>Shares to create</h2>
+                    <div className="su-drafts">
+                      {shares.map((s) => (
+                        <div key={s.key} className="su-draft">
+                          <div className="su-disk-meta">
+                            <strong>{s.name}</strong>
+                            <div className="muted small">
+                              {s.path}
+                              {s.writable ? "" : " · read-only"}
+                            </div>
+                          </div>
+                          <button type="button" className="danger" onClick={() => removeShare(s.key)}>
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
+
+            {step === 2 && (
+              <section>
+                <h2>Where phones save photos</h2>
+                <div className="field">
+                  <label htmlFor="backup-share">Backup share</label>
+                  <select
+                    id="backup-share"
+                    value={backupSharePath}
+                    onChange={(ev) => setBackupSharePath(ev.target.value)}
+                    disabled={shares.length === 0}
+                  >
+                    {shares.length === 0 && <option value="">—</option>}
+                    {shares.map((s) => (
+                      <option key={s.key} value={s.path}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              ))}
-            </div>
+                <div className="field">
+                  <label htmlFor="backup-folder">Folder name</label>
+                  <input
+                    id="backup-folder"
+                    type="text"
+                    value={backupFolder}
+                    onChange={(ev) => setBackupFolder(ev.target.value)}
+                  />
+                </div>
+              </section>
+            )}
           </div>
-        )}
-        </>
-        )}
-        {step === 2 && (
-        <div className="section">
-          <h2>Where phones save photos</h2>
-          <div className="field">
-            <label htmlFor="backup-share">Backup share</label>
-            <select
-              id="backup-share"
-              value={backupSharePath}
-              onChange={(ev) => setBackupSharePath(ev.target.value)}
-              disabled={shares.length === 0}
-            >
-              {shares.length === 0 && <option value="">—</option>}
-              {shares.map((s) => (
-                <option key={s.key} value={s.path}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+
+          <div className="auth-error" role="alert">
+            {error}
           </div>
-          <div className="field">
-            <label htmlFor="backup-folder">Folder name</label>
-            <input
-              id="backup-folder"
-              type="text"
-              value={backupFolder}
-              onChange={(ev) => setBackupFolder(ev.target.value)}
-            />
+
+          <div className="wz-nav">
+            {step > 0 && (
+              <button type="button" className="ghost" onClick={() => setStep((current) => current - 1)}>
+                Back
+              </button>
+            )}
+            {step < 2 ? (
+              <button type="button" className="primary" onClick={goNext}>
+                Next
+              </button>
+            ) : (
+              <button type="submit" className="primary auth-submit" disabled={busy}>
+                {busy && <ProgressRing value={null} size={18} label="Setting up" />}
+                {busy ? "Setting up…" : "Finish"}
+              </button>
+            )}
           </div>
-        </div>
-
-        )}
-        </div>
-
-        {error && <p className="error">{error}</p>}
-
-        <div className="wizard-nav">
-          {step > 0 && (
-            <button type="button" className="ghost" onClick={() => setStep((current) => current - 1)}>
-              Back
-            </button>
-          )}
-          {step < 2 ? (
-            <button type="button" className="primary" onClick={goNext}>
-              Next
-            </button>
-          ) : (
-            <button type="submit" className="primary" disabled={busy}>
-              {busy ? "Setting up…" : "Finish"}
-            </button>
-          )}
-        </div>
-      </form>
+        </form>
+      </div>
     </div>
   );
 }

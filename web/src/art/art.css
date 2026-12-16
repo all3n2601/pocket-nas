@@ -6,7 +6,7 @@
   75% { transform: scale(0.97, 1.05) skewX(-1deg); }
 }
 
-.storage-ring { position: relative; width: 96px; height: 96px; flex: none; }
+.storage-ring { --ring-size: 96px; position: relative; width: var(--ring-size); height: var(--ring-size); flex: none; }
 .storage-ring svg { display: block; }
 .ring-track { fill: none; stroke: var(--raised); stroke-width: 8; }
 .ring-arc {
@@ -21,7 +21,7 @@
   display: grid;
   place-items: center;
   font-weight: 650;
-  font-size: 1.05rem;
+  font-size: calc(var(--ring-size) * 0.011rem);
   letter-spacing: -0.02em;
 }
 .storage-ring.is-critical .ring-value { color: var(--danger); }
