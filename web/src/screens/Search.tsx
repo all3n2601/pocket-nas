@@ -108,13 +108,16 @@ export function Search({ onLogout }: Props) {
 
   const showMore = useCallback(async () => {
     if (!results) return;
+    // A newer search makes this page stale; `latest` moves on with every new search.
+    const id = latest.current;
     setLoadingMore(true);
     try {
       const page = await searchFiles({ q, type, after: dateFilterToAfter(date), offset: results.length });
+      if (id !== latest.current) return;
       setResults((cur) => [...(cur ?? []), ...page.results]);
       setHasMore(page.has_more);
     } catch (err) {
-      setError(message(err, "Could not load more."));
+      if (id === latest.current) setError(message(err, "Could not load more."));
     } finally {
       setLoadingMore(false);
     }

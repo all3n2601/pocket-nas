@@ -59,10 +59,11 @@ struct WalkItem {
     modified_at: String,
 }
 
-/// Reads one entry without following links; `None` when it is a link, vanished, or unreadable.
+/// Reads one entry without following links; `None` when it is a link, a special file
+/// (pipe, device, socket), vanished, or unreadable.
 fn entry_item(entry: &std::fs::DirEntry, parent: &str) -> Option<WalkItem> {
     let file_type = entry.file_type().ok()?;
-    if file_type.is_symlink() {
+    if file_type.is_symlink() || !(file_type.is_dir() || file_type.is_file()) {
         return None;
     }
     let meta = entry.metadata().ok()?;
@@ -77,17 +78,30 @@ fn entry_item(entry: &std::fs::DirEntry, parent: &str) -> Option<WalkItem> {
         parent: parent.to_string(),
         is_dir,
         size: if is_dir { 0 } else { meta.len() },
-        modified_at: meta.modified().map(db::format_system_time).unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string()),
+        modified_at: db::format_system_time(meta.modified().unwrap_or(std::time::UNIX_EPOCH)),
     })
 }
 
-/// Every file and folder under `root`, without touching the database.
-fn walk_share(root: &Path) -> Vec<WalkItem> {
-    let mut items = Vec::new();
+/// What a walk found, and the folders it could not read.
+struct Walk {
+    items: Vec<WalkItem>,
+    /// Folders whose listing failed: nothing under them may be treated as deleted.
+    unreadable: Vec<String>,
+}
+
+/// Every file and folder under `root`, without touching the database. `None` when the root
+/// itself cannot be listed (permissions, a drive that went away): that is not an empty share.
+fn walk_share(root: &Path) -> Option<Walk> {
+    let mut walk = Walk { items: Vec::new(), unreadable: Vec::new() };
     let mut stack = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, rel)) = stack.pop() {
-        let Ok(read) = std::fs::read_dir(&dir) else {
-            continue;
+        let read = match std::fs::read_dir(&dir) {
+            Ok(read) => read,
+            Err(_) if rel.is_empty() => return None,
+            Err(_) => {
+                walk.unreadable.push(rel);
+                continue;
+            }
         };
         for entry in read.flatten() {
             let Some(item) = entry_item(&entry, &rel) else {
@@ -99,10 +113,10 @@ fn walk_share(root: &Path) -> Vec<WalkItem> {
             if item.is_dir {
                 stack.push((entry.path(), item.path.clone()));
             }
-            items.push(item);
+            walk.items.push(item);
         }
     }
-    items
+    Some(walk)
 }
 
 const IMAGE: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "svg", "tif", "tiff"];
@@ -173,29 +187,43 @@ fn read_text(path: &Path) -> Option<String> {
     }
 }
 
+/// Stop collecting a batch once it holds this much text, so one write never tokenizes a huge pile.
+const MAX_BATCH_BYTES: usize = 8 * 1024 * 1024;
+
 fn scan_share(state: &AppState, share: &db::ShareRecord) -> Result<(), ApiError> {
     let root = Path::new(&share.path);
     if !root.is_dir() {
         return Ok(()); // offline: keep what we know
     }
-    let walked = walk_share(root);
+    let Some(walk) = walk_share(root) else {
+        return Ok(()); // the root cannot be listed: keep what we know
+    };
     let mut known = state.with_conn(|conn| db::index_rows(conn, share.id))?;
 
-    let mut upserts = Vec::new();
-    for item in walked {
-        if let Some((_, size, modified)) = known.get(&item.path) {
-            if *size == item.size && *modified == item.modified_at {
-                known.remove(&item.path);
+    let mut batch: Vec<db::IndexEntry> = Vec::new();
+    let mut batch_bytes = 0usize;
+    let flush = |batch: &mut Vec<db::IndexEntry>, batch_bytes: &mut usize| -> Result<(), ApiError> {
+        if !batch.is_empty() {
+            state.with_conn(|conn| db::index_apply(conn, share.id, batch, &[]))?;
+            batch.clear();
+        }
+        *batch_bytes = 0;
+        Ok(())
+    };
+
+    for item in walk.items {
+        if let Some((_, size, modified)) = known.remove(&item.path) {
+            if size == item.size && modified == item.modified_at {
                 continue;
             }
         }
-        known.remove(&item.path);
         let body = if !item.is_dir && is_text_like(&item.name) && item.size <= MAX_TEXT_FILE {
             read_text(&root.join(&item.path))
         } else {
             None
         };
-        upserts.push(db::IndexEntry {
+        batch_bytes += body.as_ref().map_or(0, String::len);
+        batch.push(db::IndexEntry {
             kind: kind_for(&item.name, item.is_dir).to_string(),
             path: item.path,
             name: item.name,
@@ -205,12 +233,18 @@ fn scan_share(state: &AppState, share: &db::ShareRecord) -> Result<(), ApiError>
             modified_at: item.modified_at,
             body,
         });
+        if batch.len() >= BATCH || batch_bytes >= MAX_BATCH_BYTES {
+            flush(&mut batch, &mut batch_bytes)?;
+        }
     }
-    let gone: Vec<i64> = known.values().map(|(id, _, _)| *id).collect();
+    flush(&mut batch, &mut batch_bytes)?;
 
-    for chunk in upserts.chunks(BATCH) {
-        state.with_conn(|conn| db::index_apply(conn, share.id, chunk, &[]))?;
-    }
+    // Whatever was not seen is gone, except under folders we could not read.
+    let gone: Vec<i64> = known
+        .iter()
+        .filter(|(path, _)| !walk.unreadable.iter().any(|dir| path.starts_with(&format!("{dir}/"))))
+        .map(|(_, (id, _, _))| *id)
+        .collect();
     for chunk in gone.chunks(BATCH) {
         state.with_conn(|conn| db::index_apply(conn, share.id, &[], chunk))?;
     }
@@ -227,7 +261,7 @@ impl Drop for ScanningGuard<'_> {
 }
 
 pub fn scan_all(state: &AppState) -> Result<IndexStatus, ApiError> {
-    let _serial = state.index.scan_lock.lock().map_err(|_| ApiError::internal())?;
+    let _serial = state.index.scan_lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     state.index.scanning.store(true, Ordering::SeqCst);
     let _flag = ScanningGuard(&state.index.scanning);
 
@@ -713,5 +747,102 @@ mod tests {
         state.index_touch();
         wait_for_work(&state, Duration::from_secs(600), Duration::from_secs(2)).await;
         assert!(!state.index.touched.load(Ordering::SeqCst));
+    }
+
+    // ---- review fixes ----
+
+    #[cfg(unix)]
+    fn chmod(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_root_keeps_its_rows() {
+        let f = fixture();
+        fs::write(f.root.join("a.txt"), "alpha").unwrap();
+        scan_all(&f.state).unwrap();
+        chmod(&f.root, 0o000);
+        let result = scan_all(&f.state);
+        chmod(&f.root, 0o755);
+        result.unwrap();
+        assert_eq!(paths(&f), vec!["a.txt"], "a root that cannot be read is not an empty share");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_subfolder_keeps_its_rows() {
+        let f = fixture();
+        fs::create_dir(f.root.join("docs")).unwrap();
+        fs::write(f.root.join("docs/b.md"), "beta").unwrap();
+        fs::write(f.root.join("top.txt"), "top").unwrap();
+        scan_all(&f.state).unwrap();
+        chmod(&f.root.join("docs"), 0o000);
+        fs::remove_file(f.root.join("top.txt")).unwrap();
+        let result = scan_all(&f.state);
+        chmod(&f.root.join("docs"), 0o755);
+        result.unwrap();
+        assert_eq!(paths(&f), vec!["docs", "docs/b.md"], "the unreadable folder keeps its contents; the deleted file goes");
+    }
+
+    #[test]
+    fn scan_handles_more_than_one_batch() {
+        let f = fixture();
+        for i in 0..1_200 {
+            fs::write(f.root.join(format!("f{i:04}.txt")), format!("word{i}")).unwrap();
+        }
+        let status = scan_all(&f.state).unwrap();
+        assert_eq!(status.files, 1_200);
+        assert_eq!(found(&f, "word1199"), vec!["f1199.txt"]);
+        let (idx, fts) = counts(&f);
+        assert_eq!(idx, fts);
+    }
+
+    #[test]
+    fn large_text_batches_are_all_indexed() {
+        let f = fixture();
+        let body = format!("{}", "lorem ipsum ".repeat(20_000)); // ~240 KB each
+        for i in 0..60 {
+            fs::write(f.root.join(format!("big{i:02}.txt")), format!("marker{i:02} {body}")).unwrap();
+        }
+        scan_all(&f.state).unwrap();
+        assert_eq!(found(&f, "marker59"), vec!["big59.txt"]);
+        assert_eq!(found(&f, "marker00"), vec!["big00.txt"]);
+        assert_eq!(rows(&f).len(), 60);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_named_pipe_does_not_hang_the_scan() {
+        let f = fixture();
+        fs::write(f.root.join("real.log"), "real").unwrap();
+        let made = std::process::Command::new("mkfifo").arg(f.root.join("pipe.log")).status();
+        if !matches!(made, Ok(s) if s.success()) {
+            return; // no mkfifo on this machine
+        }
+        let state = f.state.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(scan_all(&state).is_ok());
+        });
+        let finished = rx.recv_timeout(Duration::from_secs(5));
+        assert_eq!(finished, Ok(true), "scan must not block on a pipe");
+        assert_eq!(paths(&f), vec!["real.log"]);
+    }
+
+    #[test]
+    fn a_poisoned_scan_lock_does_not_stop_indexing() {
+        let f = fixture();
+        fs::write(f.root.join("a.txt"), "alpha").unwrap();
+        let state = f.state.clone();
+        let _ = std::thread::spawn(move || {
+            let _held = state.index.scan_lock.lock().unwrap();
+            panic!("a scan died");
+        })
+        .join();
+        assert!(f.state.index.scan_lock.is_poisoned());
+        scan_all(&f.state).unwrap();
+        assert_eq!(paths(&f), vec!["a.txt"]);
     }
 }

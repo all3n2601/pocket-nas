@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -161,6 +163,28 @@ void main() {
     expect(find.text('c.txt'), findsOneWidget);
     expect(s.queries.last['offset'], 2);
     expect(find.text('Show more'), findsNothing);
+  });
+
+  testWidgets('a slow Show more cannot overwrite a newer search', (tester) async {
+    final gate = Completer<void>();
+    final s = Searches()
+      ..answer = (q) {
+        if (q.containsKey('offset')) {
+          return FakeResponse(200, {'results': [hit('stale.txt')], 'has_more': false}, gate.future);
+        }
+        if (q['q'] == 'new') return FakeResponse(200, {'results': [hit('fresh.txt')], 'has_more': false});
+        return FakeResponse(200, {'results': [hit('a.txt'), hit('b.txt')], 'has_more': true});
+      };
+    await pumpSearch(tester, harness(s));
+    await tester.scrollUntilVisible(find.text('Show more'), 200, scrollable: find.descendant(of: find.byKey(const Key('results')), matching: find.byType(Scrollable)).first);
+    await tester.tap(find.text('Show more'));
+    await tester.pump();
+    await typeQuery(tester, 'new');
+    expect(find.text('fresh.txt'), findsOneWidget);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('stale.txt'), findsNothing);
+    expect(find.text('fresh.txt'), findsOneWidget);
   });
 
   testWidgets('tapping a result returns it', (tester) async {

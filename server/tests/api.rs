@@ -1577,3 +1577,25 @@ async fn search_after_api_changes_matches_disk() {
     assert_eq!(moved["results"][0]["path"], "Archive/holiday.png");
     assert_eq!(names(&search(&server, &[("q", "archive"), ("type", "folder")]).await), vec!["Archive"]);
 }
+
+#[tokio::test]
+async fn deleting_a_share_removes_it_from_search_at_once() {
+    let (dir, server) = indexed_server().await;
+    let second = dir.path().join("share2");
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(second.join("only-in-second.txt"), "x").unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "Second", "path": second, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    rescan(&server).await;
+    assert_eq!(names(&search(&server, &[("q", "only-in-second")]).await), vec!["only-in-second.txt"]);
+    let deleted = server.client.delete(format!("{}/api/v1/shares/2", server.base)).send().await.unwrap();
+    assert_eq!(deleted.status(), 204);
+    // No rescan: a new share that reuses id 2 must not inherit the old rows.
+    assert!(names(&search(&server, &[("q", "only-in-second")]).await).is_empty());
+}

@@ -101,16 +101,18 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _more() async {
     final current = _results;
     if (current == null) return;
+    // A newer search makes this page stale; `_latest` moves on with every new search.
+    final id = _latest;
     setState(() => _loadingMore = true);
     try {
       final page = await widget.api.search(q: _controller.text, type: _type, after: dateFilterToAfter(_date), offset: current.length);
-      if (!mounted) return;
+      if (!mounted || id != _latest) return;
       setState(() {
         _results = [...current, ...page.results];
         _hasMore = page.hasMore;
       });
     } on HearthApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && id == _latest) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _loadingMore = false);
     }

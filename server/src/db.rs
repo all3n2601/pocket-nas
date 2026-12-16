@@ -95,8 +95,23 @@ pub fn expires_rfc3339() -> String {
 }
 
 pub fn format_system_time(time: std::time::SystemTime) -> String {
-    let dt: DateTime<Utc> = time.into();
-    dt.to_rfc3339_opts(SecondsFormat::Secs, true)
+    // Go through whole seconds ourselves: `DateTime::from(SystemTime)` panics on times chrono
+    // cannot represent, and a corrupt file time must never take the server down.
+    let (secs, nanos) = match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => (i64::try_from(after.as_secs()).ok(), after.subsec_nanos()),
+        Err(before) => {
+            let back = before.duration();
+            let whole = i64::try_from(back.as_secs()).ok().map(|s| -s);
+            if back.subsec_nanos() == 0 {
+                (whole, 0)
+            } else {
+                (whole.map(|s| s - 1), 1_000_000_000 - back.subsec_nanos())
+            }
+        }
+    };
+    secs.and_then(|secs| DateTime::<Utc>::from_timestamp(secs, nanos))
+        .unwrap_or(DateTime::<Utc>::UNIX_EPOCH)
+        .to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 /// Additive upgrades for databases created by older versions.
@@ -458,9 +473,13 @@ pub fn update_share(
 }
 
 pub fn delete_share(conn: &Connection, id: i64) -> Result<bool, ApiError> {
-    let n = conn
-        .execute("DELETE FROM shares WHERE id = ?1", params![id])
+    // The index rows go with the share, so a later share that reuses this id never inherits them.
+    let tx = conn.unchecked_transaction().map_err(db_err)?;
+    tx.execute("DELETE FROM file_fts WHERE rowid IN (SELECT id FROM file_index WHERE share_id = ?1)", params![id])
         .map_err(db_err)?;
+    tx.execute("DELETE FROM file_index WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    let n = tx.execute("DELETE FROM shares WHERE id = ?1", params![id]).map_err(db_err)?;
+    tx.commit().map_err(db_err)?;
     Ok(n > 0)
 }
 
@@ -889,5 +908,38 @@ mod tests {
         let rows = list_sessions(&conn, 1, "2026-06-01T00:00:00Z").unwrap();
         let names: Vec<_> = rows.iter().map(|r| r.device_name.as_str()).collect();
         assert_eq!(names, ["old", "new"], "most recently seen first, expired omitted");
+    }
+
+    #[test]
+    fn format_system_time_survives_absurd_times() {
+        let far = std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::MAX / 2);
+        assert_eq!(format_system_time(far), "1970-01-01T00:00:00Z");
+        let normal = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_578_657_600);
+        assert_eq!(format_system_time(normal), "2020-01-10T12:00:00Z");
+        let before = std::time::UNIX_EPOCH - std::time::Duration::from_secs(86_400);
+        assert_eq!(format_system_time(before), "1969-12-31T00:00:00Z");
+    }
+
+    #[test]
+    fn deleting_a_share_removes_its_index_rows_at_once() {
+        let (_dir, path) = temp_db();
+        let mut conn = open(&path).unwrap();
+        let id = insert_share(&conn, "Media", "/x", true, "2026-01-01T00:00:00Z").unwrap();
+        let entry = IndexEntry {
+            path: "a.txt".into(),
+            name: "a.txt".into(),
+            parent: String::new(),
+            is_dir: false,
+            size: 1,
+            modified_at: "2026-01-01T00:00:00Z".into(),
+            kind: "doc".into(),
+            body: Some("alpha".into()),
+        };
+        index_apply(&mut conn, id, &[entry], &[]).unwrap();
+        assert_eq!(index_count(&conn).unwrap(), 1);
+        assert!(delete_share(&conn, id).unwrap());
+        assert_eq!(index_count(&conn).unwrap(), 0);
+        let fts: i64 = conn.query_row("SELECT count(*) FROM file_fts", [], |r| r.get(0)).unwrap();
+        assert_eq!(fts, 0);
     }
 }

@@ -9,9 +9,12 @@ import 'package:hearth/services/token_storage.dart';
 import 'package:hearth/theme/hearth_theme.dart';
 
 class FakeResponse {
-  const FakeResponse(this.status, [this.body]);
+  const FakeResponse(this.status, [this.body, this.gate]);
   final int status;
   final Object? body;
+
+  /// When set, the adapter waits for this before answering (to test slow responses).
+  final Future<void>? gate;
 }
 
 /// Answers Dio requests from a route table keyed by "METHOD /path".
@@ -27,6 +30,7 @@ class FakeAdapter implements HttpClientAdapter {
     requests.add(key);
     final handler = routes[key];
     final res = handler?.call(options) ?? const FakeResponse(404, {'error': 'not found'});
+    await res.gate;
     final text = res.body == null ? '' : jsonEncode(res.body);
     return ResponseBody.fromString(
       text,

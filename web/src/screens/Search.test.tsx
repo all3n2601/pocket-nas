@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
@@ -114,6 +114,23 @@ describe("Search", () => {
     expect(screen.getByText("a.txt")).toBeInTheDocument();
     expect(searchFiles).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 2 }));
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  it("ignores a slow Show more when the query changed meanwhile", async () => {
+    answer([hit("a.txt"), hit("b.txt")], true);
+    render(<Search onLogout={() => {}} />);
+    await screen.findByText("a.txt");
+    let release: (page: { results: SearchResult[]; has_more: boolean }) => void = () => {};
+    searchFiles.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    answer([hit("fresh.txt")]);
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search files" }), "x");
+    expect(await screen.findByText("fresh.txt")).toBeInTheDocument();
+    await act(async () => {
+      release({ results: [hit("stale.txt")], has_more: false });
+    });
+    expect(screen.queryByText("stale.txt")).toBeNull();
+    expect(screen.getByText("fresh.txt")).toBeInTheDocument();
   });
 
   it("says when nothing matches", async () => {
