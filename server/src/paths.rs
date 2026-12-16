@@ -73,6 +73,9 @@ pub fn prepare_share_dir(path: &str) -> Result<PathBuf, ApiError> {
     Ok(canon)
 }
 
+/// Folder at the root of every share that holds deleted items. Clients never see it.
+pub const TRASH_DIR: &str = ".hearth-trash";
+
 pub fn normalize_relative(input: &str) -> Result<Vec<String>, ApiError> {
     if input.len() > 8192 || input.contains('\0') {
         return Err(ApiError::escape());
@@ -93,6 +96,9 @@ pub fn normalize_relative(input: &str) -> Result<Vec<String>, ApiError> {
     }
     if parts.len() > 128 {
         return Err(ApiError::escape());
+    }
+    if parts.first().is_some_and(|first| first.eq_ignore_ascii_case(TRASH_DIR)) {
+        return Err(ApiError::bad("reserved name"));
     }
     Ok(parts)
 }
@@ -411,6 +417,15 @@ pub fn validate_share_name(name: &str) -> Result<String, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalize_relative_rejects_reserved_first_segment() {
+        for bad in [".hearth-trash", ".HEARTH-TRASH/x", ".hearth-trash\\x", "./.hearth-trash/a"] {
+            assert!(normalize_relative(bad).is_err(), "{bad} should be rejected");
+        }
+        assert_eq!(normalize_relative("a/.hearth-trash").unwrap(), ["a", ".hearth-trash"]);
+        assert!(normalize_folder(".hearth-trash").is_err());
+    }
 
     #[test]
     fn collision_candidate_rules() {

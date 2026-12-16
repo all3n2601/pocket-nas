@@ -712,3 +712,148 @@ async fn logout_clears_the_session_cookie() {
     assert!(cookies.iter().any(|c| c.starts_with("nas_session=;")), "{cookies:?}");
     assert_eq!(status_of_me(&server, &server.client).await, 401);
 }
+
+fn share_dir(dir: &tempfile::TempDir) -> std::path::PathBuf {
+    dir.path().join("share")
+}
+
+async fn delete_path(server: &Running, path: &str) -> reqwest::Response {
+    server
+        .client
+        .delete(format!("{}/api/v1/shares/1/files", server.base))
+        .query(&[("path", path)])
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn listing_names(server: &Running, path: &str) -> Vec<String> {
+    let response = server
+        .client
+        .get(format!("{}/api/v1/shares/1/files", server.base))
+        .query(&[("path", path)])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    response.json::<serde_json::Value>().await.unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn trash_entries(share: &std::path::Path) -> Vec<std::path::PathBuf> {
+    match std::fs::read_dir(share.join(".hearth-trash")) {
+        Ok(rd) => rd.map(|e| e.unwrap().path()).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+#[tokio::test]
+async fn delete_moves_file_to_trash_instead_of_removing() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("a.txt"), b"hello").unwrap();
+    assert_eq!(delete_path(&server, "a.txt").await.status(), 204);
+    assert!(!share.join("a.txt").exists());
+    assert!(!listing_names(&server, "").await.contains(&"a.txt".to_string()));
+    let kept = trash_entries(&share);
+    assert_eq!(kept.len(), 1);
+    let name = kept[0].file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(name.len(), 16);
+    assert!(name.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_eq!(std::fs::read(&kept[0]).unwrap(), b"hello");
+}
+
+#[tokio::test]
+async fn delete_folder_moves_the_whole_folder() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::create_dir_all(share.join("d/sub")).unwrap();
+    std::fs::write(share.join("d/sub/x.txt"), b"x").unwrap();
+    assert_eq!(delete_path(&server, "d").await.status(), 204);
+    assert!(!share.join("d").exists());
+    let kept = trash_entries(&share);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(std::fs::read(kept[0].join("sub/x.txt")).unwrap(), b"x");
+}
+
+#[tokio::test]
+async fn trash_folder_is_hidden_from_root_listing() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("a.txt"), b"hello").unwrap();
+    delete_path(&server, "a.txt").await;
+    assert!(share.join(".hearth-trash").is_dir());
+    assert!(!listing_names(&server, "").await.iter().any(|n| n.starts_with(".hearth-trash")));
+}
+
+#[tokio::test]
+async fn reserved_name_rejected_by_every_operation() {
+    let (dir, server) = fresh_server().await;
+    std::fs::write(share_dir(&dir).join("a.txt"), b"hello").unwrap();
+    let base = format!("{}/api/v1/shares/1", server.base);
+    let c = &server.client;
+    let reserved = ".hearth-trash";
+    let results = vec![
+        ("list", c.get(format!("{base}/files")).query(&[("path", reserved)]).send().await.unwrap()),
+        ("download", c.get(format!("{base}/download")).query(&[("path", format!("{reserved}/x"))]).send().await.unwrap()),
+        ("mkdir", c.post(format!("{base}/mkdir")).json(&serde_json::json!({ "path": reserved })).send().await.unwrap()),
+        (
+            "rename from",
+            c.post(format!("{base}/rename")).json(&serde_json::json!({ "from": reserved, "to": "x" })).send().await.unwrap(),
+        ),
+        (
+            "rename to",
+            c.post(format!("{base}/rename")).json(&serde_json::json!({ "from": "a.txt", "to": format!("{reserved}/a.txt") })).send().await.unwrap(),
+        ),
+        ("delete", delete_path(&server, reserved).await),
+        (
+            "upload",
+            c.post(format!("{base}/upload"))
+                .query(&[("path", reserved)])
+                .multipart(reqwest::multipart::Form::new().part("file", reqwest::multipart::Part::bytes(vec![1]).file_name("x.txt")))
+                .send()
+                .await
+                .unwrap(),
+        ),
+        (
+            "backup folder",
+            c.put(format!("{}/api/v1/settings/backup", server.base))
+                .json(&serde_json::json!({ "share_id": 1, "folder": reserved }))
+                .send()
+                .await
+                .unwrap(),
+        ),
+    ];
+    for (what, response) in results {
+        assert_eq!(response.status(), 400, "{what}");
+    }
+}
+
+#[tokio::test]
+async fn read_only_share_still_rejects_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let share = share_dir(&dir);
+    std::fs::create_dir(&share).unwrap();
+    std::fs::write(share.join("a.txt"), b"hello").unwrap();
+    let server = start(&dir.path().join("data")).await;
+    setup(&server, &share, true).await;
+    assert_eq!(delete_path(&server, "a.txt").await.status(), 403);
+    assert!(share.join("a.txt").exists());
+}
+
+#[tokio::test]
+async fn offline_share_delete_is_503() {
+    let (dir, server) = fresh_server().await;
+    std::fs::rename(share_dir(&dir), dir.path().join("moved-away")).unwrap();
+    assert_eq!(delete_path(&server, "a.txt").await.status(), 503);
+}
+
+#[tokio::test]
+async fn delete_share_root_is_still_rejected() {
+    let (_dir, server) = fresh_server().await;
+    assert_eq!(delete_path(&server, "").await.status(), 400);
+}

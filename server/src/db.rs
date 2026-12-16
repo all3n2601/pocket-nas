@@ -58,6 +58,16 @@ CREATE TABLE IF NOT EXISTS backup_assets (
   created_at TEXT NOT NULL,
   UNIQUE (device_id, asset_id)
 );
+
+CREATE TABLE IF NOT EXISTS trash_items (
+  id TEXT PRIMARY KEY,
+  share_id INTEGER NOT NULL,
+  original_path TEXT NOT NULL,
+  name TEXT NOT NULL,
+  is_dir INTEGER NOT NULL,
+  size INTEGER NOT NULL,
+  deleted_at TEXT NOT NULL
+);
 "#;
 
 pub fn now_rfc3339() -> String {
@@ -601,6 +611,84 @@ pub fn list_assets(conn: &Connection) -> Result<Vec<BackupAsset>, ApiError> {
                 relative_path: row.get(6)?,
             })
         })
+        .map_err(db_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(db_err)?;
+    Ok(rows)
+}
+
+#[derive(Debug, Clone)]
+pub struct TrashRecord {
+    pub id: String,
+    pub share_id: i64,
+    pub original_path: String,
+    pub name: String,
+    pub is_dir: bool,
+    pub size: i64,
+    pub deleted_at: String,
+}
+
+fn trash_row(row: &rusqlite::Row) -> rusqlite::Result<TrashRecord> {
+    Ok(TrashRecord {
+        id: row.get(0)?,
+        share_id: row.get(1)?,
+        original_path: row.get(2)?,
+        name: row.get(3)?,
+        is_dir: row.get::<_, i64>(4)? != 0,
+        size: row.get(5)?,
+        deleted_at: row.get(6)?,
+    })
+}
+
+const TRASH_COLUMNS: &str = "id, share_id, original_path, name, is_dir, size, deleted_at";
+
+pub fn insert_trash(conn: &Connection, item: &TrashRecord) -> Result<(), ApiError> {
+    conn.execute(
+        "INSERT INTO trash_items (id, share_id, original_path, name, is_dir, size, deleted_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![item.id, item.share_id, item.original_path, item.name, item.is_dir as i64, item.size, item.deleted_at],
+    )
+    .map_err(db_err)?;
+    Ok(())
+}
+
+pub fn get_trash(conn: &Connection, id: &str) -> Result<Option<TrashRecord>, ApiError> {
+    conn.query_row(
+        &format!("SELECT {TRASH_COLUMNS} FROM trash_items WHERE id = ?1"),
+        params![id],
+        trash_row,
+    )
+    .optional()
+    .map_err(db_err)
+}
+
+/// Newest first.
+pub fn list_trash(conn: &Connection) -> Result<Vec<TrashRecord>, ApiError> {
+    let mut stmt = conn
+        .prepare(&format!("SELECT {TRASH_COLUMNS} FROM trash_items ORDER BY deleted_at DESC, id"))
+        .map_err(db_err)?;
+    let rows = stmt
+        .query_map([], trash_row)
+        .map_err(db_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(db_err)?;
+    Ok(rows)
+}
+
+pub fn delete_trash(conn: &Connection, id: &str) -> Result<bool, ApiError> {
+    let changed = conn
+        .execute("DELETE FROM trash_items WHERE id = ?1", params![id])
+        .map_err(db_err)?;
+    Ok(changed > 0)
+}
+
+/// Items deleted at or before `cutoff` (an RFC 3339 UTC string).
+pub fn list_trash_before(conn: &Connection, cutoff: &str) -> Result<Vec<TrashRecord>, ApiError> {
+    let mut stmt = conn
+        .prepare(&format!("SELECT {TRASH_COLUMNS} FROM trash_items WHERE deleted_at <= ?1 ORDER BY deleted_at"))
+        .map_err(db_err)?;
+    let rows = stmt
+        .query_map(params![cutoff], trash_row)
         .map_err(db_err)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(db_err)?;

@@ -15,6 +15,7 @@ mod files;
 mod paths;
 mod ratelimit;
 mod sessions;
+mod trash;
 mod uploads;
 mod web;
 

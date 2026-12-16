@@ -383,7 +383,9 @@ Both values are relative paths inside the share. The destination parent must exi
 
 ### `DELETE /api/v1/shares/:id/files?path=`
 
-`path` is required. Deletes a file, or a directory and its contents. Refuses the share root itself (`path` empty): `400`. `204`.
+`path` is required. Moves a file, or a directory and its contents, to the share's trash (see Trash); nothing is destroyed until it is deleted there or expires. Refuses the share root itself (`path` empty): `400`. `204`.
+
+**Reserved name.** `.hearth-trash` at a share root holds the trash. It is omitted from listings, and any path whose first segment is `.hearth-trash` (case-insensitive) is rejected with `400 {"error":"reserved name"}` by every file operation and by the backup folder setting.
 
 ### `POST /api/v1/shares/:id/upload`
 

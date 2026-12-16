@@ -238,6 +238,9 @@ pub async fn list_files(
         if name.is_empty() || name.contains('\0') {
             continue;
         }
+        if resolved.relative.is_empty() && name.eq_ignore_ascii_case(paths::TRASH_DIR) {
+            continue;
+        }
         let meta = match item.metadata() {
             Ok(meta) => meta,
             Err(_) => continue,
@@ -389,7 +392,7 @@ pub async fn delete_files(
     if resolved.relative.is_empty() {
         return Err(ApiError::bad("cannot delete share root"));
     }
-    paths::remove_path(&resolved.lexical)?;
+    crate::trash::move_to_trash(&state, &share, &resolved.relative, &resolved.lexical)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
