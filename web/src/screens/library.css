@@ -1,0 +1,46 @@
+.lib-day { margin-bottom: 2rem; }
+.lib-day h2 {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -0.25rem 0.8rem;
+  padding: 0.55rem 0.25rem;
+  font-size: 1rem;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+}
+@media (max-width: 767px) { .lib-day h2 { top: 56px; } }
+
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; }
+.lib-cell, .lib-skel { aspect-ratio: 1; }
+.lib-tile {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  text-align: left;
+}
+.lib-face { position: absolute; inset: 0; display: grid; place-items: center; }
+.lib-face .thumb { width: 100%; height: 100%; object-fit: cover; animation: fade-in 360ms var(--ease-out) both; transition: transform var(--dur-slow) var(--ease-out); }
+.lib-tile:hover .lib-face .thumb { transform: scale(1.05); }
+.lib-cap {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: grid;
+  gap: 0;
+  padding: 1.4rem 0.6rem 0.5rem;
+  color: #fff;
+  font-size: 0.85rem;
+  background: linear-gradient(transparent, rgba(12, 9, 7, 0.72));
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out);
+}
+.lib-tile:hover .lib-cap, .lib-tile:focus-visible .lib-cap { opacity: 1; transform: none; }
+.lib-face:not(:has(.thumb)) + .lib-cap { opacity: 1; transform: none; background: none; color: var(--text); padding-top: 0.5rem; }
+@media (hover: none) { .lib-cap { opacity: 1; transform: none; } }
