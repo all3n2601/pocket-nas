@@ -195,6 +195,7 @@ export function Files({ onLogout }: Props) {
       }
       await loadDirectory(activeShareId, dirPath);
     } catch (err) {
+      setUploads((cur) => cur.map((u) => (u.state === "queued" ? { ...u, state: "skipped" } : u)));
       setActionError(err instanceof ApiException ? err.message : "Upload failed.");
     } finally {
       setBusy(false);
@@ -292,8 +293,18 @@ export function Files({ onLogout }: Props) {
       setMenuPath(null);
       setMenuConfirm(false);
     }
+    function onKey(ev: KeyboardEvent) {
+      if (ev.key === "Escape") {
+        setMenuPath(null);
+        setMenuConfirm(false);
+      }
+    }
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [menuPath]);
 
   function toggleMenu(path: string) {
@@ -311,6 +322,7 @@ export function Files({ onLogout }: Props) {
           type="button"
           className="more-btn"
           aria-label={`Actions for ${entry.name}`}
+          aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => toggleMenu(entry.path)}
         >

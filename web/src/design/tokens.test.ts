@@ -75,3 +75,27 @@ describe("legacy cleanup", () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe("review fixes", () => {
+  const allCss = cssFiles.map(source).join("\n");
+
+  it("keeps a visible focus ring on every control, even ones that clear box-shadow", () => {
+    expect(base).toMatch(/button:focus-visible[^{]*\{[^}]*outline:\s*2px solid var\(--accent\)/);
+    expect(base).toMatch(/\[role="switch"\]:focus-visible/);
+  });
+
+  it("does not let entrance animations hold a transform after they finish", () => {
+    const rule = (sel: string) => base.slice(base.indexOf(sel)).split("}")[0];
+    expect(rule(".reveal {")).toMatch(/backwards/);
+    expect(rule(".reveal {")).not.toMatch(/\bboth\b/);
+    expect(rule(".page-enter {")).not.toMatch(/\bboth\b/);
+  });
+
+  it("sizes storage rings through an inheritable variable with a valid font size", () => {
+    const art = readFileSync(new URL("../art/art.css", import.meta.url), "utf8");
+    expect(art).not.toMatch(/--ring-size:\s*96px;\s*position/);
+    expect(art).toMatch(/width:\s*var\(--ring-size,\s*96px\)/);
+    expect(art).toMatch(/font-size:\s*calc\(var\(--ring-size,\s*96px\)\s*\*\s*0\.17\)/);
+    expect(allCss).not.toMatch(/\*\s*0\.011rem/);
+  });
+});

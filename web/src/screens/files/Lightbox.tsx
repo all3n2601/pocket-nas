@@ -3,25 +3,55 @@ import { Icon } from "../../art/Icon";
 
 type Props = { name: string; src: string; kind: "image" | "video"; onClose: () => void };
 
+const FOCUSABLE = 'button, [href], input, select, textarea, video[controls], [tabindex]:not([tabindex="-1"])';
+
 export function Lightbox({ name, src, kind, onClose }: Props) {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  // Callers pass inline arrows; keep the latest in a ref so the effect below runs once.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeRef.current?.focus();
+
     function onKey(ev: KeyboardEvent) {
-      if (ev.key === "Escape") onClose();
+      if (ev.key === "Escape") {
+        onCloseRef.current();
+        return;
+      }
+      if (ev.key !== "Tab") return;
+      const nodes = dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE);
+      if (!nodes || nodes.length === 0) return;
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      const active = document.activeElement;
+      if (ev.shiftKey && active === first) {
+        ev.preventDefault();
+        last.focus();
+      } else if (!ev.shiftKey && active === last) {
+        ev.preventDefault();
+        first.focus();
+      } else if (!dialogRef.current?.contains(active)) {
+        ev.preventDefault();
+        first.focus();
+      }
     }
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      opener?.focus();
+    };
+  }, []);
 
   return (
-    <div className="lightbox" role="dialog" aria-modal="true" aria-label={name} onClick={onClose}>
+    <div ref={dialogRef} className="lightbox" role="dialog" aria-modal="true" aria-label={name} onClick={onClose}>
       <button ref={closeRef} type="button" className="lightbox-close" onClick={onClose} aria-label="Close">
         <Icon name="close" size={20} />
       </button>
       <div className="lightbox-stage" onClick={(ev) => ev.stopPropagation()}>
-        {kind === "video" ? <video src={src} controls autoPlay /> : <img src={src} alt={name} />}
+        {kind === "video" ? <video src={src} controls autoPlay muted playsInline /> : <img src={src} alt={name} />}
         <p className="lightbox-name trunc" title={name}>
           {name}
         </p>

@@ -59,8 +59,18 @@ export function Settings({ username, onLogout }: Props) {
       setMenuId(null);
       setMenuConfirm(false);
     }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuId(null);
+        setMenuConfirm(false);
+      }
+    }
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [menuId]);
 
   function onSelectShare(id: number) {
@@ -247,6 +257,7 @@ export function Settings({ username, onLogout }: Props) {
                         type="button"
                         className="more-btn"
                         aria-label={`Actions for ${share.name}`}
+                        aria-haspopup="menu"
                         aria-expanded={menuId === share.id}
                         onClick={() => openMenu(share.id)}
                       >

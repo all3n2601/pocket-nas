@@ -214,6 +214,29 @@ describe("Files", () => {
     await waitFor(() => expect(mkdir).toHaveBeenCalledWith(1, "New"));
   });
 
+  it("finishes the tray when one of several uploads fails", async () => {
+    list([]);
+    uploadFile.mockResolvedValueOnce().mockRejectedValueOnce(new api.ApiException(413, "Too large.")).mockResolvedValue();
+    await renderFiles();
+    await screen.findByText("This folder is empty.");
+    const files = ["a.txt", "b.txt", "c.txt"].map((n) => new File(["x"], n));
+    await userEvent.upload(screen.getByLabelText("Upload files"), files);
+    const tray = await screen.findByRole("status", { name: "Uploads" });
+    await waitFor(() => expect(within(tray).getByText(/uploads finished/i)).toBeInTheDocument());
+    expect(within(tray).queryByRole("progressbar")).toBeNull();
+    expect(uploadFile).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("Too large.")).toBeInTheDocument();
+  });
+
+  it("closes an open row menu with Escape", async () => {
+    list([entry("a.txt")]);
+    await renderFiles();
+    await openMenu("a.txt");
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
   it("tracks uploads in the tray and finishes them", async () => {
     list([]);
     let finish: () => void = () => {};

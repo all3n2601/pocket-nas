@@ -2,22 +2,26 @@ import 'package:flutter/material.dart';
 
 import '../theme/hearth_theme.dart';
 
-/// Fades and lifts [child] in once, later for higher [index]. Does nothing when
-/// the platform asks for reduced motion.
+/// Fades and lifts [child] in once, later for higher [index]. Shows the child
+/// at once when the platform asks for reduced motion.
 class StaggerIn extends StatelessWidget {
-  const StaggerIn({super.key, required this.index, required this.child});
+  const StaggerIn({super.key, required this.index, required this.child, this.enabled = true});
 
   final int index;
   final Widget child;
 
+  /// When false the child shows at once. The widget tree stays the same either
+  /// way, so turning it off keeps the child's state.
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
-    if (HearthMotion.reduced(context)) return child;
+    final instant = !enabled || HearthMotion.reduced(context);
     final total = 380 + index * 70;
     final curve = Interval(index * 70 / total, 1, curve: Curves.easeOutCubic);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: total),
+      duration: instant ? Duration.zero : Duration(milliseconds: total),
       curve: curve,
       child: child,
       builder: (context, t, child) => Opacity(

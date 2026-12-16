@@ -111,6 +111,14 @@ class _FileThumbState extends State<FileThumb> {
     }
   }
 
+  Widget _iconBox(HearthPalette palette) {
+    final kind = fileKindOf(widget.entry.name, isDir: widget.entry.isDir);
+    return ColoredBox(
+      color: palette.raised,
+      child: Center(child: Icon(kindIcon(kind), color: kindColor(kind), size: kind == FileKind.folder ? 52 : 44)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = HearthScope.of(context);
@@ -119,18 +127,19 @@ class _FileThumbState extends State<FileThumb> {
         tween: Tween(begin: 0, end: 1),
         duration: HearthMotion.reduced(context) ? Duration.zero : HearthMotion.medium,
         builder: (context, t, child) => Opacity(opacity: t, child: child),
-        child: Image.memory(_bytes!, fit: BoxFit.cover, gaplessPlayback: true),
+        // Bytes that arrive but cannot be decoded (corrupt or unsupported) get the icon too.
+        child: Image.memory(
+          _bytes!,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (context, error, stack) => _iconBox(palette),
+        ),
       );
     }
-    final kind = fileKindOf(widget.entry.name, isDir: widget.entry.isDir);
-    final loading = !_failed && kind == FileKind.image;
-    return ColoredBox(
-      color: palette.raised,
-      child: Center(
-        child: loading
-            ? const Skeleton(height: double.infinity, radius: 0)
-            : Icon(kindIcon(kind), color: kindColor(kind), size: kind == FileKind.folder ? 52 : 44),
-      ),
-    );
+    final loading = !_failed && fileKindOf(widget.entry.name, isDir: widget.entry.isDir) == FileKind.image;
+    if (loading) {
+      return ColoredBox(color: palette.raised, child: const Skeleton(height: double.infinity, radius: 0));
+    }
+    return _iconBox(palette);
   }
 }

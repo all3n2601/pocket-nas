@@ -9,7 +9,7 @@
 .st-tab-copy { display: grid; min-width: 0; }
 .st-tab-copy .small { color: var(--muted); }
 
-.st-panel { animation: rise-in 260ms var(--ease-out) both; }
+.st-panel { animation: rise-in 260ms var(--ease-out) backwards; }
 .st-shares { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
 .st-share { padding: 1rem 1.1rem; display: grid; gap: 0.9rem; }
 .st-share:has(.more-menu) { position: relative; z-index: 20; }

@@ -44,4 +44,24 @@ test.describe("with motion", () => {
     );
     expect(hidden).toBe(0);
   });
+
+  test("hover and press transforms still apply to elements that animated in", async ({ page }) => {
+    await page.goto("/home");
+    const tile = page.locator(".home-tile").first();
+    await tile.waitFor();
+    await page.waitForTimeout(1200);
+    await tile.hover();
+    await page.waitForTimeout(500);
+    expect(await tile.evaluate((el) => getComputedStyle(el).transform)).not.toBe("none");
+  });
+
+  test("keyboard focus is visible on a ghost button", async ({ page }) => {
+    await page.goto("/files");
+    await page.locator(".fcard").first().waitFor();
+    await page.getByRole("button", { name: "List" }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    const outline = await page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle);
+    expect(outline).toBe("solid");
+  });
 });

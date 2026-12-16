@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
@@ -31,11 +32,20 @@ class _FilesScreenState extends State<FilesScreen> {
   List<FileEntry> _entries = [];
   bool _loading = true;
   String? _error;
+  // Cards fade in once per listing; tiles scrolled in later must not replay it.
+  bool _stagger = true;
+  Timer? _staggerTimer;
 
   @override
   void initState() {
     super.initState();
     _loadShares();
+  }
+
+  @override
+  void dispose() {
+    _staggerTimer?.cancel();
+    super.dispose();
   }
 
   bool get _canMutate =>
@@ -83,6 +93,11 @@ class _FilesScreenState extends State<FilesScreen> {
       setState(() {
         _entries = result.entries;
         _loading = false;
+        _stagger = true;
+      });
+      _staggerTimer?.cancel();
+      _staggerTimer = Timer(const Duration(milliseconds: 1200), () {
+        if (mounted) setState(() => _stagger = false);
       });
     } on HearthApiException catch (e) {
       setState(() {
@@ -463,7 +478,7 @@ class _FilesScreenState extends State<FilesScreen> {
                             childAspectRatio: 0.78,
                           ),
                           itemCount: _entries.length,
-                          itemBuilder: (context, i) => StaggerIn(index: math.min(i, 8), child: _card(_entries[i])),
+                          itemBuilder: (context, i) => StaggerIn(index: math.min(i, 8), enabled: _stagger, child: _card(_entries[i])),
                         ),
         ),
       ],

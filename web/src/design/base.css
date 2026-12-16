@@ -98,9 +98,15 @@ textarea:focus-visible {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+/* Outline, not box-shadow: many components clear box-shadow and would hide a shadow ring. */
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+[role="switch"]:focus-visible,
+[role="tab"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 label {
@@ -165,11 +171,11 @@ label {
 }
 
 .reveal {
-  animation: rise-in 420ms var(--ease-out) both;
+  animation: rise-in 420ms var(--ease-out) backwards;
   animation-delay: calc(var(--i, 0) * 40ms);
 }
 
-.page-enter { animation: rise-in 260ms var(--ease-out) both; }
+.page-enter { animation: rise-in 260ms var(--ease-out) backwards; }
 .shake { animation: shake 400ms var(--ease-out) both; }
 
 .pressable {
