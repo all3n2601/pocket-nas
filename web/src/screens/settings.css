@@ -54,3 +54,4 @@
 .dv-all { margin-top: 0.9rem; }
 .dv-confirm { margin-top: 0.9rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); animation: rise-in 220ms var(--ease-out) backwards; }
 .dv-confirm p { margin-bottom: 0.75rem; }
+.dv-row .chip { text-transform: none; }

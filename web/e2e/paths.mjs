@@ -9,6 +9,7 @@ export const instances = {
   flowDesktop: { port: 8799 },
   flowPhone: { port: 8797 },
   shared: { port: 8798 },
+  safety: { port: 8795 },
 };
 
 export function dirsFor(name) {

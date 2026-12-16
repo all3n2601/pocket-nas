@@ -8,6 +8,7 @@ const ROUTES = [
   { path: "/files", ready: ".fcard" },
   { path: "/library", ready: ".lib-tile" },
   { path: "/settings", ready: ".st-share" },
+  { path: "/trash", ready: ".empty-state" },
 ] as const;
 const WIDTHS = [360, 1280];
 
@@ -47,6 +48,19 @@ for (const width of WIDTHS) {
       expect(errors).toEqual([]);
     });
   }
+}
+
+for (const width of WIDTHS) {
+  test(`the Devices tab at ${width}px fits the screen`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width < 768 ? 740 : 800 });
+    await page.goto("/settings");
+    await page.getByRole("tab", { name: /devices/i }).click();
+    await page.getByText("This device").waitFor();
+    await page.waitForTimeout(600);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    const scheme = info.project.name.replace("responsive-", "");
+    await page.screenshot({ path: path.join(shots, `${scheme}-${width}-devices.png`) });
+  });
 }
 
 test("login and setup-free pages render without overflow at 360px", async ({ browser }, info) => {
