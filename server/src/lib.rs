@@ -26,6 +26,8 @@ const LARGE_BODY: usize = 512 * 1024 * 1024;
 pub struct AppState {
     pub data_dir: PathBuf,
     db: Arc<Mutex<Connection>>,
+    limiter: Arc<ratelimit::LoginLimiter>,
+    trust_proxy: bool,
 }
 
 impl AppState {
@@ -39,6 +41,14 @@ impl AppState {
 }
 
 pub fn build_app(data_dir: PathBuf) -> Router {
+    let state = new_state(data_dir);
+    json_router()
+        .merge(upload_router())
+        .fallback(web::fallback)
+        .with_state(state)
+}
+
+pub(crate) fn new_state(data_dir: PathBuf) -> AppState {
     std::fs::create_dir_all(data_dir.join("uploads")).unwrap_or_else(|err| {
         panic!("create data directory {}: {err}", data_dir.display());
     });
@@ -46,14 +56,12 @@ pub fn build_app(data_dir: PathBuf) -> Router {
     let conn = db::open(db_path).unwrap_or_else(|err| {
         panic!("open database: {}", err.message);
     });
-    let state = AppState {
+    AppState {
         data_dir,
         db: Arc::new(Mutex::new(conn)),
-    };
-    json_router()
-        .merge(upload_router())
-        .fallback(web::fallback)
-        .with_state(state)
+        limiter: Arc::new(ratelimit::LoginLimiter::new()),
+        trust_proxy: std::env::var("HEARTH_TRUST_PROXY").map(|v| v == "1").unwrap_or(false),
+    }
 }
 
 /// Resolve the on-disk data directory for the real server process.

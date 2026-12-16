@@ -52,12 +52,11 @@ fn remaining(entry: Option<&Entry>, now: u64) -> Option<u64> {
 
 fn record(map: &mut HashMap<String, Entry>, key: String, limit: u32, now: u64) {
     if !map.contains_key(&key) && map.len() >= MAX_KEYS {
-        if let Some(oldest) = map
-            .iter()
-            .min_by_key(|(_, e)| e.last_activity())
-            .map(|(k, _)| k.clone())
-        {
-            map.remove(&oldest);
+        make_room(map, now);
+        if map.len() >= MAX_KEYS {
+            // Every slot holds a live lock or live failures. Keep them all: forgetting
+            // one would let a flood of new names reset someone's counter.
+            return;
         }
     }
     let entry = map.entry(key).or_default();
@@ -66,6 +65,26 @@ fn record(map: &mut HashMap<String, Entry>, key: String, limit: u32, now: u64) {
     if entry.failures.len() as u32 >= limit {
         entry.locked_until = now + LOCK_SECS;
         entry.failures.clear();
+    }
+}
+
+/// Drop what no longer matters; if that is not enough, drop the least valuable
+/// unlocked entry (fewest failures, then oldest). Locked entries are never dropped.
+fn make_room(map: &mut HashMap<String, Entry>, now: u64) {
+    map.retain(|_, e| {
+        e.prune(now);
+        e.locked_until > now || !e.failures.is_empty()
+    });
+    if map.len() < MAX_KEYS {
+        return;
+    }
+    let victim = map
+        .iter()
+        .filter(|(_, e)| e.locked_until <= now)
+        .min_by_key(|(_, e)| (e.failures.len(), e.last_activity()))
+        .map(|(k, _)| k.clone());
+    if let Some(victim) = victim {
+        map.remove(&victim);
     }
 }
 
@@ -196,6 +215,39 @@ mod tests {
         }
         // fifth failure at T0 + 400; the lock lasts until T0 + 1300 even though the first failure aged out.
         assert_eq!(l.check("ada", "1.1.1.1", T0 + 950), Err(350));
+    }
+
+    #[test]
+    fn a_flood_of_new_usernames_cannot_reset_a_counter() {
+        let l = LoginLimiter::new();
+        fail_n(&l, "ada", "1.1.1.1", 4, T0);
+        for i in 0..(MAX_KEYS as u64 + 50) {
+            l.record_failure(&format!("flood{i}"), &format!("ip{i}"), T0 + 1 + i % 500);
+        }
+        l.record_failure("ada", "1.1.1.1", T0 + 600);
+        assert!(l.check("ada", "1.1.1.1", T0 + 600).is_err(), "ada's fifth failure must still lock");
+    }
+
+    #[test]
+    fn a_flood_of_new_usernames_cannot_unlock_a_locked_one() {
+        let l = LoginLimiter::new();
+        fail_n(&l, "ada", "1.1.1.1", 5, T0);
+        for i in 0..(MAX_KEYS as u64 + 50) {
+            l.record_failure(&format!("flood{i}"), &format!("ip{i}"), T0 + 1 + i % 500);
+        }
+        assert!(l.check("ada", "1.1.1.1", T0 + 600).is_err());
+    }
+
+    #[test]
+    fn expired_entries_make_room_before_anything_live_is_dropped() {
+        let l = LoginLimiter::new();
+        for i in 0..MAX_KEYS as u64 {
+            l.record_failure(&format!("old{i}"), &format!("oldip{i}"), T0);
+        }
+        fail_n(&l, "ada", "1.1.1.1", 4, T0 + 2_000);
+        l.record_failure("ada", "1.1.1.1", T0 + 2_001);
+        assert!(l.check("ada", "1.1.1.1", T0 + 2_001).is_err());
+        assert!(l.key_count() <= MAX_KEYS);
     }
 
     #[test]

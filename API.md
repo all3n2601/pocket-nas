@@ -225,6 +225,8 @@ Rules:
 
 `200` with the same auth object and the cookie. Unknown user or wrong password: `401` `{"error":"invalid credentials"}` (same body either way).
 
+**Lockout.** A failed login (wrong password or unknown user) counts against the lowercased username and against the client address. 5 failures lock that username for 15 minutes from the failure that triggered the lock. 20 failures from one address block that address for 15 minutes. A successful login clears the username's counter (not the address's). While locked the server answers `429` `{"error":"too many attempts","retry_after_seconds":N}` with a `Retry-After: N` header, even when the password is right. Counters live in memory and reset when the server restarts. The client address is the TCP peer; `X-Forwarded-For` (first entry) is used only when the environment variable `HEARTH_TRUST_PROXY=1` is set. Unknown usernames are checked against a dummy hash so timing does not reveal whether an account exists.
+
 ### `POST /api/v1/logout`
 
 `204` empty body. Clear the cookie. Delete the presented session when there is one. Still `204` when the caller was already logged out.

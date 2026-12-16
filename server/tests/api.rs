@@ -371,3 +371,91 @@ async fn read_only_share_rejects_writes() {
     assert_eq!(delete.status(), 403);
     assert!(share.join("keep.txt").is_file());
 }
+
+async fn login_as(server: &Running, username: &str, password: &str) -> reqwest::Response {
+    server
+        .client
+        .post(format!("{}/api/v1/login", server.base))
+        .json(&serde_json::json!({ "username": username, "password": password }))
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn fresh_server() -> (tempfile::TempDir, Running) {
+    let dir = tempfile::tempdir().unwrap();
+    let share = dir.path().join("share");
+    std::fs::create_dir(&share).unwrap();
+    let server = start(&dir.path().join("data")).await;
+    setup(&server, &share, false).await;
+    (dir, server)
+}
+
+#[tokio::test]
+async fn login_locks_after_five_failures() {
+    let (_dir, server) = fresh_server().await;
+    for _ in 0..5 {
+        assert_eq!(login_as(&server, "ada", "wrong-password").await.status(), 401);
+    }
+    let locked = login_as(&server, "ada", "correct horse").await;
+    assert_eq!(locked.status(), 429);
+    let header: u64 = locked
+        .headers()
+        .get("retry-after")
+        .expect("retry-after header")
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=900).contains(&header));
+    let body = locked.json::<serde_json::Value>().await.unwrap();
+    assert_eq!(body["error"], "too many attempts");
+    assert!((1..=900).contains(&body["retry_after_seconds"].as_u64().unwrap()));
+}
+
+#[tokio::test]
+async fn successful_login_resets_username_counter() {
+    let (_dir, server) = fresh_server().await;
+    for _ in 0..4 {
+        assert_eq!(login_as(&server, "ada", "wrong-password").await.status(), 401);
+    }
+    assert_eq!(login_as(&server, "ada", "correct horse").await.status(), 200);
+    for _ in 0..4 {
+        assert_eq!(login_as(&server, "ada", "wrong-password").await.status(), 401);
+    }
+}
+
+#[tokio::test]
+async fn lockout_is_per_username() {
+    let (_dir, server) = fresh_server().await;
+    for _ in 0..5 {
+        login_as(&server, "ada", "wrong-password").await;
+    }
+    assert_eq!(login_as(&server, "bob", "whatever-pass").await.status(), 401);
+}
+
+#[tokio::test]
+async fn unknown_username_failures_lock_too() {
+    let (_dir, server) = fresh_server().await;
+    for _ in 0..5 {
+        assert_eq!(login_as(&server, "ghost", "whatever-pass").await.status(), 401);
+    }
+    assert_eq!(login_as(&server, "ghost", "whatever-pass").await.status(), 429);
+}
+
+#[tokio::test]
+async fn ip_cap_blocks_new_usernames() {
+    let (_dir, server) = fresh_server().await;
+    for i in 0..20 {
+        assert_eq!(login_as(&server, &format!("user{i}"), "whatever-pass").await.status(), 401);
+    }
+    assert_eq!(login_as(&server, "brand-new", "whatever-pass").await.status(), 429);
+}
+
+#[tokio::test]
+async fn existing_login_still_works() {
+    let (_dir, server) = fresh_server().await;
+    let ok = login_as(&server, "ada", "correct horse").await;
+    assert_eq!(ok.status(), 200);
+    assert!(ok.json::<serde_json::Value>().await.unwrap()["token"].as_str().unwrap().len() == 64);
+}

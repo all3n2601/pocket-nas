@@ -9,11 +9,21 @@ use serde_json::json;
 pub struct ApiError {
     pub status: StatusCode,
     pub message: &'static str,
+    /// Seconds a client should wait (`429` only).
+    pub retry_after: Option<u64>,
 }
 
 impl ApiError {
     pub fn new(status: StatusCode, message: &'static str) -> Self {
-        Self { status, message }
+        Self { status, message, retry_after: None }
+    }
+
+    pub fn too_many(retry_after: u64) -> Self {
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            message: "too many attempts",
+            retry_after: Some(retry_after),
+        }
     }
 
     pub fn bad(message: &'static str) -> Self {
@@ -59,7 +69,15 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(json!({ "error": self.message }))).into_response()
+        match self.retry_after {
+            Some(seconds) => (
+                self.status,
+                [(axum::http::header::RETRY_AFTER, seconds.to_string())],
+                Json(json!({ "error": self.message, "retry_after_seconds": seconds })),
+            )
+                .into_response(),
+            None => (self.status, Json(json!({ "error": self.message }))).into_response(),
+        }
     }
 }
 

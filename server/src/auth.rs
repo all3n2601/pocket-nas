@@ -1,6 +1,9 @@
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
-use axum::extract::State;
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, FromRequestParts, State};
+use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -278,23 +281,74 @@ pub async fn setup(
     Ok(auth_response(StatusCode::CREATED, &token, user))
 }
 
+/// The TCP peer address, when the server was started with connect info.
+/// Tests that serve the router directly have none.
+pub(crate) struct Peer(pub Option<SocketAddr>);
+
+impl<S: Send + Sync> FromRequestParts<S> for Peer {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Peer(parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0)))
+    }
+}
+
+/// A valid argon2 hash of a throwaway password. Unknown usernames are verified
+/// against it so response time does not reveal whether an account exists.
+fn dummy_hash() -> &'static str {
+    static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    HASH.get_or_init(|| hash_password("hearth-dummy-password").unwrap_or_default())
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// The address used for rate limiting: the TCP peer, or the first `X-Forwarded-For`
+/// entry when the operator says a proxy is trusted.
+pub(crate) fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> String {
+    if trust_proxy {
+        let forwarded = headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(',').next())
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        if let Some(ip) = forwarded {
+            return ip.to_string();
+        }
+    }
+    peer.map(|p| p.ip().to_string()).unwrap_or_else(|| "unknown".to_string())
+}
+
 pub async fn login(
     State(state): State<AppState>,
+    Peer(peer): Peer,
+    headers: HeaderMap,
     AppJson(body): AppJson<LoginRequest>,
 ) -> Result<Response, ApiError> {
     let username = body.username.trim().to_string();
     let password = body.password;
+    let ip = client_ip(&headers, peer, state.trust_proxy);
+    if let Err(retry_after) = state.limiter.check(&username, &ip, unix_now()) {
+        return Err(ApiError::too_many(retry_after));
+    }
     let user = state.with_conn(|conn| db::find_user(conn, &username))?;
-    let Some(user) = user else {
-        return Err(ApiError::invalid_credentials());
+    let (hash, known) = match &user {
+        Some(user) => (user.password_hash.clone(), true),
+        None => (dummy_hash().to_string(), false),
     };
-    let hash = user.password_hash.clone();
     let ok = tokio::task::spawn_blocking(move || verify_password(&password, &hash))
         .await
         .map_err(|_| ApiError::internal())?;
-    if !ok {
+    let Some(user) = user.filter(|_| known && ok) else {
+        state.limiter.record_failure(&username, &ip, unix_now());
         return Err(ApiError::invalid_credentials());
-    }
+    };
+    state.limiter.record_success(&username);
     let token = state.with_conn(|conn| issue_session(conn, user.id))?;
     Ok(auth_response(
         StatusCode::OK,
@@ -335,4 +389,49 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Respon
 
 pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<UserOut>, ApiError> {
     Ok(Json(require(&state, &headers)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    fn peer(ip: &str) -> Option<SocketAddr> {
+        Some(format!("{ip}:5000").parse().unwrap())
+    }
+
+    fn forwarded(value: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-for", HeaderValue::from_str(value).unwrap());
+        h
+    }
+
+    #[test]
+    fn client_ip_uses_peer_by_default() {
+        assert_eq!(client_ip(&HeaderMap::new(), peer("10.0.0.7"), false), "10.0.0.7");
+    }
+
+    #[test]
+    fn client_ip_ignores_forwarded_header_unless_trusted() {
+        assert_eq!(client_ip(&forwarded("9.9.9.9"), peer("10.0.0.7"), false), "10.0.0.7");
+    }
+
+    #[test]
+    fn client_ip_uses_first_forwarded_entry_when_trusted() {
+        assert_eq!(
+            client_ip(&forwarded("9.9.9.9, 10.0.0.1"), peer("10.0.0.7"), true),
+            "9.9.9.9"
+        );
+    }
+
+    #[test]
+    fn client_ip_unknown_without_peer() {
+        assert_eq!(client_ip(&HeaderMap::new(), None, false), "unknown");
+        assert_eq!(client_ip(&HeaderMap::new(), None, true), "unknown");
+    }
+
+    #[test]
+    fn trusted_proxy_without_header_falls_back_to_peer() {
+        assert_eq!(client_ip(&HeaderMap::new(), peer("10.0.0.7"), true), "10.0.0.7");
+    }
 }
