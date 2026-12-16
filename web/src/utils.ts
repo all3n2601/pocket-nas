@@ -111,3 +111,9 @@ export function dateFilterToAfter(filter: DateFilter, now: Date = new Date()): s
   if (filter === "year") d.setUTCFullYear(d.getUTCFullYear() - 1);
   return d.toISOString().slice(0, 10);
 }
+
+/** The UTC date (YYYY-MM-DD) that many years before `now`. */
+export function dateYearsAgo(years: number, now: Date = new Date()): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear() - years, now.getUTCMonth(), now.getUTCDate()));
+  return d.toISOString().slice(0, 10);
+}

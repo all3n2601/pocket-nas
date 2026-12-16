@@ -13,6 +13,21 @@ for (const name of Object.keys(instances)) {
   fs.writeFileSync(path.join(share, "hello.txt"), "hello from hearth\n");
   fs.writeFileSync(path.join(share, "pic.png"), makePng(96, 96, gradient(0)));
   fs.writeFileSync(path.join(share, "Docs", "note.txt"), "a note\n");
+  if (name === "tidy") {
+    const same = Buffer.alloc(5120, "dupe-content-");
+    fs.mkdirSync(path.join(share, "photos"), { recursive: true });
+    fs.mkdirSync(path.join(share, "backup"), { recursive: true });
+    fs.mkdirSync(path.join(share, "old", "empty"), { recursive: true });
+    fs.writeFileSync(path.join(share, "photos", "a.bin"), same);
+    fs.writeFileSync(path.join(share, "backup", "a-copy.bin"), same);
+    fs.utimesSync(path.join(share, "photos", "a.bin"), new Date("2020-01-01T00:00:00Z"), new Date("2020-01-01T00:00:00Z"));
+    fs.writeFileSync(path.join(share, "unique.bin"), Buffer.alloc(3072, "unique-"));
+    fs.writeFileSync(path.join(share, ".DS_Store"), "junk");
+    // Office lock files sit next to the document, so inside a folder. (A name starting with ~ at the very
+    // top of a share is refused by the path jail; see the housekeeping notes.)
+    fs.mkdirSync(path.join(share, "docs"), { recursive: true });
+    fs.writeFileSync(path.join(share, "docs", "~$draft.docx"), "lock");
+  }
   if (name === "search") {
     fs.mkdirSync(path.join(share, "Reports"), { recursive: true });
     fs.mkdirSync(path.join(share, "Notes"), { recursive: true });

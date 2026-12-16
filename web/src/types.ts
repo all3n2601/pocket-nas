@@ -133,3 +133,77 @@ export interface IndexStatus {
   scanned_at: string | null;
   scanning: boolean;
 }
+
+export interface KindUsage {
+  kind: string;
+  files: number;
+  bytes: number;
+}
+
+export interface FolderUsage {
+  name: string;
+  files: number;
+  bytes: number;
+}
+
+export interface ShareUsage {
+  share_id: number;
+  share_name: string;
+  files: number;
+  bytes: number;
+  folders: FolderUsage[];
+}
+
+export interface StorageSummary {
+  files: number;
+  bytes: number;
+  by_kind: KindUsage[];
+  shares: ShareUsage[];
+}
+
+export interface JunkItem {
+  share_id: number;
+  share_name: string;
+  path: string;
+  name: string;
+  is_dir: boolean;
+  size: number;
+}
+
+export interface JunkGroup {
+  id: string;
+  label: string;
+  description: string;
+  items: JunkItem[];
+  total_bytes: number;
+  truncated: boolean;
+}
+
+export interface DuplicateFile {
+  share_id: number;
+  share_name: string;
+  path: string;
+  name: string;
+  modified_at: string;
+}
+
+export interface DuplicateGroup {
+  size: number;
+  wasted: number;
+  /** Newest first. */
+  files: DuplicateFile[];
+}
+
+export interface DuplicateReport {
+  scanning: boolean;
+  done: number;
+  total: number;
+  scanned_at: string | null;
+  wasted_bytes: number;
+  groups: DuplicateGroup[];
+}
+
+export interface CleanResult {
+  trashed: number;
+  failed: { share_id: number; path: string; error: string }[];
+}

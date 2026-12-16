@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarKey, dateFilterToAfter, daysLeft, formatBytes, formatDate, highlightParts, isImageFilename, lockoutMessage, timeAgo } from "./utils";
+import { calendarKey, dateFilterToAfter, dateYearsAgo, daysLeft, formatBytes, formatDate, highlightParts, isImageFilename, lockoutMessage, timeAgo } from "./utils";
 
 describe("utils", () => {
   it("formats bytes", () => {
@@ -82,5 +82,17 @@ describe("search helpers", () => {
     expect(dateFilterToAfter("week", now)).toBe("2026-12-09");
     expect(dateFilterToAfter("month", now)).toBe("2026-11-16");
     expect(dateFilterToAfter("year", now)).toBe("2025-12-16");
+  });
+});
+
+describe("dateYearsAgo", () => {
+  it("gives a UTC date that many years back", () => {
+    const now = new Date("2026-12-16T10:00:00Z");
+    expect(dateYearsAgo(1, now)).toBe("2025-12-16");
+    expect(dateYearsAgo(5, now)).toBe("2021-12-16");
+  });
+
+  it("handles 29 February", () => {
+    expect(dateYearsAgo(1, new Date("2028-02-29T10:00:00Z"))).toBe("2027-03-01");
   });
 });

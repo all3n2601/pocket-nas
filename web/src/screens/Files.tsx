@@ -507,6 +507,10 @@ export function Files({ onLogout }: Props) {
                   </button>
                 </>
               )}
+              <button type="button" className="tool" onClick={() => navigate("/housekeeping")}>
+                <Icon name="disk" size={18} />
+                Tidy up
+              </button>
               <button type="button" className="tool" onClick={() => navigate("/search")}>
                 <Icon name="search" size={18} />
                 Search

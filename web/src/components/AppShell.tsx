@@ -27,7 +27,7 @@ export function AppShell({ children, shares, activeShareId, onSelectShare, curre
   const { theme, onToggleTheme, username } = useShell();
   // Trash and search are reached from Files, so Files stays highlighted there.
   const raw = currentPath.split("?")[0] ?? "/home";
-  const path = raw === "/trash" || raw === "/search" ? "/files" : raw;
+  const path = raw === "/trash" || raw === "/search" || raw === "/housekeeping" ? "/files" : raw;
 
   function go(event: MouseEvent<HTMLAnchorElement>, href: string) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

@@ -1,4 +1,8 @@
 import type {
+  CleanResult,
+  DuplicateReport,
+  JunkGroup,
+  StorageSummary,
   IndexStatus,
   SearchResponse,
   ApiError,
@@ -261,6 +265,9 @@ export function searchFiles(params: {
   after?: string;
   shareId?: number;
   offset?: number;
+  sort?: string;
+  minSize?: number;
+  before?: string;
 }): Promise<SearchResponse> {
   const query = new URLSearchParams();
   if (params.q) query.set("q", params.q);
@@ -268,6 +275,9 @@ export function searchFiles(params: {
   if (params.after) query.set("after", params.after);
   if (params.shareId != null) query.set("share_id", String(params.shareId));
   if (params.offset) query.set("offset", String(params.offset));
+  if (params.sort && params.sort !== "modified") query.set("sort", params.sort);
+  if (params.minSize) query.set("min_size", String(params.minSize));
+  if (params.before) query.set("before", params.before);
   const suffix = query.toString();
   return request<SearchResponse>(`/search${suffix ? `?${suffix}` : ""}`).then((r) => r.data);
 }
@@ -278,4 +288,24 @@ export function getIndexStatus(): Promise<IndexStatus> {
 
 export function rescanIndex(): Promise<IndexStatus> {
   return request<IndexStatus>("/index/rescan", { method: "POST" }).then((r) => r.data);
+}
+
+export function getStorageSummary(): Promise<StorageSummary> {
+  return request<StorageSummary>("/housekeeping/summary").then((r) => r.data);
+}
+
+export function getJunk(): Promise<{ groups: JunkGroup[] }> {
+  return request<{ groups: JunkGroup[] }>("/housekeeping/junk").then((r) => r.data);
+}
+
+export function getDuplicates(): Promise<DuplicateReport> {
+  return request<DuplicateReport>("/housekeeping/duplicates").then((r) => r.data);
+}
+
+export function startDuplicateScan(): Promise<void> {
+  return request("/housekeeping/duplicates/scan", { method: "POST" }).then(() => undefined);
+}
+
+export function cleanItems(items: { share_id: number; path: string; allow_non_empty?: boolean }[]): Promise<CleanResult> {
+  return request<CleanResult>("/housekeeping/clean", { method: "POST", body: JSON.stringify({ items }) }).then((r) => r.data);
 }

@@ -244,6 +244,14 @@ describe("Files", () => {
     expect(window.location.pathname).toBe("/search");
   });
 
+  it("has a Tidy up button that opens the housekeeping page", async () => {
+    list([entry("a.txt")]);
+    await renderFiles();
+    await screen.findByText("a.txt");
+    await userEvent.click(screen.getByRole("button", { name: "Tidy up" }));
+    expect(window.location.pathname).toBe("/housekeeping");
+  });
+
   it("opens the folder named in the address", async () => {
     window.history.replaceState(null, "", "/files?share=1&path=Reports%2F2023");
     getShareFiles.mockResolvedValue({ path: "Reports/2023", entries: [entry("budget.csv", { path: "Reports/2023/budget.csv" })] });
