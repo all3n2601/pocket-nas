@@ -75,6 +75,20 @@ void main() {
     expect(h.adapter.requests.where((r) => r.startsWith('DELETE')), isEmpty);
   });
 
+  testWidgets('the Trash button is always there and opens the trash', (tester) async {
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media', writable: false)]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt')]}),
+      'GET /api/v1/trash': json({'retention_days': 30, 'items': <Object>[]}),
+    });
+    await pumpFiles(tester, h);
+    expect(find.byTooltip('Trash'), findsOneWidget);
+    await tester.tap(find.byTooltip('Trash'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trash is empty.'), findsOneWidget);
+    expect(h.adapter.requests, contains('GET /api/v1/trash'));
+  });
+
   testWidgets('a listing failure shows its message', (tester) async {
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),

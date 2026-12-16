@@ -15,6 +15,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
+import 'trash_screen.dart';
 
 class FilesScreen extends StatefulWidget {
   const FilesScreen({super.key, required this.api});
@@ -444,6 +445,14 @@ class _FilesScreenState extends State<FilesScreen> {
           child: Row(
             children: [
               const Spacer(),
+              IconButton(
+                tooltip: 'Trash',
+                onPressed: () async {
+                  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TrashScreen(api: widget.api)));
+                  if (mounted) await _loadFiles();
+                },
+                icon: const Icon(Icons.delete_outline),
+              ),
               if (_canMutate) ...[
                 IconButton(tooltip: 'Upload', onPressed: _upload, icon: const Icon(Icons.upload_file)),
                 IconButton(tooltip: 'New folder', onPressed: _mkdir, icon: const Icon(Icons.create_new_folder_outlined)),
