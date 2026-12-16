@@ -3,6 +3,12 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
+
+use axum::extract::{Request, State};
+use axum::http::{Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::Response;
 
 use serde::Serialize;
 
@@ -237,6 +243,76 @@ pub fn scan_all(state: &AppState) -> Result<IndexStatus, ApiError> {
     }
     drop(_flag);
     status(state)
+}
+
+/// True when a finished request changed files, so the index should refresh soon.
+pub fn should_touch(method: &Method, path: &str, status: StatusCode) -> bool {
+    if !status.is_success() {
+        return false;
+    }
+    let changes = *method == Method::POST || *method == Method::PATCH || *method == Method::DELETE;
+    if !changes {
+        return false;
+    }
+    if path == "/api/v1/shares" || path.starts_with("/api/v1/shares/") {
+        return true;
+    }
+    if *method == Method::POST && path.starts_with("/api/v1/uploads/") && path.ends_with("/complete") {
+        return true;
+    }
+    if *method == Method::POST && path.starts_with("/api/v1/trash/") && path.ends_with("/restore") {
+        return true;
+    }
+    // First-run setup creates the first shares.
+    *method == Method::POST && (path == "/api/v1/backup/upload" || path == "/api/v1/setup")
+}
+
+/// Middleware: tells the indexer after every successful file-changing request.
+pub async fn touch_after_change(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let method = request.method().clone();
+    let path = request.uri().path().to_string();
+    let response = next.run(request).await;
+    if should_touch(&method, &path, response.status()) {
+        state.index_touch();
+    }
+    response
+}
+
+/// Returns after `interval`, or once a change was reported and `debounce` passed with no
+/// further change.
+pub async fn wait_for_work(state: &AppState, interval: Duration, debounce: Duration) {
+    let runtime = &state.index;
+    let deadline = tokio::time::sleep(interval);
+    tokio::pin!(deadline);
+    tokio::select! {
+        _ = &mut deadline => return,
+        _ = runtime.wake.notified() => {}
+    }
+    loop {
+        runtime.touched.store(false, Ordering::SeqCst);
+        tokio::select! {
+            _ = tokio::time::sleep(debounce) => {
+                if !runtime.touched.load(Ordering::SeqCst) {
+                    return;
+                }
+            }
+            _ = runtime.wake.notified() => {}
+        }
+    }
+}
+
+const RESCAN_EVERY: Duration = Duration::from_secs(10 * 60);
+const QUIET_BEFORE_RESCAN: Duration = Duration::from_secs(2);
+
+/// Starts the background loop: scan everything, wait for work, repeat. Needs a Tokio runtime.
+pub fn spawn_index_task(state: AppState) {
+    tokio::spawn(async move {
+        loop {
+            let worker = state.clone();
+            let _ = tokio::task::spawn_blocking(move || scan_all(&worker)).await;
+            wait_for_work(&state, RESCAN_EVERY, QUIET_BEFORE_RESCAN).await;
+        }
+    });
 }
 
 pub fn status(state: &AppState) -> Result<IndexStatus, ApiError> {
@@ -520,5 +596,122 @@ mod tests {
         assert_eq!(after.files, 1);
         assert!(after.scanned_at.is_some());
         assert!(!after.scanning);
+    }
+
+    // ---- freshness ----
+
+    #[test]
+    fn which_requests_touch_the_index() {
+        use axum::http::Method as M;
+        let yes = [
+            (M::POST, "/api/v1/shares", 201),
+            (M::PATCH, "/api/v1/shares/2", 200),
+            (M::DELETE, "/api/v1/shares/2", 204),
+            (M::POST, "/api/v1/shares/1/mkdir", 201),
+            (M::POST, "/api/v1/shares/1/rename", 200),
+            (M::DELETE, "/api/v1/shares/1/files", 204),
+            (M::POST, "/api/v1/shares/1/upload", 201),
+            (M::POST, "/api/v1/uploads/abc/complete", 201),
+            (M::POST, "/api/v1/trash/abc/restore", 200),
+            (M::POST, "/api/v1/backup/upload", 201),
+            (M::POST, "/api/v1/setup", 201),
+        ];
+        for (method, path, status) in yes {
+            assert!(should_touch(&method, path, StatusCode::from_u16(status).unwrap()), "{method} {path}");
+        }
+        let no = [
+            (M::GET, "/api/v1/shares/1/files", 200),
+            (M::GET, "/api/v1/search", 200),
+            (M::POST, "/api/v1/login", 200),
+            (M::POST, "/api/v1/index/rescan", 200),
+            (M::PATCH, "/api/v1/uploads/abc", 200),
+            (M::POST, "/api/v1/uploads", 201),
+            (M::DELETE, "/api/v1/trash/abc", 204),
+            (M::DELETE, "/api/v1/trash", 200),
+            (M::POST, "/api/v1/shares/1/mkdir", 400),
+            (M::POST, "/api/v1/shares/1/mkdir", 409),
+            (M::DELETE, "/api/v1/shares/1/files", 500),
+        ];
+        for (method, path, status) in no {
+            assert!(!should_touch(&method, path, StatusCode::from_u16(status).unwrap()), "{method} {path} {status}");
+        }
+    }
+
+    fn quiet_state() -> (tempfile::TempDir, AppState) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::new_state(dir.path().join("data"));
+        (dir, state)
+    }
+
+    #[test]
+    fn index_touch_sets_the_flag() {
+        let (_dir, state) = quiet_state();
+        assert!(!state.index.touched.load(Ordering::SeqCst));
+        state.index_touch();
+        assert!(state.index.touched.load(Ordering::SeqCst));
+    }
+
+    async fn call(state: &AppState, method: Method, uri: &str) {
+        use axum::routing::any;
+        use tower::ServiceExt;
+        let router = axum::Router::new()
+            .route("/api/v1/shares/1/mkdir", any(|| async { StatusCode::CREATED }))
+            .route("/api/v1/shares/1/rename", any(|| async { StatusCode::CONFLICT }))
+            .route("/api/v1/shares/1/files", any(|| async { StatusCode::OK }))
+            .layer(axum::middleware::from_fn_with_state(state.clone(), touch_after_change))
+            .with_state(state.clone());
+        let request = axum::http::Request::builder().method(method).uri(uri).body(axum::body::Body::empty()).unwrap();
+        router.oneshot(request).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_middleware_touches_after_a_successful_change_only() {
+        let (_dir, state) = quiet_state();
+        call(&state, Method::GET, "/api/v1/shares/1/files").await;
+        call(&state, Method::POST, "/api/v1/shares/1/rename").await;
+        assert!(!state.index.touched.load(Ordering::SeqCst), "reads and failed changes do not touch");
+        call(&state, Method::POST, "/api/v1/shares/1/mkdir").await;
+        assert!(state.index.touched.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_the_full_interval_without_touches() {
+        let (_dir, state) = quiet_state();
+        let start = tokio::time::Instant::now();
+        wait_for_work(&state, Duration::from_secs(600), Duration::from_secs(2)).await;
+        assert_eq!(start.elapsed(), Duration::from_secs(600));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_touch_wakes_after_the_debounce() {
+        let (_dir, state) = quiet_state();
+        let start = tokio::time::Instant::now();
+        state.index_touch();
+        wait_for_work(&state, Duration::from_secs(600), Duration::from_secs(2)).await;
+        assert_eq!(start.elapsed(), Duration::from_secs(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn repeated_touches_extend_the_debounce() {
+        let (_dir, state) = quiet_state();
+        let start = tokio::time::Instant::now();
+        state.index_touch();
+        let later = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            later.index_touch();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            later.index_touch();
+        });
+        wait_for_work(&state, Duration::from_secs(600), Duration::from_secs(2)).await;
+        assert_eq!(start.elapsed(), Duration::from_secs(4));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn firing_clears_the_dirty_flag() {
+        let (_dir, state) = quiet_state();
+        state.index_touch();
+        wait_for_work(&state, Duration::from_secs(600), Duration::from_secs(2)).await;
+        assert!(!state.index.touched.load(Ordering::SeqCst));
     }
 }

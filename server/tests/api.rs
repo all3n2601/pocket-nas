@@ -1555,3 +1555,25 @@ async fn index_survives_missing_share_root() {
     rescan(&server).await;
     assert!(names(&search(&server, &[("q", "budg")]).await).contains(&"budget-2023.csv".to_string()));
 }
+
+#[tokio::test]
+async fn search_after_api_changes_matches_disk() {
+    let (_dir, server) = indexed_server().await;
+    let base = format!("{}/api/v1/shares/1", server.base);
+    let made = server.client.post(format!("{base}/mkdir")).json(&serde_json::json!({ "path": "Archive" })).send().await.unwrap();
+    assert_eq!(made.status(), 201);
+    let renamed = server
+        .client
+        .post(format!("{base}/rename"))
+        .json(&serde_json::json!({ "from": "photo.png", "to": "Archive/holiday.png" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(renamed.status(), 200);
+    rescan(&server).await;
+    assert!(names(&search(&server, &[("q", "photo")]).await).is_empty());
+    let moved = search(&server, &[("q", "holiday")]).await;
+    assert_eq!(names(&moved), vec!["holiday.png"]);
+    assert_eq!(moved["results"][0]["path"], "Archive/holiday.png");
+    assert_eq!(names(&search(&server, &[("q", "archive"), ("type", "folder")]).await), vec!["Archive"]);
+}

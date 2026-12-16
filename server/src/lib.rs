@@ -58,6 +58,7 @@ impl AppState {
 pub fn build_server_app(data_dir: PathBuf) -> Router {
     let state = new_state(data_dir);
     trash::spawn_retention_task(state.clone());
+    index::spawn_index_task(state.clone());
     router_for(state)
 }
 
@@ -69,6 +70,7 @@ fn router_for(state: AppState) -> Router {
     json_router()
         .merge(upload_router())
         .fallback(web::fallback)
+        .layer(axum::middleware::from_fn_with_state(state.clone(), index::touch_after_change))
         .with_state(state)
 }
 
