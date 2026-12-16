@@ -1,0 +1,133 @@
+.frame { min-height: 100vh; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); }
+
+.rail {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.25rem 0.9rem;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  overflow-y: auto;
+}
+
+.rail-brand { display: inline-flex; padding: 0.25rem 0.5rem 1rem; text-decoration: none; }
+
+.rail-nav { display: flex; flex-direction: column; gap: 0.25rem; }
+.rail-nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 550;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.rail-nav a:hover { background: var(--raised); color: var(--text); }
+.rail-nav a:active { transform: scale(0.97); }
+.rail-nav a.on { background: var(--accent-soft); color: var(--accent); }
+.rail-nav a.on::before {
+  content: "";
+  position: absolute;
+  left: -0.9rem;
+  top: 22%;
+  bottom: 22%;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(var(--accent), var(--accent-2));
+}
+
+.rail-label { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; padding: 1rem 0.8rem 0.35rem; }
+.rail-shares { display: flex; flex-direction: column; gap: 0.2rem; }
+.rail-shares button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.8rem;
+  box-shadow: none;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  text-align: left;
+}
+.rail-shares button:hover:not(:disabled) { background: var(--raised); color: var(--text); border-color: transparent; }
+.rail-shares button.on { color: var(--text); background: var(--raised); }
+.rail-shares button.offline { opacity: 0.7; }
+.rail-share-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge {
+  font-size: 0.7rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.rail-tools {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.rail-user { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); padding-left: 0.4rem; }
+.rail-signout { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.6rem; justify-content: flex-start; }
+
+.frame-main { min-width: 0; padding: 2rem clamp(1rem, 3vw, 2.5rem) 3rem; max-width: 1180px; width: 100%; }
+
+/* Phone: rail dissolves into a top bar and a bottom tab bar. */
+@media (max-width: 767px) {
+  .frame { display: block; padding-top: 56px; }
+  .rail { display: contents; }
+
+  .rail-brand {
+    position: fixed;
+    inset: 0 auto auto 0;
+    height: 56px;
+    z-index: 30;
+    align-items: center;
+    padding: 0 1rem;
+  }
+  .rail-tools {
+    position: fixed;
+    inset: 0 0 auto auto;
+    height: 56px;
+    z-index: 30;
+    margin: 0;
+    padding: 0 0.75rem;
+    border: 0;
+    display: flex;
+    gap: 0.25rem;
+  }
+  .rail-user { display: none; }
+  .rail-signout { padding: 0; width: 40px; height: 40px; justify-content: center; border-radius: 999px; }
+  .rail-signout span { display: none; }
+
+  .rail-nav {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 30;
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding: 0.4rem 0.5rem env(safe-area-inset-bottom);
+    flex-direction: row;
+    justify-content: space-around;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+  .rail-nav a { flex: 1; flex-direction: column; justify-content: center; gap: 0.15rem; padding: 0.3rem; font-size: 0.72rem; }
+  .rail-nav a.on { background: transparent; }
+  .rail-nav a.on::before { left: 30%; right: 30%; top: 0; bottom: auto; width: auto; height: 3px; border-radius: 0 0 4px 4px; }
+
+  .rail-shares { flex-direction: row; overflow-x: auto; padding: 0.5rem 1rem 0; gap: 0.4rem; }
+  .rail-shares .rail-label { display: none; }
+  .rail-shares button { flex: none; border-color: var(--line); background: var(--surface); }
+
+  .frame-main { padding: 1.25rem 1rem calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 2rem); }
+}

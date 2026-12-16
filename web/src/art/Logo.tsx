@@ -26,7 +26,7 @@ export function Logo({ size = 28, animated = false, wordmark = false }: Props) {
         <path d="M7 28.5h18" stroke="var(--muted)" strokeWidth="1.75" strokeLinecap="round" fill="none" opacity="0.6" />
       </svg>
       {wordmark && (
-        <span className="wordmark" style={{ fontWeight: 700, fontSize: size * 0.72, letterSpacing: "-0.03em" }}>
+        <span className="logo-word" style={{ fontWeight: 700, fontSize: size * 0.72, letterSpacing: "-0.03em" }}>
           Hearth
         </span>
       )}

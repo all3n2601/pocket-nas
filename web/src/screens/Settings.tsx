@@ -164,7 +164,7 @@ export function Settings({ username, onLogout }: Props) {
   const backupShare = shares.find((share) => share.id === backupShareId);
 
   return (
-    <AppShell shares={shares} onSelectShare={onSelectShare} currentPath="/settings">
+    <AppShell shares={shares} onSelectShare={onSelectShare} currentPath="/settings" onLogout={() => void handleLogout()}>
       <header className="page-header">
         <h1>Settings</h1>
         <p className="muted">Shares, phone backup, and this sign-in.</p>

@@ -29,6 +29,7 @@ export function Home({ onLogout }: Props) {
       shares={shares}
       onSelectShare={(id) => navigate(`/files?share=${id}`)}
       currentPath="/home"
+      onLogout={() => void handleLogout()}
     >
       <header className="page-header">
         <h1>Home</h1>
@@ -82,12 +83,6 @@ export function Home({ onLogout }: Props) {
           })}
         </div>
       </section>
-
-      <div className="footer-actions">
-        <button type="button" className="ghost" onClick={() => void handleLogout()}>
-          Sign out
-        </button>
-      </div>
     </AppShell>
   );
 }

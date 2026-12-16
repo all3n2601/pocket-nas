@@ -417,6 +417,7 @@ export function Files({ onLogout }: Props) {
       activeShareId={activeShareId ?? undefined}
       onSelectShare={onSelectShare}
       currentPath="/files"
+      onLogout={() => void handleLogout()}
     >
       <header className="page-header">
         <h1>{dirPath ? breadcrumbParts[breadcrumbParts.length - 1] : activeShare?.name ?? "Files"}</h1>
@@ -688,12 +689,6 @@ export function Files({ onLogout }: Props) {
           <p className="lightbox-name">{openFile.name}</p>
         </div>
       )}
-
-      <div className="footer-actions">
-        <button type="button" className="ghost" onClick={() => void handleLogout()}>
-          Sign out
-        </button>
-      </div>
     </AppShell>
   );
 }

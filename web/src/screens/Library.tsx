@@ -76,6 +76,7 @@ export function Library({ onLogout }: Props) {
       shares={shares}
       onSelectShare={onSelectShare}
       currentPath="/library"
+      onLogout={() => void handleLogout()}
     >
       <header className="page-header">
         <h1>Photo library</h1>
@@ -126,12 +127,6 @@ export function Library({ onLogout }: Props) {
           </section>
         ))
       )}
-
-      <div className="footer-actions">
-        <button type="button" className="ghost" onClick={() => void handleLogout()}>
-          Sign out
-        </button>
-      </div>
     </AppShell>
   );
 }

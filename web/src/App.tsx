@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiException, getMe, getSetupStatus } from "./api";
+import { ShellContext } from "./components/ShellContext";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Setup } from "./screens/Setup";
 import { Login } from "./screens/Login";
@@ -123,8 +124,10 @@ export function App() {
 
   return (
     <>
-      <ThemeToggle theme={theme} onToggle={toggleTheme} floating />
-      {screen}
+      {!user && !booting && <ThemeToggle theme={theme} onToggle={toggleTheme} floating />}
+      <ShellContext.Provider value={{ theme, onToggleTheme: toggleTheme, username: user?.username }}>
+        {screen}
+      </ShellContext.Provider>
     </>
   );
 }
