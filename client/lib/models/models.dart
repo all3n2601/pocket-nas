@@ -287,3 +287,79 @@ class TrashList {
   final int retentionDays;
   final List<TrashItem> items;
 }
+
+class SearchResult {
+  const SearchResult({
+    required this.shareId,
+    required this.shareName,
+    required this.path,
+    required this.name,
+    required this.isDir,
+    required this.size,
+    required this.modifiedAt,
+    required this.kind,
+    required this.snippet,
+  });
+
+  factory SearchResult.fromJson(Map<String, dynamic> json) {
+    return SearchResult(
+      shareId: (json['share_id'] as num).toInt(),
+      shareName: json['share_name'] as String,
+      path: json['path'] as String,
+      name: json['name'] as String,
+      isDir: json['is_dir'] as bool,
+      size: (json['size'] as num).toInt(),
+      modifiedAt: json['modified_at'] as String,
+      kind: json['kind'] as String,
+      snippet: json['snippet'] as String?,
+    );
+  }
+
+  final int shareId;
+  final String shareName;
+  final String path;
+  final String name;
+  final bool isDir;
+  final int size;
+  final String modifiedAt;
+  final String kind;
+
+  /// Matched text with U+0002 before and U+0003 after each match, or null.
+  final String? snippet;
+
+  /// The folder this entry sits in ('' for the share root).
+  String get parentPath {
+    final slash = path.lastIndexOf('/');
+    return slash < 0 ? '' : path.substring(0, slash);
+  }
+}
+
+class SearchPage {
+  const SearchPage({required this.results, required this.hasMore});
+
+  factory SearchPage.fromJson(Map<String, dynamic> json) {
+    return SearchPage(
+      results: (json['results'] as List<dynamic>).map((e) => SearchResult.fromJson(e as Map<String, dynamic>)).toList(),
+      hasMore: json['has_more'] as bool,
+    );
+  }
+
+  final List<SearchResult> results;
+  final bool hasMore;
+}
+
+class IndexStatus {
+  const IndexStatus({required this.files, required this.scannedAt, required this.scanning});
+
+  factory IndexStatus.fromJson(Map<String, dynamic> json) {
+    return IndexStatus(
+      files: (json['files'] as num).toInt(),
+      scannedAt: json['scanned_at'] as String?,
+      scanning: json['scanning'] as bool,
+    );
+  }
+
+  final int files;
+  final String? scannedAt;
+  final bool scanning;
+}

@@ -416,6 +416,44 @@ class HearthApi {
     }
   }
 
+  /// Searches names and indexed text. Only filters that are set are sent.
+  Future<SearchPage> search({String q = '', String type = 'all', String? after, int? shareId, int offset = 0}) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/search',
+        queryParameters: {
+          if (q.trim().isNotEmpty) 'q': q.trim(),
+          if (type != 'all') 'type': type,
+          if (after != null) 'after': after,
+          if (shareId != null) 'share_id': shareId,
+          if (offset > 0) 'offset': offset,
+        },
+      );
+      return SearchPage.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<IndexStatus> indexStatus() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/index/status');
+      return IndexStatus.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  /// Scans every share now and waits for it to finish.
+  Future<IndexStatus> rescanIndex() async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>('$baseUrl/api/v1/index/rescan');
+      return IndexStatus.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
   Future<List<String>> backupCheck({
     required String deviceId,
     required String deviceName,

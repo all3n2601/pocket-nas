@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hearth/screens/files_screen.dart';
+import 'package:hearth/screens/search_screen.dart';
 import 'package:hearth/screens/video_player_screen.dart';
 import 'package:hearth/services/video_backend.dart';
 import 'package:hearth/widgets/empty_state.dart';
@@ -42,6 +43,63 @@ void main() {
     for (final name in ['a.mkv', 'a.jpg', 'a.txt', 'mp4', '.mp4']) {
       expect(isStreamableVideo(name), isFalse, reason: name);
     }
+  });
+
+  testWidgets('the Search icon opens search, and a folder result opens that folder', (tester) async {
+    final paths = <String>[];
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media'), share(2, 'Backups')]),
+      'GET /api/v1/shares/2/files': (o) {
+        paths.add('2:${o.queryParameters['path']}');
+        return const FakeResponse(200, {'path': 'Reports', 'entries': []});
+      },
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': []}),
+      'GET /api/v1/search': json({
+        'results': [
+          {'share_id': 2, 'share_name': 'Backups', 'path': 'Reports', 'name': 'Reports', 'is_dir': true, 'size': 0, 'modified_at': '2026-03-05T10:00:00Z', 'kind': 'folder', 'snippet': null},
+        ],
+        'has_more': false,
+      }),
+      'GET /api/v1/index/status': json({'files': 1, 'scanned_at': null, 'scanning': false}),
+    });
+    phoneSize(tester);
+    reduceMotion(tester);
+    await tester.pumpWidget(app(Scaffold(body: FilesScreen(api: h.api))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsOneWidget);
+    await tester.tap(find.text('Reports'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsNothing);
+    expect(paths, ['2:Reports']);
+  });
+
+  testWidgets('a file result opens the folder that holds it', (tester) async {
+    final paths = <String>[];
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': (o) {
+        paths.add('${o.queryParameters['path']}');
+        return const FakeResponse(200, {'path': 'Reports/2023', 'entries': []});
+      },
+      'GET /api/v1/search': json({
+        'results': [
+          {'share_id': 1, 'share_name': 'Media', 'path': 'Reports/2023/budget.csv', 'name': 'budget.csv', 'is_dir': false, 'size': 10, 'modified_at': '2026-03-05T10:00:00Z', 'kind': 'sheet', 'snippet': null},
+        ],
+        'has_more': false,
+      }),
+      'GET /api/v1/index/status': json({'files': 1, 'scanned_at': null, 'scanning': false}),
+    });
+    phoneSize(tester);
+    reduceMotion(tester);
+    await tester.pumpWidget(app(Scaffold(body: FilesScreen(api: h.api))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('budget.csv'));
+    await tester.pumpAndSettle();
+    expect(paths.last, 'Reports/2023');
   });
 
   testWidgets('tapping a video opens the player', (tester) async {

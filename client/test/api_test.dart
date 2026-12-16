@@ -6,6 +6,7 @@ import 'support/fakes.dart';
 
 void main() {
   streamingTests();
+  searchTests();
   group('lockoutMessage', () {
     test('matches the web wording', () {
       expect(lockoutMessage(0), 'Too many attempts. Try again in a minute.');
@@ -151,6 +152,76 @@ void streamingTests() {
     test('streamHeaders is empty without a token', () {
       final h = Harness({});
       expect(h.apiFor('http://hearth.test').streamHeaders, isEmpty);
+    });
+  });
+}
+
+Map<String, Object?> hitJson(String name, {String path = '', bool dir = false, String? snippet, int shareId = 1}) => {
+      'share_id': shareId,
+      'share_name': 'Media',
+      'path': path.isEmpty ? name : path,
+      'name': name,
+      'is_dir': dir,
+      'size': 2048,
+      'modified_at': '2026-03-05T10:00:00Z',
+      'kind': dir ? 'folder' : 'doc',
+      'snippet': snippet,
+    };
+
+void searchTests() {
+  group('search', () {
+    test('sends only the filters that are set', () async {
+      Map<String, dynamic>? seen;
+      final h = Harness({
+        'GET /api/v1/search': (RequestOptions o) {
+          seen = o.queryParameters;
+          return const FakeResponse(200, {'results': [], 'has_more': false});
+        },
+      });
+      await h.api.search(q: 'budg', type: 'image', after: '2026-12-09', shareId: 2, offset: 50);
+      expect(seen, {'q': 'budg', 'type': 'image', 'after': '2026-12-09', 'share_id': 2, 'offset': 50});
+      await h.api.search();
+      expect(seen, isEmpty);
+    });
+
+    test('parses results and has_more', () async {
+      final h = Harness({
+        'GET /api/v1/search': json({
+          'results': [hitJson('ideas.md', path: 'Notes/ideas.md', snippet: 'the \u0002budget\u0003')],
+          'has_more': true,
+        }),
+      });
+      final page = await h.api.search(q: 'budget');
+      expect(page.hasMore, isTrue);
+      final r = page.results.single;
+      expect((r.shareId, r.shareName, r.path, r.name, r.isDir, r.size, r.kind), (1, 'Media', 'Notes/ideas.md', 'ideas.md', false, 2048, 'doc'));
+      expect(r.snippet, 'the \u0002budget\u0003');
+      expect(r.parentPath, 'Notes');
+    });
+
+    test('a null snippet stays null and a top-level file has no parent', () async {
+      final h = Harness({'GET /api/v1/search': json({'results': [hitJson('a.txt')], 'has_more': false})});
+      final r = (await h.api.search()).results.single;
+      expect(r.snippet, isNull);
+      expect(r.parentPath, '');
+    });
+
+    test('search errors become HearthApiException', () async {
+      final h = Harness({'GET /api/v1/search': json({'error': 'invalid date'}, 400)});
+      final error = await h.api.search(after: 'x').then<Object?>((_) => null, onError: (Object e) => e);
+      expect((error as HearthApiException).message, 'invalid date');
+    });
+
+    test('indexStatus and rescanIndex parse the status', () async {
+      final h = Harness({
+        'GET /api/v1/index/status': json({'files': 12, 'scanned_at': '2026-12-16T10:00:00Z', 'scanning': false}),
+        'POST /api/v1/index/rescan': json({'files': 15, 'scanned_at': null, 'scanning': false}),
+      });
+      final a = await h.api.indexStatus();
+      expect((a.files, a.scannedAt, a.scanning), (12, '2026-12-16T10:00:00Z', false));
+      final b = await h.api.rescanIndex();
+      expect((b.files, b.scannedAt), (15, null));
+      expect(h.adapter.requests, contains('POST /api/v1/index/rescan'));
     });
   });
 }

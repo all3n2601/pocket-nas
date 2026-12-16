@@ -16,6 +16,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
+import 'search_screen.dart';
 import 'trash_screen.dart';
 import 'video_player_screen.dart';
 
@@ -163,6 +164,20 @@ class _FilesScreenState extends State<FilesScreen> {
       return;
     }
     await _download(entry);
+  }
+
+  Future<void> _openSearch() async {
+    final result = await Navigator.of(context).push<SearchResult>(
+      MaterialPageRoute<SearchResult>(builder: (_) => SearchScreen(api: widget.api)),
+    );
+    if (result == null || !mounted) return;
+    final share = _shares.where((s) => s.id == result.shareId).firstOrNull;
+    if (share == null) return;
+    setState(() {
+      _share = share;
+      _path = result.isDir ? result.path : result.parentPath;
+    });
+    await _loadFiles();
   }
 
   Future<void> _openCrumb(String path) async {
@@ -465,6 +480,7 @@ class _FilesScreenState extends State<FilesScreen> {
           child: Row(
             children: [
               const Spacer(),
+              IconButton(tooltip: 'Search', onPressed: _openSearch, icon: const Icon(Icons.search_rounded)),
               IconButton(
                 tooltip: 'Trash',
                 onPressed: () async {
