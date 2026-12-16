@@ -17,6 +17,12 @@ The SQLite database is created at runtime in `data` next to this install (for ex
 
 On disk the repo folder may still be `D:\nas` until you stop the server and rename it to `D:\hearth` (a running server locks the database files).
 
+## Safety
+
+- **Login lockout.** Five wrong passwords for a username lock it for 15 minutes; twenty from one address block that address. The apps say how long to wait. Counters live in memory and reset when the server restarts. Behind a reverse proxy or tunnel you trust, set `HEARTH_TRUST_PROXY=1` so the real client address (the last `X-Forwarded-For` entry) is used.
+- **Devices.** Settings → Devices (and the Devices tab in the app) lists every signed-in browser and phone with its last-seen time and address. Sign one out, or sign out all others. It also lists phones that back up photos.
+- **Trash.** Deleting a file or folder moves it to a hidden `.hearth-trash` folder inside the same share. Open Trash from the Files toolbar to restore items or delete them forever. Items are removed for good after 30 days. Trash uses disk space on the share until then.
+
 ## Run
 
 Build the UI, then start the server. The server serves `web/dist`.
