@@ -59,11 +59,16 @@ class HearthApi {
     }
   }
 
-  Future<AuthResult> login(String username, String password) async {
+  Future<AuthResult> login(String username, String password, {String? deviceName}) async {
+    final name = deviceName?.trim();
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '$baseUrl/api/v1/login',
-        data: {'username': username, 'password': password},
+        data: {
+          'username': username,
+          'password': password,
+          if (name != null && name.isNotEmpty) 'device_name': name,
+        },
         options: Options(contentType: Headers.jsonContentType),
       );
       final auth = AuthResult.fromJson(response.data!);
@@ -298,6 +303,81 @@ class HearthApi {
         '$baseUrl/api/v1/shares/$shareId/files',
         queryParameters: {'path': path},
       );
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<List<SessionInfo>> listSessions() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/sessions');
+      final raw = response.data!['sessions'] as List<dynamic>;
+      return raw.map((e) => SessionInfo.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<void> revokeSession(String id) async {
+    try {
+      await _dio.delete<void>('$baseUrl/api/v1/sessions/${Uri.encodeComponent(id)}');
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<int> revokeOtherSessions() async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>('$baseUrl/api/v1/sessions/revoke-others');
+      return (response.data!['revoked'] as num).toInt();
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<List<BackupDevice>> listBackupDevices() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/backup/devices');
+      final raw = response.data!['devices'] as List<dynamic>;
+      return raw.map((e) => BackupDevice.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<TrashList> listTrash() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/trash');
+      return TrashList.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  /// Returns the path the item was restored to.
+  Future<String> restoreTrash(String id) async {
+    try {
+      final response =
+          await _dio.post<Map<String, dynamic>>('$baseUrl/api/v1/trash/${Uri.encodeComponent(id)}/restore');
+      return response.data!['path'] as String;
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<void> deleteTrashItem(String id) async {
+    try {
+      await _dio.delete<void>('$baseUrl/api/v1/trash/${Uri.encodeComponent(id)}');
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  /// Returns how many items were permanently removed.
+  Future<int> emptyTrash() async {
+    try {
+      final response = await _dio.delete<Map<String, dynamic>>('$baseUrl/api/v1/trash');
+      return (response.data!['deleted'] as num).toInt();
     } on DioException catch (e) {
       throw HearthApiException.fromDio(e);
     }

@@ -74,6 +74,48 @@ void main() {
     expect(tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Sign in')).onPressed, isNotNull);
   });
 
+  testWidgets('explains a lockout with the time to wait', (tester) async {
+    reduceMotion(tester);
+    final (_, loggedIn) = await pumpLogin(tester, {
+      'POST /api/v1/login': json({'error': 'too many attempts', 'retry_after_seconds': 600}, 429),
+    });
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Server URL'), 'http://x');
+    await tester.enterText(field('Username'), 'ada');
+    await tester.enterText(field('Password'), 'pw');
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Too many attempts. Try again in 10 minutes.'), findsOneWidget);
+    expect(loggedIn, isEmpty);
+  });
+
+  testWidgets('sends the stored device name with the login', (tester) async {
+    reduceMotion(tester);
+    SharedPreferences.setMockInitialValues({'device_name': 'My Pixel'});
+    final prefs = await AppPreferences.load();
+    Object? body;
+    final harness = Harness({
+      'POST /api/v1/login': (RequestOptions o) {
+        body = o.data;
+        return const FakeResponse(200, {'token': 'abc', 'user': {'id': 1, 'username': 'ada'}});
+      },
+    });
+    await tester.pumpWidget(app(LoginScreen(
+      preferences: prefs,
+      dark: false,
+      onToggleTheme: () {},
+      onLoggedIn: (api, name) {},
+      apiFactory: harness.apiFor,
+    )));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Server URL'), 'http://x');
+    await tester.enterText(field('Username'), 'ada');
+    await tester.enterText(field('Password'), 'pw');
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    expect((body as Map)['device_name'], 'My Pixel');
+  });
+
   testWidgets('fields finish their entrance animation without settling the logo', (tester) async {
     await pumpLogin(tester, {});
     await tester.pump(const Duration(seconds: 2));

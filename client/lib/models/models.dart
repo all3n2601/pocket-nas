@@ -180,3 +180,110 @@ class ScannedAsset {
   final String takenAt;
   final String filePath;
 }
+
+class SessionInfo {
+  const SessionInfo({
+    required this.id,
+    required this.deviceName,
+    required this.ip,
+    required this.createdAt,
+    required this.lastSeenAt,
+    required this.current,
+  });
+
+  factory SessionInfo.fromJson(Map<String, dynamic> json) {
+    return SessionInfo(
+      id: json['id'] as String,
+      deviceName: json['device_name'] as String,
+      ip: json['ip'] as String? ?? '',
+      createdAt: json['created_at'] as String,
+      lastSeenAt: json['last_seen_at'] as String,
+      current: json['current'] as bool? ?? false,
+    );
+  }
+
+  final String id;
+  final String deviceName;
+  final String ip;
+  final String createdAt;
+  final String lastSeenAt;
+  final bool current;
+}
+
+class BackupDevice {
+  const BackupDevice({
+    required this.deviceId,
+    required this.deviceName,
+    required this.photos,
+    required this.bytes,
+    required this.lastBackupAt,
+  });
+
+  factory BackupDevice.fromJson(Map<String, dynamic> json) {
+    return BackupDevice(
+      deviceId: json['device_id'] as String,
+      deviceName: json['device_name'] as String,
+      photos: (json['photos'] as num).toInt(),
+      bytes: (json['bytes'] as num).toInt(),
+      lastBackupAt: json['last_backup_at'] as String,
+    );
+  }
+
+  final String deviceId;
+  final String deviceName;
+  final int photos;
+  final int bytes;
+  final String lastBackupAt;
+}
+
+class TrashItem {
+  const TrashItem({
+    required this.id,
+    required this.shareId,
+    required this.shareName,
+    required this.name,
+    required this.originalPath,
+    required this.isDir,
+    required this.size,
+    required this.deletedAt,
+    required this.expiresAt,
+  });
+
+  factory TrashItem.fromJson(Map<String, dynamic> json) {
+    return TrashItem(
+      id: json['id'] as String,
+      shareId: (json['share_id'] as num).toInt(),
+      shareName: json['share_name'] as String,
+      name: json['name'] as String,
+      originalPath: json['original_path'] as String,
+      isDir: json['is_dir'] as bool,
+      size: (json['size'] as num).toInt(),
+      deletedAt: json['deleted_at'] as String,
+      expiresAt: json['expires_at'] as String,
+    );
+  }
+
+  final String id;
+  final int shareId;
+  final String shareName;
+  final String name;
+  final String originalPath;
+  final bool isDir;
+  final int size;
+  final String deletedAt;
+  final String expiresAt;
+}
+
+class TrashList {
+  const TrashList({required this.retentionDays, required this.items});
+
+  factory TrashList.fromJson(Map<String, dynamic> json) {
+    return TrashList(
+      retentionDays: (json['retention_days'] as num).toInt(),
+      items: (json['items'] as List<dynamic>).map((e) => TrashItem.fromJson(e as Map<String, dynamic>)).toList(),
+    );
+  }
+
+  final int retentionDays;
+  final List<TrashItem> items;
+}

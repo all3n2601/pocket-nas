@@ -78,13 +78,17 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       }
       await widget.preferences.setServerUrl(baseUrl);
       final api = (widget.apiFactory ?? (url) => HearthApi(baseUrl: url))(baseUrl);
-      final auth = await api.login(_userController.text.trim(), _passwordController.text);
+      final auth = await api.login(
+        _userController.text.trim(),
+        _passwordController.text,
+        deviceName: widget.preferences.deviceName,
+      );
       if (!mounted) {
         return;
       }
       widget.onLoggedIn(api, auth.user.username);
     } on HearthApiException catch (e) {
-      if (mounted) _fail(e.message);
+      if (mounted) _fail(e.statusCode == 429 ? lockoutMessage(e.retryAfterSeconds ?? 900) : e.message);
     } catch (e) {
       if (mounted) _fail(e.toString());
     } finally {
