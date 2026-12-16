@@ -1,0 +1,19 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const workRoot = path.join(webRoot, "test-results", "e2e-work");
+export const serverBin = path.resolve(webRoot, "..", "server", "target", "debug", "hearth-server");
+
+export const instances = {
+  flowDesktop: { port: 8799 },
+  flowPhone: { port: 8797 },
+  shared: { port: 8798 },
+};
+
+export function dirsFor(name) {
+  return { data: path.join(workRoot, name, "data"), share: path.join(workRoot, name, "media") };
+}
+
+export const sharedAuthFile = path.join(workRoot, "shared-auth.json");
+export const CREDS = { username: "ada", password: "correct horse battery" };

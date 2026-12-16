@@ -10,7 +10,7 @@
 }
 @media (max-width: 767px) { .lib-day h2 { top: 56px; } }
 
-.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; }
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.6rem; }
 .lib-cell, .lib-skel { aspect-ratio: 1; }
 .lib-tile {
   position: relative;

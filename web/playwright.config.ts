@@ -1,0 +1,55 @@
+import { defineConfig } from "@playwright/test";
+import { dirsFor, instances, serverBin, sharedAuthFile } from "./e2e/paths.mjs";
+
+const url = (port: number) => `http://127.0.0.1:${port}`;
+
+function server(name: keyof typeof instances) {
+  const { port } = instances[name];
+  return {
+    command: serverBin,
+    url: `${url(port)}/api/v1/setup/status`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+    env: { HEARTH_BIND: `127.0.0.1:${port}`, HEARTH_DATA_DIR: dirsFor(name).data },
+  };
+}
+
+export default defineConfig({
+  testDir: "e2e",
+  testMatch: /.*\.spec\.ts/,
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  reporter: [["list"]],
+  outputDir: "test-results/pw",
+  globalSetup: "./e2e/global-setup.ts",
+  webServer: [server("flowDesktop"), server("flowPhone"), server("shared")],
+  use: { trace: "retain-on-failure" },
+  projects: [
+    {
+      name: "flow-desktop",
+      testMatch: /flow\.spec\.ts/,
+      use: { baseURL: url(instances.flowDesktop.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
+    },
+    {
+      name: "flow-phone",
+      testMatch: /flow\.spec\.ts/,
+      use: { baseURL: url(instances.flowPhone.port), viewport: { width: 390, height: 844 }, colorScheme: "dark" },
+    },
+    {
+      name: "responsive-light",
+      testMatch: /responsive\.spec\.ts/,
+      use: { baseURL: url(instances.shared.port), colorScheme: "light", storageState: sharedAuthFile },
+    },
+    {
+      name: "responsive-dark",
+      testMatch: /responsive\.spec\.ts/,
+      use: { baseURL: url(instances.shared.port), colorScheme: "dark", storageState: sharedAuthFile },
+    },
+    {
+      name: "motion",
+      testMatch: /motion\.spec\.ts/,
+      use: { baseURL: url(instances.shared.port), viewport: { width: 1280, height: 800 }, colorScheme: "light", storageState: sharedAuthFile },
+    },
+  ],
+});

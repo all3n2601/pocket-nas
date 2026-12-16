@@ -81,6 +81,19 @@ describe("Setup", () => {
     });
   });
 
+  it("replaces the Next button when reaching the last step so a click cannot submit the form", async () => {
+    render(<Setup onComplete={() => {}} />);
+    await account();
+    await next();
+    await userEvent.click(await screen.findByRole("button", { name: "Enable" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add share" }));
+    const nextButton = screen.getByRole("button", { name: "Next" });
+    await userEvent.click(nextButton);
+    await screen.findByRole("button", { name: "Finish" });
+    expect(nextButton.isConnected).toBe(false);
+    expect(postSetup).not.toHaveBeenCalled();
+  });
+
   it("shows API failures and stays on the last step", async () => {
     postSetup.mockRejectedValue(new api.ApiException(500, "Disk is read-only."));
     render(<Setup onComplete={() => {}} />);

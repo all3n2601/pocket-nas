@@ -419,11 +419,11 @@ export function Setup({ onComplete }: Props) {
               </button>
             )}
             {step < 2 ? (
-              <button type="button" className="primary" onClick={goNext}>
+              <button key="next" type="button" className="primary" onClick={goNext}>
                 Next
               </button>
             ) : (
-              <button type="submit" className="primary auth-submit" disabled={busy}>
+              <button key="finish" type="submit" className="primary auth-submit" disabled={busy}>
                 {busy && <ProgressRing value={null} size={18} label="Setting up" />}
                 {busy ? "Setting up…" : "Finish"}
               </button>

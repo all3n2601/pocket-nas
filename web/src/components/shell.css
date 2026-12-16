@@ -85,6 +85,15 @@
 /* Phone: rail dissolves into a top bar and a bottom tab bar. */
 @media (max-width: 767px) {
   .frame { display: block; padding-top: 56px; }
+  .frame::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 56px;
+    z-index: 29;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
   .rail { display: contents; }
 
   .rail-brand {
