@@ -1,4 +1,4 @@
-//! Device naming for sessions. Endpoints are added alongside in a later change.
+//! Signed-in devices: naming helpers and the session endpoints.
 
 /// A short, human label such as "Chrome on macOS" taken from a `User-Agent`.
 pub fn label_from_user_agent(ua: &str) -> String {
@@ -49,6 +49,78 @@ pub fn clean_device_name(raw: Option<&str>) -> Option<String> {
     }
     Some(name.to_string())
 }
+
+use axum::extract::{Path as AxumPath, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::json;
+
+use crate::{auth, db, error::ApiError, AppState};
+
+pub async fn list(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
+    let (user, current) = auth::require_session(&state, &headers)?;
+    let rows = state.with_conn(|conn| db::list_sessions(conn, user.id, &db::now_rfc3339()))?;
+    let sessions: Vec<_> = rows
+        .into_iter()
+        .map(|s| {
+            json!({
+                "id": s.id,
+                "device_name": s.device_name,
+                "ip": s.ip,
+                "created_at": s.created_at,
+                "last_seen_at": s.last_seen_at,
+                "current": s.token_hash == current,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "sessions": sessions })))
+}
+
+pub async fn revoke(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Response, ApiError> {
+    let (user, current) = auth::require_session(&state, &headers)?;
+    let removed = state.with_conn(|conn| db::delete_session_by_id(conn, user.id, &id))?;
+    match removed {
+        None => Err(ApiError::not_found("not found")),
+        Some(hash) if hash == current => Ok((StatusCode::NO_CONTENT, auth::clear_cookies()).into_response()),
+        Some(_) => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
+}
+
+pub async fn revoke_others(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (user, current) = auth::require_session(&state, &headers)?;
+    let revoked = state.with_conn(|conn| db::delete_other_sessions(conn, user.id, &current))?;
+    Ok(Json(json!({ "revoked": revoked })))
+}
+
+pub async fn backup_devices(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    auth::require(&state, &headers)?;
+    let rows = state.with_conn(|conn| db::backup_devices(conn))?;
+    let devices: Vec<_> = rows
+        .into_iter()
+        .map(|d| {
+            json!({
+                "device_id": d.device_id,
+                "device_name": d.device_name,
+                "photos": d.photos,
+                "bytes": d.bytes,
+                "last_backup_at": d.last_backup_at,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "devices": devices })))
+}
+
 
 #[cfg(test)]
 mod tests {

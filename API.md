@@ -242,6 +242,51 @@ Rules:
 
 `200` `{ "id": 1, "username": "ada" }`.
 
+## Sessions and devices
+
+### `GET /api/v1/sessions`
+
+`200`
+
+```json
+{
+  "sessions": [
+    {
+      "id": "0123456789abcdef",
+      "device_name": "Pixel 8",
+      "ip": "192.168.1.20",
+      "created_at": "2026-05-01T12:00:00Z",
+      "last_seen_at": "2026-05-02T09:30:00Z",
+      "current": true
+    }
+  ]
+}
+```
+
+Live (unexpired) sessions, most recently seen first. `current` marks the session that made the request. `id` is a public handle only; it never authenticates. `last_seen_at` is updated at most once a minute.
+
+### `DELETE /api/v1/sessions/{id}`
+
+`204`. Signs that device out. Unknown id: `404`. When `{id}` is the current session this behaves like logout and also clears the cookie.
+
+### `POST /api/v1/sessions/revoke-others`
+
+`200` `{ "revoked": 2 }`. Signs out every session except the current one.
+
+### `GET /api/v1/backup/devices`
+
+`200`
+
+```json
+{
+  "devices": [
+    { "device_id": "phone-1", "device_name": "Pixel", "photos": 2, "bytes": 20, "last_backup_at": "2026-05-02T12:00:00Z" }
+  ]
+}
+```
+
+Phones that have backed up photos, from `backup_assets`, most recent backup first. Read-only.
+
 ## Disks and shares
 
 ### `GET /api/v1/disks`

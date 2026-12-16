@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::Router;
 use rusqlite::Connection;
 
@@ -136,6 +136,10 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/login", post(auth::login))
         .route("/api/v1/logout", post(auth::logout))
         .route("/api/v1/me", get(auth::me))
+        .route("/api/v1/sessions", get(sessions::list))
+        .route("/api/v1/sessions/{id}", delete(sessions::revoke))
+        .route("/api/v1/sessions/revoke-others", post(sessions::revoke_others))
+        .route("/api/v1/backup/devices", get(sessions::backup_devices))
         .route("/api/v1/disks", get(disks::list))
         .route("/api/v1/shares", get(files::list_shares).post(files::create_share))
         .route(

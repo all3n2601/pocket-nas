@@ -227,6 +227,103 @@ pub fn touch_session(conn: &Connection, token_hash: &str, now: &str) -> Result<(
     Ok(())
 }
 
+#[derive(Debug, Clone)]
+pub struct SessionRecord {
+    pub id: String,
+    pub token_hash: String,
+    pub device_name: String,
+    pub ip: String,
+    pub created_at: String,
+    pub last_seen_at: String,
+}
+
+/// Live sessions for a user, most recently seen first.
+pub fn list_sessions(conn: &Connection, user_id: i64, now: &str) -> Result<Vec<SessionRecord>, ApiError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, token_hash, device_name, ip, created_at, COALESCE(last_seen_at, created_at)
+             FROM sessions WHERE user_id = ?1 AND expires_at > ?2
+             ORDER BY COALESCE(last_seen_at, created_at) DESC, created_at DESC",
+        )
+        .map_err(db_err)?;
+    let rows = stmt
+        .query_map(params![user_id, now], |row| {
+            Ok(SessionRecord {
+                id: row.get(0)?,
+                token_hash: row.get(1)?,
+                device_name: row.get(2)?,
+                ip: row.get(3)?,
+                created_at: row.get(4)?,
+                last_seen_at: row.get(5)?,
+            })
+        })
+        .map_err(db_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(db_err)?;
+    Ok(rows)
+}
+
+/// Removes one of the user's sessions by its public id and returns that session's token hash.
+pub fn delete_session_by_id(conn: &Connection, user_id: i64, id: &str) -> Result<Option<String>, ApiError> {
+    let hash: Option<String> = conn
+        .query_row(
+            "SELECT token_hash FROM sessions WHERE id = ?1 AND user_id = ?2",
+            params![id, user_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db_err)?;
+    if let Some(hash) = &hash {
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?1", params![hash])
+            .map_err(db_err)?;
+    }
+    Ok(hash)
+}
+
+pub fn delete_other_sessions(conn: &Connection, user_id: i64, keep_token_hash: &str) -> Result<usize, ApiError> {
+    conn.execute(
+        "DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2",
+        params![user_id, keep_token_hash],
+    )
+    .map_err(db_err)
+}
+
+#[derive(Debug, Clone)]
+pub struct BackupDeviceRecord {
+    pub device_id: String,
+    pub device_name: String,
+    pub photos: i64,
+    pub bytes: i64,
+    pub last_backup_at: String,
+}
+
+pub fn backup_devices(conn: &Connection) -> Result<Vec<BackupDeviceRecord>, ApiError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT b.device_id,
+                    (SELECT n.device_name FROM backup_assets n WHERE n.device_id = b.device_id
+                     ORDER BY n.created_at DESC, n.id DESC LIMIT 1),
+                    COUNT(*), COALESCE(SUM(b.size), 0), MAX(b.created_at)
+             FROM backup_assets b GROUP BY b.device_id
+             ORDER BY MAX(b.created_at) DESC, b.device_id",
+        )
+        .map_err(db_err)?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(BackupDeviceRecord {
+                device_id: row.get(0)?,
+                device_name: row.get(1)?,
+                photos: row.get(2)?,
+                bytes: row.get(3)?,
+                last_backup_at: row.get(4)?,
+            })
+        })
+        .map_err(db_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(db_err)?;
+    Ok(rows)
+}
+
 pub fn delete_session(conn: &Connection, token_hash: &str) -> Result<(), ApiError> {
     conn.execute(
         "DELETE FROM sessions WHERE token_hash = ?1",
@@ -600,5 +697,20 @@ mod tests {
             .unwrap();
         assert_eq!(id.len(), 16);
         assert_eq!((name.as_str(), ua.as_str(), ip.as_str()), ("Pixel 8", "agent", "10.0.0.2"));
+    }
+
+    #[test]
+    fn list_sessions_orders_by_last_seen_and_hides_expired() {
+        let (_dir, path) = temp_db();
+        let conn = open(&path).unwrap();
+        insert_user(&conn, "ada", "x", "2026-01-01T00:00:00Z").unwrap();
+        let meta = |n: &'static str| SessionMeta { device_name: n, user_agent: "", ip: "" };
+        insert_session(&conn, "old", 1, "2026-01-01T00:00:00Z", "2099-01-01T00:00:00Z", &meta("old")).unwrap();
+        insert_session(&conn, "new", 1, "2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z", &meta("new")).unwrap();
+        insert_session(&conn, "gone", 1, "2026-01-03T00:00:00Z", "2026-02-01T00:00:00Z", &meta("gone")).unwrap();
+        conn.execute("UPDATE sessions SET last_seen_at = '2026-03-01T00:00:00Z' WHERE token_hash = 'old'", []).unwrap();
+        let rows = list_sessions(&conn, 1, "2026-06-01T00:00:00Z").unwrap();
+        let names: Vec<_> = rows.iter().map(|r| r.device_name.as_str()).collect();
+        assert_eq!(names, ["old", "new"], "most recently seen first, expired omitted");
     }
 }

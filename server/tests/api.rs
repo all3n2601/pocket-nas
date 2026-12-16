@@ -483,3 +483,232 @@ async fn parallel_wrong_logins_cannot_beat_the_lock() {
     assert!(unauthorized <= 5, "{unauthorized} guesses got through");
     assert_eq!(unauthorized + locked, 30);
 }
+
+const MAC_CHROME: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+fn client_with_agent(agent: Option<&str>) -> reqwest::Client {
+    let mut builder = reqwest::Client::builder().cookie_store(true);
+    if let Some(agent) = agent {
+        builder = builder.user_agent(agent);
+    }
+    builder.build().unwrap()
+}
+
+async fn sign_in(server: &Running, client: &reqwest::Client, device_name: Option<&str>) -> String {
+    let response = client
+        .post(format!("{}/api/v1/login", server.base))
+        .json(&serde_json::json!({
+            "username": "ada",
+            "password": "correct horse",
+            "device_name": device_name,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    response.json::<serde_json::Value>().await.unwrap()["token"].as_str().unwrap().to_string()
+}
+
+async fn sessions_of(server: &Running, client: &reqwest::Client) -> Vec<serde_json::Value> {
+    let response = client.get(format!("{}/api/v1/sessions", server.base)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    response.json::<serde_json::Value>().await.unwrap()["sessions"].as_array().unwrap().clone()
+}
+
+async fn status_of_me(server: &Running, client: &reqwest::Client) -> u16 {
+    client.get(format!("{}/api/v1/me", server.base)).send().await.unwrap().status().as_u16()
+}
+
+#[tokio::test]
+async fn sessions_list_marks_current_and_shows_device_name() {
+    let (_dir, server) = fresh_server().await;
+    let phone = client_with_agent(None);
+    sign_in(&server, &phone, Some("  Pixel 8 ")).await;
+    let list = sessions_of(&server, &phone).await;
+    assert_eq!(list.len(), 2);
+    let current: Vec<_> = list.iter().filter(|s| s["current"] == true).collect();
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0]["device_name"], "Pixel 8");
+    let other = list.iter().find(|s| s["current"] == false).unwrap();
+    assert_eq!(other["device_name"], "Unknown device");
+    for s in &list {
+        assert_eq!(s["id"].as_str().unwrap().len(), 16);
+        assert!(s["created_at"].as_str().unwrap().ends_with('Z'));
+        assert!(s["last_seen_at"].as_str().unwrap().ends_with('Z'));
+        assert!(s["ip"].is_string());
+    }
+}
+
+#[tokio::test]
+async fn login_without_device_name_uses_user_agent() {
+    let (_dir, server) = fresh_server().await;
+    let mac = client_with_agent(Some(MAC_CHROME));
+    sign_in(&server, &mac, None).await;
+    let list = sessions_of(&server, &mac).await;
+    let current = list.iter().find(|s| s["current"] == true).unwrap();
+    assert_eq!(current["device_name"], "Chrome on macOS");
+}
+
+#[tokio::test]
+async fn revoke_other_session_signs_it_out() {
+    let (_dir, server) = fresh_server().await;
+    let b = client_with_agent(None);
+    sign_in(&server, &b, Some("B")).await;
+    let list = sessions_of(&server, &server.client).await;
+    let b_id = list.iter().find(|s| s["device_name"] == "B").unwrap()["id"].as_str().unwrap().to_string();
+    let response = server
+        .client
+        .delete(format!("{}/api/v1/sessions/{b_id}", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 204);
+    assert_eq!(status_of_me(&server, &b).await, 401);
+    assert_eq!(status_of_me(&server, &server.client).await, 200);
+    assert_eq!(sessions_of(&server, &server.client).await.len(), 1);
+}
+
+#[tokio::test]
+async fn revoke_unknown_id_is_404() {
+    let (_dir, server) = fresh_server().await;
+    let response = server
+        .client
+        .delete(format!("{}/api/v1/sessions/0123456789abcdef", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 404);
+}
+
+#[tokio::test]
+async fn revoke_current_session_clears_cookie_and_signs_out() {
+    let (_dir, server) = fresh_server().await;
+    let list = sessions_of(&server, &server.client).await;
+    let id = list[0]["id"].as_str().unwrap().to_string();
+    let response = server
+        .client
+        .delete(format!("{}/api/v1/sessions/{id}", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 204);
+    let cookies: Vec<_> = response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .map(|v| v.to_str().unwrap().to_string())
+        .collect();
+    assert!(
+        cookies.iter().any(|c| c.starts_with("hearth_session=;") && c.contains("Max-Age=0")),
+        "{cookies:?}"
+    );
+    assert_eq!(status_of_me(&server, &server.client).await, 401);
+}
+
+#[tokio::test]
+async fn revoke_others_keeps_current() {
+    let (_dir, server) = fresh_server().await;
+    let b = client_with_agent(None);
+    let c = client_with_agent(None);
+    sign_in(&server, &b, Some("B")).await;
+    sign_in(&server, &c, Some("C")).await;
+    let response = server
+        .client
+        .post(format!("{}/api/v1/sessions/revoke-others", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.json::<serde_json::Value>().await.unwrap()["revoked"], 2);
+    assert_eq!(status_of_me(&server, &server.client).await, 200);
+    assert_eq!(status_of_me(&server, &b).await, 401);
+    assert_eq!(status_of_me(&server, &c).await, 401);
+}
+
+#[tokio::test]
+async fn session_id_cannot_authenticate() {
+    let (_dir, server) = fresh_server().await;
+    let list = sessions_of(&server, &server.client).await;
+    let id = list[0]["id"].as_str().unwrap();
+    let response = reqwest::Client::new()
+        .get(format!("{}/api/v1/me", server.base))
+        .bearer_auth(id)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 401);
+}
+
+#[tokio::test]
+async fn sessions_require_login() {
+    let (_dir, server) = fresh_server().await;
+    let anon = reqwest::Client::new();
+    for (method, path) in [("GET", "sessions"), ("DELETE", "sessions/0123456789abcdef"), ("POST", "sessions/revoke-others"), ("GET", "backup/devices")] {
+        let response = anon
+            .request(method.parse().unwrap(), format!("{}/api/v1/{path}", server.base))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 401, "{method} {path}");
+    }
+}
+
+#[tokio::test]
+async fn backup_devices_aggregates_assets() {
+    let (_dir, server) = fresh_server().await;
+    for (asset, device, name, taken) in [
+        ("A1", "phone-1", "Pixel", "2026-05-01T12:00:00Z"),
+        ("A2", "phone-1", "Pixel", "2026-05-02T12:00:00Z"),
+        ("B1", "tablet-1", "Tab", "2026-04-01T12:00:00Z"),
+    ] {
+        let form = reqwest::multipart::Form::new()
+            .text("asset_id", asset)
+            .text("device_id", device)
+            .text("device_name", name)
+            .text("filename", format!("{asset}.jpg"))
+            .text("taken_at", taken)
+            .part("file", reqwest::multipart::Part::bytes(vec![7u8; 10]).file_name(format!("{asset}.jpg")));
+        let response = server
+            .client
+            .post(format!("{}/api/v1/backup/upload", server.base))
+            .multipart(form)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 201, "{}", response.text().await.unwrap());
+    }
+    let response = server.client.get(format!("{}/api/v1/backup/devices", server.base)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let devices = response.json::<serde_json::Value>().await.unwrap()["devices"].as_array().unwrap().clone();
+    assert_eq!(devices.len(), 2);
+    let phone = devices.iter().find(|d| d["device_id"] == "phone-1").unwrap();
+    assert_eq!(phone["device_name"], "Pixel");
+    assert_eq!(phone["photos"], 2);
+    assert_eq!(phone["bytes"], 20);
+    assert!(phone["last_backup_at"].as_str().unwrap().ends_with('Z'));
+    let tablet = devices.iter().find(|d| d["device_id"] == "tablet-1").unwrap();
+    assert_eq!(tablet["photos"], 1);
+}
+
+#[tokio::test]
+async fn backup_devices_is_empty_before_any_backup() {
+    let (_dir, server) = fresh_server().await;
+    let response = server.client.get(format!("{}/api/v1/backup/devices", server.base)).send().await.unwrap();
+    assert_eq!(response.json::<serde_json::Value>().await.unwrap()["devices"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn logout_clears_the_session_cookie() {
+    let (_dir, server) = fresh_server().await;
+    let response = server.client.post(format!("{}/api/v1/logout", server.base)).send().await.unwrap();
+    assert_eq!(response.status(), 204);
+    let cookies: Vec<_> = response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .map(|v| v.to_str().unwrap().to_string())
+        .collect();
+    assert!(cookies.iter().any(|c| c.starts_with("hearth_session=;") && c.contains("Max-Age=0")), "{cookies:?}");
+    assert!(cookies.iter().any(|c| c.starts_with("nas_session=;")), "{cookies:?}");
+    assert_eq!(status_of_me(&server, &server.client).await, 401);
+}

@@ -350,18 +350,25 @@ fn unix_now() -> u64 {
 pub(crate) fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> String {
     let forwarded = trust_proxy
         .then(|| {
+            // Several header lines count as one list in order; the proxy's entry is the last.
             headers
-                .get("x-forwarded-for")
+                .get_all("x-forwarded-for")
+                .iter()
+                .next_back()
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.rsplit(',').next())
                 .and_then(|v| v.trim().parse::<std::net::IpAddr>().ok())
         })
         .flatten();
     match forwarded.or_else(|| peer.map(|p| p.ip())) {
-        Some(std::net::IpAddr::V6(v6)) => {
-            let s = v6.segments();
-            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
-        }
+        // Dual-stack sockets report IPv4 clients as ::ffff:a.b.c.d; key those by the IPv4 address.
+        Some(std::net::IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => {
+                let s = v6.segments();
+                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+            }
+        },
         Some(ip) => ip.to_string(),
         None => "unknown".to_string(),
     }
@@ -405,6 +412,18 @@ pub async fn login(
     ))
 }
 
+/// `Set-Cookie` headers that remove the session cookie (and the pre-rename one).
+pub(crate) fn clear_cookies() -> axum::response::AppendHeaders<[(header::HeaderName, String); 2]> {
+    // AppendHeaders, not a plain array: a plain array would keep only the last Set-Cookie.
+    axum::response::AppendHeaders([
+        (header::SET_COOKIE, clear_cookie()),
+        (
+            header::SET_COOKIE,
+            "nas_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0".to_string(),
+        ),
+    ])
+}
+
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let cookie = session_cookie(&headers);
     let bearer = bearer_token(&headers);
@@ -419,17 +438,7 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Respon
         }
         Ok(())
     });
-    (
-        StatusCode::NO_CONTENT,
-        [
-            (header::SET_COOKIE, clear_cookie()),
-            (
-                header::SET_COOKIE,
-                "nas_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0".to_string(),
-            ),
-        ],
-    )
-        .into_response()
+    (StatusCode::NO_CONTENT, clear_cookies()).into_response()
 }
 
 pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<UserOut>, ApiError> {
@@ -472,6 +481,21 @@ mod tests {
             client_ip(&forwarded("6.6.6.6, 9.9.9.9"), peer("10.0.0.7"), true),
             "9.9.9.9"
         );
+    }
+
+    #[test]
+    fn client_ip_reads_the_last_of_several_forwarded_header_lines() {
+        let mut h = HeaderMap::new();
+        h.append("x-forwarded-for", HeaderValue::from_static("6.6.6.6"));
+        h.append("x-forwarded-for", HeaderValue::from_static("5.5.5.5, 9.9.9.9"));
+        assert_eq!(client_ip(&h, peer("10.0.0.7"), true), "9.9.9.9");
+    }
+
+    #[test]
+    fn client_ip_keys_ipv4_mapped_addresses_by_their_ipv4_address() {
+        assert_eq!(client_ip(&HeaderMap::new(), peer_v6("::ffff:192.168.1.20"), false), "192.168.1.20");
+        assert_eq!(client_ip(&HeaderMap::new(), peer_v6("::ffff:192.168.1.21"), false), "192.168.1.21");
+        assert_eq!(client_ip(&forwarded("::ffff:9.9.9.9"), peer("10.0.0.7"), true), "9.9.9.9");
     }
 
     #[test]
