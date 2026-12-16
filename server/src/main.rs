@@ -27,7 +27,7 @@ async fn main() {
         .unwrap_or_else(|err| panic!("failed to read local address: {err}"));
     tracing::info!("listening on {addr}");
 
-    let app = hearth_server::build_app(hearth_server::default_data_dir());
+    let app = hearth_server::build_server_app(hearth_server::default_data_dir());
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .await
         .unwrap_or_else(|err| panic!("server stopped: {err}"));

@@ -42,8 +42,19 @@ impl AppState {
     }
 }
 
-pub fn build_app(data_dir: PathBuf) -> Router {
+/// The app as the real server runs it: also starts the background task that
+/// permanently deletes trash older than 30 days. Needs a Tokio runtime.
+pub fn build_server_app(data_dir: PathBuf) -> Router {
     let state = new_state(data_dir);
+    trash::spawn_retention_task(state.clone());
+    router_for(state)
+}
+
+pub fn build_app(data_dir: PathBuf) -> Router {
+    router_for(new_state(data_dir))
+}
+
+fn router_for(state: AppState) -> Router {
     json_router()
         .merge(upload_router())
         .fallback(web::fallback)
@@ -141,6 +152,9 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/sessions/{id}", delete(sessions::revoke))
         .route("/api/v1/sessions/revoke-others", post(sessions::revoke_others))
         .route("/api/v1/backup/devices", get(sessions::backup_devices))
+        .route("/api/v1/trash", get(trash::list).delete(trash::empty))
+        .route("/api/v1/trash/{id}", delete(trash::delete_one))
+        .route("/api/v1/trash/{id}/restore", post(trash::restore))
         .route("/api/v1/disks", get(disks::list))
         .route("/api/v1/shares", get(files::list_shares).post(files::create_share))
         .route(

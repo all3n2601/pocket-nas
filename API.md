@@ -428,6 +428,47 @@ Cap one chunk at 32 MiB.
 
 When `received != total_size`: `409` `{"error":"incomplete upload"}`. Move the temp file into the destination directory using the same collision rule as multipart upload. Delete the upload row. `200` stored-file object. Unknown id: `404`.
 
+## Trash
+
+Deleting a file or folder moves it to `{share}/.hearth-trash/{id}` and records it. Items are permanently removed 30 days after deletion by a background task that runs at startup and every 6 hours; it skips items on offline shares and drops rows whose stored file is gone. All trash routes require a session.
+
+### `GET /api/v1/trash`
+
+`200`
+
+```json
+{
+  "retention_days": 30,
+  "items": [
+    {
+      "id": "0123456789abcdef",
+      "share_id": 1,
+      "share_name": "Media",
+      "name": "a.txt",
+      "original_path": "docs/a.txt",
+      "is_dir": false,
+      "size": 5,
+      "deleted_at": "2026-05-01T12:00:00Z",
+      "expires_at": "2026-05-31T12:00:00Z"
+    }
+  ]
+}
+```
+
+Newest first. `size` is the byte total (recursive for folders). Items of shares that no longer exist are omitted.
+
+### `POST /api/v1/trash/{id}/restore`
+
+`200` `{ "path": "docs/a.txt" }`. Restores to the original path, recreating missing folders. If the name is taken the keep-both rule applies (`a (2).txt`) and `path` is the final path. Unknown id: `404`. Read-only share: `403`. Offline share: `503`. A parent that is now a file: `409`.
+
+### `DELETE /api/v1/trash/{id}`
+
+`204` permanently removes the item. Unknown id `404`; read-only `403`; offline `503`.
+
+### `DELETE /api/v1/trash`
+
+`200` `{ "deleted": 3 }` permanently removes every item it can. Items on read-only or offline shares are left alone and not counted.
+
 ## Photo backup
 
 Files land on the backup share at:
