@@ -23,6 +23,10 @@ On disk the repo folder may still be `D:\nas` until you stop the server and rena
 - **Devices.** Settings → Devices (and the Devices tab in the app) lists every signed-in browser and phone with its last-seen time and address. Sign one out, or sign out all others. It also lists phones that back up photos.
 - **Trash.** Deleting a file or folder moves it to a hidden `.hearth-trash` folder inside the same share. Open Trash from the Files toolbar to restore items or delete them forever. Items are removed for good after 30 days. Trash uses disk space on the share until then.
 
+## Video
+
+Videos play straight from the server and can be seeked, on the web and in the app, without downloading first. MP4, MOV, M4V and WebM are supported. MKV, AVI and many HEVC files need converting first; that is not built in yet, so they still download.
+
 ## Run
 
 Build the UI, then start the server. The server serves `web/dist`.

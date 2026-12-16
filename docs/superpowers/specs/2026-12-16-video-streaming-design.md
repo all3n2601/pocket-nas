@@ -40,7 +40,7 @@ Videos must play from the server as they arrive, with seeking, instead of the vi
 
 - **Server.** Parse the `Range` header (`bytes=a-b`, `bytes=a-`, `bytes=-n`). A single valid range: seek the file, return `206` with `Content-Range: bytes a-b/total`, `Content-Length: b-a+1`, and a body limited to that range, streamed. Range beyond the end: `416` with `Content-Range: bytes */total`. Malformed or multi-range: ignore and return the full `200`. Every response carries `Accept-Ranges: bytes`. `If-Range` is not supported; a request with it is served as a full `200`.
 - **Web.** No new player. Verify seek and Safari-style Range behaviour, keep `Lightbox` as is, add an e2e test that seeks. If a video cannot be decoded, show an error with a Download link.
-- **Flutter.** A `VideoPlayerScreen` using `video_player` with `httpHeaders: {Authorization: Bearer <token>}`; controls overlay in the existing theme, respects reduced motion, error state with "Download instead". Files and Backup library open it for video file types.
+- **Flutter.** A `VideoPlayerScreen` using `video_player` with `httpHeaders: {Authorization: Bearer <token>}`; controls overlay in the existing theme, respects reduced motion, error state with "Download instead". The Files screen opens it for streamable video types (mp4, mov, m4v, webm). The app has no photo-library browser, so the player opens from Files only.
 
 ## Testing
 
