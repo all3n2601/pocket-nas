@@ -95,6 +95,11 @@ fn walk_share(root: &Path) -> Option<Walk> {
     let mut walk = Walk { items: Vec::new(), unreadable: Vec::new() };
     let mut stack = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, rel)) = stack.pop() {
+        // A folder swapped for a symlink since it was listed must not be followed.
+        if !rel.is_empty() && !is_plain_dir(&dir) {
+            walk.unreadable.push(rel);
+            continue;
+        }
         let read = match std::fs::read_dir(&dir) {
             Ok(read) => read,
             Err(_) if rel.is_empty() => return None,
@@ -171,10 +176,41 @@ const BATCH: usize = 500;
 const MAX_TEXT_FILE: u64 = 1024 * 1024;
 const MAX_TEXT_READ: usize = 256 * 1024;
 
+/// Opens `path` only if it is a regular file right now and the handle really is that file.
+/// A path swapped for a symlink (or a pipe, or another file) between listing and opening is
+/// refused, so the scanner never reads outside the share through a link planted mid-scan.
+pub(crate) fn open_plain_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let not_plain = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file");
+    // symlink_metadata does not follow links: a symlink, pipe, device or folder is not `is_file()`.
+    let before = std::fs::symlink_metadata(path)?;
+    if !before.is_file() {
+        return Err(not_plain());
+    }
+    let file = std::fs::File::open(path)?;
+    let opened = file.metadata()?;
+    if !opened.is_file() {
+        return Err(not_plain());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // The handle must be the very file we checked, not one swapped in since.
+        if opened.dev() != before.dev() || opened.ino() != before.ino() {
+            return Err(not_plain());
+        }
+    }
+    Ok(file)
+}
+
+/// True when `path` is a real directory, not a symlink to one.
+fn is_plain_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+}
+
 /// The first 256 KiB of a text file as UTF-8, or `None` when it is not valid text.
 fn read_text(path: &Path) -> Option<String> {
     use std::io::Read;
-    let file = std::fs::File::open(path).ok()?;
+    let file = open_plain_file(path).ok()?;
     let mut buf = Vec::new();
     file.take(MAX_TEXT_READ as u64).read_to_end(&mut buf).ok()?;
     match std::str::from_utf8(&buf) {
@@ -844,5 +880,50 @@ mod tests {
         assert!(f.state.index.scan_lock.is_poisoned());
         scan_all(&f.state).unwrap();
         assert_eq!(paths(&f), vec!["a.txt"]);
+    }
+
+    // ---- symlink-swap hardening ----
+
+    #[test]
+    fn open_plain_file_accepts_a_regular_file_and_rejects_a_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.txt"), "x").unwrap();
+        assert!(open_plain_file(&dir.path().join("a.txt")).is_ok());
+        assert!(open_plain_file(dir.path()).is_err());
+        assert!(open_plain_file(&dir.path().join("missing")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_plain_file_rejects_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), dir.path().join("link.txt")).unwrap();
+        assert!(open_plain_file(&dir.path().join("link.txt")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_text_does_not_follow_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), dir.path().join("x.txt")).unwrap();
+        assert_eq!(read_text(&dir.path().join("x.txt")), None);
+        fs::write(dir.path().join("real.txt"), "fine").unwrap();
+        assert_eq!(read_text(&dir.path().join("real.txt")).as_deref(), Some("fine"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_plain_dir_rejects_a_symlinked_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("real")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
+        assert!(is_plain_dir(&dir.path().join("real")));
+        assert!(!is_plain_dir(&dir.path().join("link")));
+        assert!(!is_plain_dir(&dir.path().join("missing")));
     }
 }
