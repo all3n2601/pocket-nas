@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hearth/screens/files_screen.dart';
+import 'package:hearth/screens/video_player_screen.dart';
+import 'package:hearth/services/video_backend.dart';
 import 'package:hearth/widgets/empty_state.dart';
+import 'package:hearth/widgets/file_thumb.dart';
 
 import 'support/fakes.dart';
 
@@ -17,7 +20,43 @@ Future<void> pumpFiles(WidgetTester tester, Harness h) async {
   await tester.pumpAndSettle();
 }
 
+class _StubBackend extends ValueNotifier<VideoState> implements VideoBackend {
+  _StubBackend() : super(const VideoState());
+  @override
+  Future<void> initialize() async {}
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seekTo(Duration position) async {}
+  @override
+  Widget buildView() => const SizedBox();
+}
+
 void main() {
+  test('isStreamableVideo accepts mp4 mov m4v webm in any case and rejects the rest', () {
+    for (final name in ['a.mp4', 'a.MOV', 'a.m4v', 'a.WebM']) {
+      expect(isStreamableVideo(name), isTrue, reason: name);
+    }
+    for (final name in ['a.mkv', 'a.jpg', 'a.txt', 'mp4', '.mp4']) {
+      expect(isStreamableVideo(name), isFalse, reason: name);
+    }
+  });
+
+  testWidgets('tapping a video opens the player', (tester) async {
+    final h = harness(entries: [entry('clip.mp4')]);
+    phoneSize(tester);
+    reduceMotion(tester);
+    await tester.pumpWidget(app(Scaffold(body: FilesScreen(api: h.api, videoBackendFactory: (_, __) => _StubBackend()))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('clip.mp4'));
+    // The stub never finishes loading, so its spinner never settles; step the route in instead.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(VideoPlayerScreen), findsOneWidget);
+  });
+
   testWidgets('an empty folder shows the illustration and message', (tester) async {
     await pumpFiles(tester, harness());
     expect(find.byType(EmptyState), findsOneWidget);

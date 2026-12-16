@@ -16,6 +16,13 @@ bool isImageName(String name) {
       lower.endsWith('.webp');
 }
 
+/// Video types the in-app player handles; other video kinds (mkv, avi) still download.
+bool isStreamableVideo(String name) {
+  final dot = name.lastIndexOf('.');
+  if (dot <= 0) return false;
+  return const {'mp4', 'mov', 'm4v', 'webm'}.contains(name.substring(dot + 1).toLowerCase());
+}
+
 enum FileKind { folder, image, video, audio, doc, sheet, archive, code, other }
 
 FileKind fileKindOf(String name, {bool isDir = false}) {

@@ -10,17 +10,22 @@ import 'package:path_provider/path_provider.dart';
 import '../models/models.dart';
 import '../services/hearth_api.dart';
 import '../services/hearth_api_error.dart';
+import '../services/video_backend.dart';
 import '../theme/hearth_theme.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
 import 'trash_screen.dart';
+import 'video_player_screen.dart';
 
 class FilesScreen extends StatefulWidget {
-  const FilesScreen({super.key, required this.api});
+  const FilesScreen({super.key, required this.api, this.videoBackendFactory});
 
   final HearthApi api;
+
+  /// Replaces the real video player in tests.
+  final VideoBackendFactory? videoBackendFactory;
 
   @override
   State<FilesScreen> createState() => _FilesScreenState();
@@ -140,6 +145,21 @@ class _FilesScreenState extends State<FilesScreen> {
         }
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
       }
+      return;
+    }
+    if (isStreamableVideo(entry.name)) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => VideoPlayerScreen(
+            api: widget.api,
+            shareId: _share!.id,
+            path: entry.path,
+            name: entry.name,
+            backendFactory: widget.videoBackendFactory,
+            onDownload: () => _download(entry),
+          ),
+        ),
+      );
       return;
     }
     await _download(entry);

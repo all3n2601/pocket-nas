@@ -5,6 +5,7 @@ import 'package:hearth/services/hearth_api_error.dart';
 import 'support/fakes.dart';
 
 void main() {
+  streamingTests();
   group('lockoutMessage', () {
     test('matches the web wording', () {
       expect(lockoutMessage(0), 'Too many attempts. Try again in a minute.');
@@ -130,6 +131,26 @@ void main() {
       expect(await h.api.restoreTrash('t1'), 'docs/a (2).txt');
       await h.api.deleteTrashItem('t1');
       expect(await h.api.emptyTrash(), 4);
+    });
+  });
+}
+
+void streamingTests() {
+  group('streaming', () {
+    test('streamUri carries the path and the inline flag', () {
+      final h = Harness({});
+      final uri = h.api.streamUri(3, 'Trips/clip.mp4');
+      expect(uri.path, '/api/v1/shares/3/download');
+      expect(uri.queryParameters, {'path': 'Trips/clip.mp4', 'inline': 'true'});
+    });
+
+    test('streamHeaders sends the bearer token', () {
+      expect(Harness({}).api.streamHeaders, {'Authorization': 'Bearer tok'});
+    });
+
+    test('streamHeaders is empty without a token', () {
+      final h = Harness({});
+      expect(h.apiFor('http://hearth.test').streamHeaders, isEmpty);
     });
   });
 }

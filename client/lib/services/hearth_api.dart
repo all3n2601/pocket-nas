@@ -276,6 +276,16 @@ class HearthApi {
     }
   }
 
+  /// Address a player can stream a file from (the server answers byte ranges).
+  Uri streamUri(int shareId, String path) =>
+      Uri.parse('$baseUrl/api/v1/shares/$shareId/download').replace(queryParameters: {'path': path, 'inline': 'true'});
+
+  /// Headers a native player must send, since it does not share this client's interceptors.
+  Map<String, String> get streamHeaders {
+    final t = _token;
+    return t == null || t.isEmpty ? const {} : {'Authorization': 'Bearer $t'};
+  }
+
   Future<String> downloadFile({
     required int shareId,
     required String path,
