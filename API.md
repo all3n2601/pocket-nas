@@ -82,6 +82,16 @@ CREATE TABLE shares (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE trash_items (
+  id TEXT PRIMARY KEY,           -- 16 hex chars; the item is stored at {share}/.hearth-trash/{id}
+  share_id INTEGER NOT NULL,
+  original_path TEXT NOT NULL,
+  name TEXT NOT NULL,
+  is_dir INTEGER NOT NULL,
+  size INTEGER NOT NULL,
+  deleted_at TEXT NOT NULL
+);
+
 CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -232,7 +242,7 @@ Rules:
 
 `device_name` (optional, string) names this device in the session list: trimmed, 1 to 64 characters, no control characters. When it is missing or invalid the server derives a label such as "Chrome on macOS" from `User-Agent`. `POST /api/v1/setup` accepts the same field.
 
-**Lockout.** A failed login (wrong password or unknown user) counts against the lowercased username and against the client address. 5 failures lock that username for 15 minutes from the failure that triggered the lock. 20 failures from one address block that address for 15 minutes. A successful login clears the username's counter (not the address's). While locked the server answers `429` `{"error":"too many attempts","retry_after_seconds":N}` with a `Retry-After: N` header, even when the password is right. Counters live in memory and reset when the server restarts. Attempts are counted before the password is checked, so simultaneous guesses cannot outrun the lock (a good login gives its count back to the address). The client address is the TCP peer, with IPv6 grouped by /64; the last `X-Forwarded-For` entry (the one a trusted proxy appends) is used only when the environment variable `HEARTH_TRUST_PROXY=1` is set and it parses as an IP address. If the in-memory tracker is full of live entries, logins from names it is not already tracking are refused (`429`) until entries expire rather than forgetting anyone's count. Unknown usernames are checked against a dummy hash so timing does not reveal whether an account exists.
+**Lockout.** A failed login (wrong password or unknown user) counts against the lowercased username and against the client address. 5 failures lock that username for 15 minutes from the failure that triggered the lock. 20 failures from one address block that address for 15 minutes. A successful login clears the username's counter (not the address's). While locked the server answers `429` `{"error":"too many attempts","retry_after_seconds":N}` with a `Retry-After: N` header, even when the password is right. Counters live in memory and reset when the server restarts. Attempts are counted before the password is checked, so simultaneous guesses cannot outrun the lock (a good login gives its count back to the address). The client address is the TCP peer, with IPv6 grouped by /48 (a customer's usual allocation; such addresses appear as `2001:db8:1::/48` in the session list); the last `X-Forwarded-For` entry (the one a trusted proxy appends) is used only when the environment variable `HEARTH_TRUST_PROXY=1` is set and it parses as an IP address. If the in-memory tracker is full of live entries, logins from names it is not already tracking are refused (`429`) until entries expire rather than forgetting anyone's count. Unknown usernames are checked against a dummy hash so timing does not reveal whether an account exists.
 
 ### `POST /api/v1/logout`
 
@@ -385,7 +395,7 @@ Both values are relative paths inside the share. The destination parent must exi
 
 `path` is required. Moves a file, or a directory and its contents, to the share's trash (see Trash); nothing is destroyed until it is deleted there or expires. Refuses the share root itself (`path` empty): `400`. `204`.
 
-**Reserved name.** `.hearth-trash` at a share root holds the trash. It is omitted from listings, and any path whose first segment is `.hearth-trash` (case-insensitive) is rejected with `400 {"error":"reserved name"}` by every file operation and by the backup folder setting.
+**Reserved name.** `.hearth-trash` at a share root holds the trash. It is omitted from listings, and any path whose first segment is `.hearth-trash` (case-insensitive), or that resolves into that folder (for example through a symlink), is rejected with `400 {"error":"reserved name"}` by every file operation and by the backup folder setting.
 
 ### `POST /api/v1/shares/:id/upload`
 
@@ -430,7 +440,7 @@ When `received != total_size`: `409` `{"error":"incomplete upload"}`. Move the t
 
 ## Trash
 
-Deleting a file or folder moves it to `{share}/.hearth-trash/{id}` and records it. Items are permanently removed 30 days after deletion by a background task that runs at startup and every 6 hours; it skips items on offline shares and drops rows whose stored file is gone. All trash routes require a session.
+Deleting a file or folder moves it to `{share}/.hearth-trash/{id}` and records it. Items are permanently removed 30 days after deletion by a background task that runs at startup and every 6 hours; it skips items on offline or read-only shares, or when the share's trash folder is not there (an unmounted disk), and drops rows whose stored file is gone. If the server runs behind a proxy without `HEARTH_TRUST_PROXY=1` it logs a warning once, because every client then shares the proxy's address for lockout purposes. All trash routes require a session.
 
 ### `GET /api/v1/trash`
 
@@ -459,11 +469,11 @@ Newest first. `size` is the byte total (recursive for folders). Items of shares 
 
 ### `POST /api/v1/trash/{id}/restore`
 
-`200` `{ "path": "docs/a.txt" }`. Restores to the original path, recreating missing folders. If the name is taken the keep-both rule applies (`a (2).txt`) and `path` is the final path. Unknown id: `404`. Read-only share: `403`. Offline share: `503`. A parent that is now a file: `409`.
+`200` `{ "path": "docs/a.txt" }`. Restores to the original path, recreating missing folders. If the name is taken the keep-both rule applies (`a (2).txt`) and `path` is the final path. Unknown id: `404`. Read-only share: `403`. Offline share, or its trash folder missing: `503` (the row is kept). A parent that is now a file: `409`. Restores run one at a time so two restores of the same name never overwrite each other.
 
 ### `DELETE /api/v1/trash/{id}`
 
-`204` permanently removes the item. Unknown id `404`; read-only `403`; offline `503`.
+`204` permanently removes the item. Unknown id `404`; read-only `403`; offline or trash folder missing `503`.
 
 ### `DELETE /api/v1/trash`
 

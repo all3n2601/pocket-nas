@@ -184,6 +184,12 @@ pub fn resolve_in_share(share_root: &Path, rel: &str, must_exist: bool) -> Resul
         }
     }
 
+    // The name check above is lexical. This one is on the real path, so a symlink back into the
+    // share, a trailing dot or a short name on Windows cannot reach the trash by another name.
+    if is_inside(&root.join(TRASH_DIR), &absolute) {
+        return Err(ApiError::bad("reserved name"));
+    }
+
     let mut lexical = root.clone();
     for part in &parts {
         lexical.push(part);

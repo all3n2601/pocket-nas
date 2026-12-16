@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiException,
+  setUnauthorizedHandler,
   deleteTrashItem,
   emptyTrash,
   getBackupDevices,
@@ -93,5 +94,39 @@ describe("api", () => {
     fetchMock.mockResolvedValue(reply(204, null));
     await revokeSession("a/b");
     expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/sessions/a%2Fb");
+  });
+
+  describe("when the session has ended", () => {
+    afterEach(() => setUnauthorizedHandler(null));
+
+    it("tells the app when a call is refused with 401", async () => {
+      const handler = vi.fn();
+      setUnauthorizedHandler(handler);
+      fetchMock.mockResolvedValue(reply(401, { error: "unauthorized" }));
+      await getSessions().catch(() => undefined);
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not treat a wrong password as an ended session", async () => {
+      const handler = vi.fn();
+      setUnauthorizedHandler(handler);
+      fetchMock.mockResolvedValue(reply(401, { error: "invalid credentials" }));
+      await postLogin("ada", "x").catch(() => undefined);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("ignores other errors", async () => {
+      const handler = vi.fn();
+      setUnauthorizedHandler(handler);
+      fetchMock.mockResolvedValue(reply(500, { error: "boom" }));
+      await getSessions().catch(() => undefined);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("still throws so the caller can stop", async () => {
+      setUnauthorizedHandler(() => {});
+      fetchMock.mockResolvedValue(reply(401, { error: "unauthorized" }));
+      await expect(getSessions()).rejects.toBeInstanceOf(ApiException);
+    });
   });
 });

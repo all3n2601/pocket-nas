@@ -69,6 +69,13 @@ fn stored_path(share: &db::ShareRecord, id: &str) -> std::path::PathBuf {
     Path::new(&share.path).join(paths::TRASH_DIR).join(id)
 }
 
+/// True when the share's trash folder is really there. An unmounted disk can leave an empty
+/// mount-point folder that passes the "share is online" test; without this check a restore or
+/// a purge would conclude the stored items were gone and forget them.
+fn trash_mounted(share: &db::ShareRecord) -> bool {
+    Path::new(&share.path).join(paths::TRASH_DIR).is_dir()
+}
+
 fn find_item(state: &AppState, id: &str) -> Result<db::TrashRecord, ApiError> {
     state
         .with_conn(|conn| db::get_trash(conn, id))?
@@ -106,6 +113,9 @@ pub async fn restore(
     auth::require(&state, &headers)?;
     let item = find_item(&state, &id)?;
     let share = state.open_share(item.share_id, true)?;
+    if !trash_mounted(&share) {
+        return Err(ApiError::offline());
+    }
     let stored = stored_path(&share, &item.id);
     if std::fs::symlink_metadata(&stored).is_err() {
         state.with_conn(|conn| db::delete_trash(conn, &item.id))?;
@@ -126,6 +136,8 @@ pub async fn restore(
     }
     std::fs::create_dir_all(&parent.absolute)?;
     let parent = paths::resolve_existing_dir(root, &parent_rel)?;
+    // One restore at a time, so two restores of the same name cannot both pick it and overwrite.
+    let _one_at_a_time = state.restore_lock.lock().unwrap_or_else(|e| e.into_inner());
     let mut n = 1u32;
     let (final_name, dest) = loop {
         if n > 100_000 {
@@ -151,6 +163,9 @@ pub async fn delete_one(
     auth::require(&state, &headers)?;
     let item = find_item(&state, &id)?;
     let share = state.open_share(item.share_id, true)?;
+    if !trash_mounted(&share) {
+        return Err(ApiError::offline());
+    }
     remove_item(&state, &share, &item)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -164,6 +179,9 @@ pub async fn empty(State(state): State<AppState>, headers: HeaderMap) -> Result<
         let Ok(share) = state.open_share(item.share_id, true) else {
             continue;
         };
+        if !trash_mounted(&share) {
+            continue;
+        }
         if remove_item(&state, &share, &item).is_ok() {
             deleted += 1;
         }
@@ -196,7 +214,8 @@ pub fn purge_expired(state: &AppState, now: chrono::DateTime<chrono::Utc>) -> us
             let _ = state.with_conn(|conn| db::delete_trash(conn, &item.id));
             continue;
         };
-        if !Path::new(&share.path).is_dir() {
+        // Offline, read-only, or trash not mounted: leave everything for later.
+        if !Path::new(&share.path).is_dir() || !share.writable || !trash_mounted(&share) {
             continue;
         }
         if remove_item(state, &share, &item).is_ok() {
@@ -225,6 +244,10 @@ mod tests {
 
     /// A state with one writable share and `count` trashed items, `ages` days old each.
     fn state_with_items(ages_days: &[i64], online: bool) -> (tempfile::TempDir, AppState, Vec<String>) {
+        state_with_share(ages_days, online, true)
+    }
+
+    fn state_with_share(ages_days: &[i64], online: bool, writable: bool) -> (tempfile::TempDir, AppState, Vec<String>) {
         let dir = tempfile::tempdir().unwrap();
         let share_root = dir.path().join("share");
         std::fs::create_dir_all(share_root.join(paths::TRASH_DIR)).unwrap();
@@ -233,7 +256,7 @@ mod tests {
         let mut ids = Vec::new();
         state
             .with_conn(|conn| {
-                db::insert_share(conn, "Media", &path.to_string_lossy(), true, &db::now_rfc3339())?;
+                db::insert_share(conn, "Media", &path.to_string_lossy(), writable, &db::now_rfc3339())?;
                 for (i, age) in ages_days.iter().enumerate() {
                     let id = format!("{:016x}", i + 1);
                     std::fs::write(share_root.join(paths::TRASH_DIR).join(&id), b"x").unwrap();
@@ -276,6 +299,24 @@ mod tests {
         let (_dir, state, ids) = state_with_items(&[60], false);
         assert_eq!(purge_expired(&state, Utc::now()), 0);
         assert_eq!(remaining(&state), ids, "the row must wait for the disk to come back");
+    }
+
+    #[test]
+    fn purge_expired_leaves_read_only_shares_alone() {
+        let (dir, state, ids) = state_with_share(&[60], true, false);
+        assert_eq!(purge_expired(&state, Utc::now()), 0);
+        assert_eq!(remaining(&state), ids);
+        assert!(dir.path().join("share").join(paths::TRASH_DIR).join(&ids[0]).exists());
+    }
+
+    #[test]
+    fn purge_expired_keeps_rows_when_the_trash_folder_is_missing() {
+        // An unmounted disk can leave an empty mount-point folder behind: the share looks online
+        // but its trash is not there. Nothing may be forgotten in that state.
+        let (dir, state, ids) = state_with_items(&[60], true);
+        std::fs::remove_dir_all(dir.path().join("share").join(paths::TRASH_DIR)).unwrap();
+        assert_eq!(purge_expired(&state, Utc::now()), 0);
+        assert_eq!(remaining(&state), ids);
     }
 
     #[test]

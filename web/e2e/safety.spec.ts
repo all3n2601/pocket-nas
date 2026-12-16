@@ -99,7 +99,8 @@ test("sign another device out from the Devices tab", async ({ browser }, info) =
   await expect(otherBrowser).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sign out Unknown device" })).toHaveCount(1);
 
-  await otherPage.goto("/files");
+  // The other browser is still open on a page. Its next request is refused and it returns to sign-in.
+  await otherPage.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: /Files/ }).click();
   await expect(otherPage).toHaveURL(/\/login$/);
   await other.close();
   // This device is still signed in.

@@ -35,6 +35,14 @@ class HearthApi {
           }
           handler.next(options);
         },
+        onError: (error, handler) {
+          final path = error.requestOptions.uri.path;
+          // A refused sign-in or sign-out is not an ended session; anything else answering 401 is.
+          if (error.response?.statusCode == 401 && !path.endsWith('/login') && !path.endsWith('/logout')) {
+            onUnauthorized?.call();
+          }
+          handler.next(error);
+        },
       ),
     );
   }
@@ -42,6 +50,10 @@ class HearthApi {
   final Dio _dio;
   final TokenStorage _tokenStorage;
   String baseUrl;
+
+  /// Called when a request is refused with 401 while signed in (the session ended, for example
+  /// because it was signed out from another device).
+  void Function()? onUnauthorized;
   String? _token;
 
   String? get token => _token;

@@ -49,7 +49,7 @@ fn remaining(entry: Option<&Entry>, now: u64) -> Option<u64> {
 
 fn record(map: &mut HashMap<String, Entry>, key: String, limit: u32, now: u64) {
     if !map.contains_key(&key) && map.len() >= MAX_KEYS {
-        make_room(map, now);
+        make_room(map, now, false);
         if map.len() >= MAX_KEYS {
             // Every slot holds a live lock or live failures. Keep them all: forgetting
             // one would let a flood of new names reset someone's counter.
@@ -65,13 +65,26 @@ fn record(map: &mut HashMap<String, Entry>, key: String, limit: u32, now: u64) {
     }
 }
 
-/// Forget entries whose failures have aged out and whose lock has ended. Live entries are
-/// never dropped to make room: forgetting one would let a flood of new names reset it.
-fn make_room(map: &mut HashMap<String, Entry>, now: u64) {
+/// Forget entries whose failures have aged out and whose lock has ended. For usernames live
+/// entries are never dropped to make room: forgetting one would let a flood of new names reset it.
+fn make_room(map: &mut HashMap<String, Entry>, now: u64, evict: bool) {
     map.retain(|_, e| {
         e.prune(now);
         e.locked_until > now || !e.failures.is_empty()
     });
+    if !evict || map.len() < MAX_KEYS {
+        return;
+    }
+    // Addresses only: forgetting an unlocked one costs an attacker nothing worth having, and
+    // refusing newcomers here would let a flood of addresses lock the owner out. Locked entries stay.
+    let victim = map
+        .iter()
+        .filter(|(_, e)| e.locked_until <= now)
+        .min_by_key(|(_, e)| (e.failures.len(), e.failures.iter().copied().max().unwrap_or(0)))
+        .map(|(k, _)| k.clone());
+    if let Some(victim) = victim {
+        map.remove(&victim);
+    }
 }
 
 impl LoginLimiter {
@@ -86,12 +99,12 @@ impl LoginLimiter {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let user = user_key(username);
         let Inner { users, ips } = &mut *inner;
-        for (map, key) in [(&mut *users, user.as_str()), (&mut *ips, ip)] {
+        for (map, key, evict) in [(&mut *users, user.as_str(), false), (&mut *ips, ip, true)] {
             if let Some(seconds) = remaining(map.get(key), now) {
                 return Err(seconds);
             }
             if !map.contains_key(key) && map.len() >= MAX_KEYS {
-                make_room(map, now);
+                make_room(map, now, evict);
                 if map.len() >= MAX_KEYS {
                     // Every slot is held by live failures or a live lock. Refuse newcomers
                     // rather than forget anyone's count; room returns as entries expire.
@@ -308,6 +321,29 @@ mod tests {
         assert!(l.begin_attempt("newcomer", "fresh-ip", T0).is_err());
         assert!(l.begin_attempt("user0", "ip0", T0).is_ok(), "a name and address already tracked keep working");
         assert!(l.begin_attempt("newcomer", "fresh-ip", T0 + 901).is_ok(), "room returns as entries expire");
+    }
+
+    #[test]
+    fn a_full_address_map_still_admits_new_addresses() {
+        let l = LoginLimiter::new();
+        for i in 0..MAX_KEYS as u64 {
+            l.begin_attempt(&format!("user{i}"), &format!("ip{i}"), T0).unwrap();
+        }
+        // user0 is already tracked, the address is not: forgetting some other address is harmless.
+        assert!(l.begin_attempt("user0", "fresh-ip", T0).is_ok());
+    }
+
+    #[test]
+    fn a_locked_address_is_never_forgotten_to_make_room() {
+        let l = LoginLimiter::new();
+        for i in 0..MAX_IP_FAILURES {
+            l.begin_attempt(&format!("user{i}"), "bad-ip", T0).unwrap();
+        }
+        assert!(l.begin_attempt("user0", "bad-ip", T0).is_err(), "bad-ip is locked");
+        for i in 0..(MAX_KEYS as u64 + 5) {
+            let _ = l.begin_attempt("user0", &format!("ip{i}"), T0 + 1);
+        }
+        assert!(l.begin_attempt("another", "bad-ip", T0 + 2).is_err(), "the lock must survive a flood of new addresses");
     }
 
     #[test]

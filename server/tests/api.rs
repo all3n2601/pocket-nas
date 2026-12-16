@@ -1072,3 +1072,76 @@ async fn trash_requires_login() {
         assert_eq!(response.status(), 401, "{method} {path}");
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlink_cannot_reach_the_trash_by_another_name() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("a.txt"), b"secret").unwrap();
+    delete_path(&server, "a.txt").await;
+    let id = trash_entries(&share)[0].file_name().unwrap().to_string_lossy().into_owned();
+    std::os::unix::fs::symlink(&share, share.join("link")).unwrap();
+    let base = format!("{}/api/v1/shares/1", server.base);
+    let via = format!("link/.hearth-trash/{id}");
+    let listed = server.client.get(format!("{base}/files")).query(&[("path", "link/.hearth-trash")]).send().await.unwrap();
+    assert_eq!(listed.status(), 400, "listing the trash through a link");
+    let download = server.client.get(format!("{base}/download")).query(&[("path", via.as_str())]).send().await.unwrap();
+    assert_eq!(download.status(), 400, "downloading through a link");
+    assert_eq!(delete_path(&server, &via).await.status(), 400, "deleting through a link");
+    assert_eq!(trash_entries(&share).len(), 1, "the trashed file is untouched");
+}
+
+#[tokio::test]
+async fn restore_and_delete_keep_the_row_when_the_trash_folder_is_gone() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("a.txt"), b"x").unwrap();
+    delete_path(&server, "a.txt").await;
+    let id = first_trash_id(&get_trash(&server).await);
+    // Looks like a disk that is not mounted: the share folder exists, the trash inside it does not.
+    let hidden = dir.path().join("trash-parked");
+    std::fs::rename(share.join(".hearth-trash"), &hidden).unwrap();
+    assert_eq!(restore(&server, &id).await.status(), 503);
+    let delete = server.client.delete(format!("{}/api/v1/trash/{id}", server.base)).send().await.unwrap();
+    assert_eq!(delete.status(), 503);
+    assert_eq!(get_trash(&server).await["items"].as_array().unwrap().len(), 1, "the row survives");
+    std::fs::rename(&hidden, share.join(".hearth-trash")).unwrap();
+    assert_eq!(restore(&server, &id).await.status(), 200, "and works once the disk is back");
+    assert_eq!(std::fs::read(share.join("a.txt")).unwrap(), b"x");
+}
+
+#[tokio::test]
+async fn concurrent_restores_of_the_same_name_never_overwrite_each_other() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for n in 0..8 {
+        std::fs::write(share.join("a.txt"), format!("file-{n}")).unwrap();
+        delete_path(&server, "a.txt").await;
+    }
+    let ids: Vec<String> = get_trash(&server).await["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(ids.len(), 8);
+    let server = std::sync::Arc::new(server);
+    let mut tasks = Vec::new();
+    for id in ids {
+        let server = server.clone();
+        tasks.push(tokio::spawn(async move { restore(&server, &id).await.status().as_u16() }));
+    }
+    for task in tasks {
+        assert_eq!(task.await.unwrap(), 200);
+    }
+    let mut contents: Vec<String> = std::fs::read_dir(&share)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| e.file_name().to_string_lossy().starts_with('a'))
+        .map(|e| std::fs::read_to_string(e.path()).unwrap())
+        .collect();
+    contents.sort();
+    let expected: Vec<String> = (0..8).map(|n| format!("file-{n}")).collect();
+    assert_eq!(contents, expected, "every restored file must survive");
+}

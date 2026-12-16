@@ -32,6 +32,23 @@ function failure(status: number, parsed: { message: string; retryAfter?: number 
   return new ApiException(status, parsed.message, parsed.retryAfter);
 }
 
+let onUnauthorized: (() => void) | null = null;
+
+/**
+ * Called when a signed-in call is refused with 401, which means the session ended (for example it
+ * was signed out from another device). The app uses it to return to the login screen.
+ */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorized = handler;
+}
+
+// Wrong passwords and "who am I" checks also answer 401 but are not an ended session.
+const NOT_SESSION_CALLS = ["/login", "/setup", "/logout", "/me"];
+
+function sessionEnded(path: string, status: number): void {
+  if (status === 401 && !NOT_SESSION_CALLS.some((p) => path.startsWith(p))) onUnauthorized?.();
+}
+
 export class ApiException extends Error {
   readonly status: number;
   /** Seconds to wait before trying again (sent with a 429). */
@@ -57,6 +74,7 @@ async function request<T>(
     },
   });
   if (!res.ok) {
+    sessionEnded(path, res.status);
     throw failure(res.status, await parseError(res));
   }
   if (res.status === 204) {
@@ -176,6 +194,7 @@ export async function uploadFile(
     body: form,
   });
   if (!res.ok) {
+    sessionEnded("/upload", res.status);
     throw failure(res.status, await parseError(res));
   }
 }

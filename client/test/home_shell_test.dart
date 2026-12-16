@@ -79,6 +79,21 @@ void main() {
     expect(h.tokens.value, isNull);
   });
 
+  testWidgets('a session ended elsewhere takes the user back to sign-in', (tester) async {
+    final (h, events) = await pumpShell(tester, {'GET /api/v1/sessions': (_) => const FakeResponse(401, {'error': 'unauthorized'})});
+    await settleSignOut(tester);
+    expect(events, ['out']);
+    expect(h.api.token, isNull, reason: 'the dead token must not be kept');
+  });
+
+  testWidgets('a wrong password during sign-in is not mistaken for an ended session', (tester) async {
+    final (h, events) = await pumpShell(tester, {'POST /api/v1/login': (_) => const FakeResponse(401, {'error': 'invalid credentials'})});
+    final attempt = h.api.login('ada', 'x').then<void>((_) {}, onError: (Object _) {});
+    await settleSignOut(tester);
+    await attempt;
+    expect(events, isNot(contains('out')));
+  });
+
   testWidgets('the theme button reaches the callback', (tester) async {
     final (_, events) = await pumpShell(tester, {});
     await tester.tap(find.byTooltip('Dark mode'));

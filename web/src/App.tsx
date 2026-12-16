@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiException, getMe, getSetupStatus } from "./api";
+import { ApiException, getMe, getSetupStatus, setUnauthorizedHandler } from "./api";
 import { Logo } from "./art/Logo";
 import { ShellContext } from "./components/ShellContext";
 import { ThemeToggle } from "./components/ThemeToggle";
@@ -99,6 +99,14 @@ export function App() {
     replace("/login");
     setRoute("/login");
   }, []);
+
+  // If the session ends while the app is open (signed out from another device, or expired),
+  // go back to the login screen instead of leaving a page full of errors.
+  useEffect(() => {
+    if (!user) return;
+    setUnauthorizedHandler(onLogout);
+    return () => setUnauthorizedHandler(null);
+  }, [user, onLogout]);
 
   let screen;
   if (booting) {

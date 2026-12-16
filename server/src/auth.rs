@@ -345,8 +345,8 @@ fn unix_now() -> u64 {
 /// The address used for rate limiting. Behind a proxy the operator trusts
 /// (`HEARTH_TRUST_PROXY=1`) it is the last `X-Forwarded-For` entry, the one that proxy
 /// appended; anything earlier is client-controlled. Otherwise it is the TCP peer.
-/// IPv6 addresses are grouped by their /64 prefix so a host cannot dodge the limit by
-/// rotating through its own range.
+/// IPv6 addresses are grouped by their /48 prefix (a customer's usual allocation) so one site cannot
+/// dodge the limit, or fill the tracker, by rotating through its own /64s.
 pub(crate) fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> String {
     let forwarded = trust_proxy
         .then(|| {
@@ -366,11 +366,25 @@ pub(crate) fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_pro
             Some(v4) => v4.to_string(),
             None => {
                 let s = v6.segments();
-                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+                format!("{:x}:{:x}:{:x}::/48", s[0], s[1], s[2])
             }
         },
         Some(ip) => ip.to_string(),
         None => "unknown".to_string(),
+    }
+}
+
+/// A request that carries `X-Forwarded-For` from a loopback or private address, while proxy
+/// trust is off, almost certainly came through a reverse proxy or tunnel: every client then
+/// shares that one address and one person's mistakes lock everyone out.
+pub(crate) fn should_warn_about_proxy(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> bool {
+    if trust_proxy || !headers.contains_key("x-forwarded-for") {
+        return false;
+    }
+    match peer.map(|p| p.ip()) {
+        Some(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        Some(std::net::IpAddr::V6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
+        None => false,
     }
 }
 
@@ -383,6 +397,14 @@ pub async fn login(
     let username = body.username.trim().to_string();
     let password = body.password.clone();
     let ip = client_ip(&headers, peer, state.trust_proxy);
+    if should_warn_about_proxy(&headers, peer, state.trust_proxy)
+        && !state.proxy_warned.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        tracing::warn!(
+            "login arrived through a proxy but HEARTH_TRUST_PROXY is not set: all clients share one address for \
+             lockout purposes. Set HEARTH_TRUST_PROXY=1 if that proxy is yours."
+        );
+    }
     // Counts this attempt before the slow password check so parallel guesses cannot
     // all pass the lock; a successful login hands the count back below.
     if let Err(retry_after) = state.limiter.begin_attempt(&username, &ip, unix_now()) {
@@ -505,12 +527,23 @@ mod tests {
     }
 
     #[test]
-    fn client_ip_groups_ipv6_addresses_by_their_64_bit_prefix() {
+    fn client_ip_groups_ipv6_addresses_by_their_48_bit_prefix() {
+        // A customer is usually given a /48 to /56, so rotating through its /64s must not mint new keys.
         let a = client_ip(&HeaderMap::new(), peer_v6("2001:db8:1:2:aaaa:bbbb:cccc:dddd"), false);
-        let b = client_ip(&HeaderMap::new(), peer_v6("2001:db8:1:2:1111:2222:3333:4444"), false);
-        let other = client_ip(&HeaderMap::new(), peer_v6("2001:db8:1:3::1"), false);
+        let b = client_ip(&HeaderMap::new(), peer_v6("2001:db8:1:ffff:1111:2222:3333:4444"), false);
+        let other = client_ip(&HeaderMap::new(), peer_v6("2001:db8:2:2::1"), false);
         assert_eq!(a, b);
         assert_ne!(a, other);
+    }
+
+    #[test]
+    fn warns_about_a_proxy_only_when_one_seems_to_be_in_front() {
+        let fwd = forwarded("9.9.9.9");
+        assert!(should_warn_about_proxy(&fwd, peer("127.0.0.1"), false));
+        assert!(should_warn_about_proxy(&fwd, peer("192.168.1.5"), false));
+        assert!(!should_warn_about_proxy(&fwd, peer("127.0.0.1"), true), "already trusted");
+        assert!(!should_warn_about_proxy(&fwd, peer("8.8.8.8"), false), "a public client sending the header is just a client");
+        assert!(!should_warn_about_proxy(&HeaderMap::new(), peer("127.0.0.1"), false), "no header, no proxy");
     }
 
     #[test]

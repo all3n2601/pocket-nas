@@ -35,6 +35,30 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   bool _loggingOut = false;
+  bool _sessionEndedHandled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.onUnauthorized = _sessionEnded;
+  }
+
+  @override
+  void dispose() {
+    if (identical(widget.api.onUnauthorized, _sessionEnded)) {
+      widget.api.onUnauthorized = null;
+    }
+    super.dispose();
+  }
+
+  /// The server no longer knows this session (signed out elsewhere or expired): forget the
+  /// token and go back to sign-in rather than leaving screens full of errors.
+  Future<void> _sessionEnded() async {
+    if (_sessionEndedHandled || _loggingOut) return;
+    _sessionEndedHandled = true;
+    await widget.api.persistToken(null);
+    if (mounted) widget.onLoggedOut();
+  }
 
   Future<void> _logout() async {
     setState(() => _loggingOut = true);
