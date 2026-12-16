@@ -228,6 +228,22 @@ describe("Files", () => {
     expect(await screen.findByText("Too large.")).toBeInTheDocument();
   });
 
+  it("has a Trash button that opens the trash page", async () => {
+    list([entry("a.txt")]);
+    await renderFiles();
+    await screen.findByText("a.txt");
+    await userEvent.click(screen.getByRole("button", { name: "Trash" }));
+    expect(window.location.pathname).toBe("/trash");
+  });
+
+  it("shows the Trash button on read-only shares too", async () => {
+    getShares.mockResolvedValue([{ ...share, writable: false }]);
+    list([entry("a.txt")]);
+    await renderFiles();
+    await screen.findByText("a.txt");
+    expect(screen.getByRole("button", { name: "Trash" })).toBeInTheDocument();
+  });
+
   it("closes an open row menu with Escape", async () => {
     list([entry("a.txt")]);
     await renderFiles();

@@ -1,0 +1,15 @@
+.tr-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.tr-head button { display: inline-flex; align-items: center; gap: 0.4rem; }
+.tr-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); animation: rise-in 220ms var(--ease-out) backwards; }
+
+.tr-list { list-style: none; margin: 0; padding: 0.35rem; }
+.tr-row { display: flex; align-items: center; gap: 0.9rem; padding: 0.75rem 0.8rem; }
+.tr-row + .tr-row { border-top: 1px solid var(--line); }
+.tr-copy { display: grid; flex: 1; min-width: 0; }
+.tr-actions { display: inline-flex; align-items: center; gap: 0.4rem; flex: none; }
+.tr-actions button { display: inline-flex; align-items: center; gap: 0.35rem; }
+.tr-actions .ghost.danger { padding: 0.5rem; }
+@media (max-width: 560px) {
+  .tr-row { flex-wrap: wrap; }
+  .tr-actions { width: 100%; justify-content: flex-end; }
+}

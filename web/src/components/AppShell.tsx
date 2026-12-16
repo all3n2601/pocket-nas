@@ -25,7 +25,9 @@ const NAV: { href: string; label: string; icon: IconName }[] = [
 
 export function AppShell({ children, shares, activeShareId, onSelectShare, currentPath, onLogout }: Props) {
   const { theme, onToggleTheme, username } = useShell();
-  const path = currentPath.split("?")[0] ?? "/home";
+  // The trash page is reached from Files, so Files stays highlighted there.
+  const raw = currentPath.split("?")[0] ?? "/home";
+  const path = raw === "/trash" ? "/files" : raw;
 
   function go(event: MouseEvent<HTMLAnchorElement>, href: string) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;

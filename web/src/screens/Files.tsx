@@ -14,7 +14,7 @@ import { Icon } from "../art/Icon";
 import { EmptyFolder, OfflineShare } from "../art/Illustrations";
 import { AppShell } from "../components/AppShell";
 import type { FileEntry, Share } from "../types";
-import { isImageFilename, formatBytes, formatDate } from "../utils";
+import { isImageFilename, formatBytes, formatDate, navigate } from "../utils";
 import { Skeleton } from "../ui/Skeleton";
 import { FileThumb } from "./files/FileThumb";
 import { isVideoFilename, mediaUrl, readView, saveView, type ViewMode } from "./files/helpers";
@@ -498,6 +498,10 @@ export function Files({ onLogout }: Props) {
                   </button>
                 </>
               )}
+              <button type="button" className="tool" onClick={() => navigate("/trash")}>
+                <Icon name="trash" size={18} />
+                Trash
+              </button>
               <div className="view-toggle" role="group" aria-label="View">
                 <button type="button" aria-pressed={view === "grid"} className={view === "grid" ? "active" : ""} onClick={() => changeView("grid")}>
                   <Icon name="grid" size={16} />

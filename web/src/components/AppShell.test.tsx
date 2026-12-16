@@ -35,6 +35,12 @@ describe("AppShell", () => {
     expect(within(nav).getByRole("link", { name: /photos/i })).not.toHaveAttribute("aria-current");
   });
 
+  it("counts the trash page as part of Files", () => {
+    setup("/trash");
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    expect(within(nav).getByRole("link", { name: /files/i })).toHaveAttribute("aria-current", "page");
+  });
+
   it("navigates without a page load", async () => {
     setup("/home");
     await userEvent.click(screen.getByRole("link", { name: /settings/i }));
