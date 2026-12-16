@@ -11,27 +11,17 @@ import { Settings } from "./screens/Settings";
 import { applyTheme, readTheme, type ThemeName } from "./theme";
 import type { User } from "./types";
 import { replace } from "./utils";
+import { readRoute, type Route } from "./routes";
 
-export type Route = "/setup" | "/login" | "/home" | "/files" | "/library" | "/settings";
+export type { Route };
 
-function readRoute(): Route {
-  const p = window.location.pathname;
-  if (
-    p === "/setup" ||
-    p === "/login" ||
-    p === "/home" ||
-    p === "/files" ||
-    p === "/library" ||
-    p === "/settings"
-  ) {
-    return p;
-  }
-  return "/home";
+function currentRoute(): Route {
+  return readRoute(window.location.pathname);
 }
 
 export function App() {
   const [booting, setBooting] = useState(true);
-  const [route, setRoute] = useState<Route>(readRoute);
+  const [route, setRoute] = useState<Route>(currentRoute);
   const [user, setUser] = useState<User | null>(null);
   const [setupRequired, setSetupRequired] = useState(false);
   const [theme, setTheme] = useState<ThemeName>(readTheme);
@@ -43,7 +33,7 @@ export function App() {
   }
 
   const syncRoute = useCallback(() => {
-    setRoute(readRoute());
+    setRoute(currentRoute());
   }, []);
 
   useEffect(() => {
@@ -58,7 +48,7 @@ export function App() {
         const status = await getSetupStatus();
         if (cancelled) return;
         setSetupRequired(status.setup_required);
-        const path = readRoute();
+        const path = currentRoute();
 
         if (status.setup_required) {
           if (path !== "/setup") replace("/setup");

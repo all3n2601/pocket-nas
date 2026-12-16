@@ -34,3 +34,6 @@ client/**/flutter_export_environment.sh
 # Local IDE state
 .idea/
 *.iml
+.superpowers/
+web/test-results/
+web/playwright-report/
