@@ -42,3 +42,15 @@
 .switch.on { background: var(--accent); border-color: var(--accent); }
 .switch.on .switch-thumb { transform: translateX(18px); background: #fff; }
 .switch:hover:not(:disabled) { border-color: var(--accent); }
+
+/* Devices */
+.dv-panel { display: grid; gap: 2rem; max-width: 720px; }
+.dv-section h2 { font-size: 1.05rem; margin-bottom: 0.8rem; }
+.dv-list { list-style: none; margin: 0; padding: 0.35rem; }
+.dv-row { display: flex; align-items: center; gap: 0.9rem; padding: 0.7rem 0.75rem; }
+.dv-list li + li, .dv-row + .dv-row { border-top: 1px solid var(--line); }
+.dv-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); flex: none; }
+.dv-copy { display: grid; flex: 1; min-width: 0; }
+.dv-all { margin-top: 0.9rem; }
+.dv-confirm { margin-top: 0.9rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); animation: rise-in 220ms var(--ease-out) backwards; }
+.dv-confirm p { margin-bottom: 0.75rem; }

@@ -14,6 +14,8 @@ vi.mock("../api", async (orig) => ({
   postShare: vi.fn(),
   putBackupSettings: vi.fn(),
   postLogout: vi.fn(),
+  getSessions: vi.fn(),
+  getBackupDevices: vi.fn(),
 }));
 
 const getShares = vi.mocked(api.getShares);
@@ -111,6 +113,16 @@ describe("Settings", () => {
     await renderSettings();
     await userEvent.click(screen.getByRole("switch", { name: /allow writes for media/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Share is busy.");
+  });
+
+  it("has a Devices tab that opens the devices panel", async () => {
+    vi.mocked(api.getSessions).mockResolvedValue([
+      { id: "s1", device_name: "Chrome on macOS", ip: "1.2.3.4", created_at: "2026-05-01T10:00:00Z", last_seen_at: "2026-05-01T10:00:00Z", current: true },
+    ]);
+    vi.mocked(api.getBackupDevices).mockResolvedValue([]);
+    await renderSettings();
+    await userEvent.click(screen.getByRole("tab", { name: /devices/i }));
+    expect(await screen.findByText("This device")).toBeInTheDocument();
   });
 
   it("signs out from the account tab", async () => {

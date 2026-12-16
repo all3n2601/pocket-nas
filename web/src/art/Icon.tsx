@@ -1,7 +1,7 @@
 export const ICON_NAMES = [
   "disk", "folder", "photo", "settings", "lock", "check", "more", "download", "rename",
   "trash", "upload", "sun", "moon", "plus", "home", "grid", "list", "search", "close",
-  "chevron-right", "chevron-down", "logout", "warning", "cloud",
+  "chevron-right", "chevron-down", "logout", "warning", "cloud", "monitor", "phone", "undo",
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];
@@ -74,6 +74,12 @@ function glyph(name: IconName) {
       return <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" />;
     case "warning":
       return <path d="M12 4 3 19h18L12 4ZM12 10v4M12 17h.01" />;
+    case "monitor":
+      return (<><rect x="3" y="4" width="18" height="12" rx="2.5" /><path d="M8 20h8M12 16v4" /></>);
+    case "phone":
+      return (<><rect x="7" y="3" width="10" height="18" rx="2.5" /><path d="M11 18h2" /></>);
+    case "undo":
+      return <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />;
     case "cloud":
       return <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.25 4.25 0 0 1 17.5 18H7Z" />;
   }

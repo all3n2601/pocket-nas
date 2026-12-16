@@ -12,6 +12,7 @@ import {
 import { AppShell } from "../components/AppShell";
 import { Icon } from "../art/Icon";
 import { Switch } from "../ui/Switch";
+import { DevicesPanel } from "./settings/DevicesPanel";
 import type { Share } from "../types";
 import { navigate } from "../utils";
 import "./settings.css";
@@ -35,7 +36,7 @@ export function Settings({ username, onLogout }: Props) {
   const [renameValue, setRenameValue] = useState("");
   const [menuId, setMenuId] = useState<number | null>(null);
   const [menuConfirm, setMenuConfirm] = useState(false);
-  const [section, setSection] = useState<"shares" | "backup" | "account">("shares");
+  const [section, setSection] = useState<"shares" | "backup" | "devices" | "account">("shares");
   const [adding, setAdding] = useState(false);
 
   async function refresh() {
@@ -178,6 +179,7 @@ export function Settings({ username, onLogout }: Props) {
   const tabs = [
     { id: "shares" as const, icon: "folder" as const, title: "Shares", sub: shares.length === 0 ? "None yet" : `${shares.length} shared` },
     { id: "backup" as const, icon: "photo" as const, title: "Backup", sub: backupShare ? `${backupShare.name} / ${backupFolder}` : "Not set" },
+    { id: "devices" as const, icon: "monitor" as const, title: "Devices", sub: "Sign-ins and phones" },
     { id: "account" as const, icon: "lock" as const, title: "Account", sub: username },
   ];
 
@@ -385,6 +387,8 @@ export function Settings({ username, onLogout }: Props) {
             </button>
           </form>
         )}
+
+        {section === "devices" && <DevicesPanel />}
 
         {section === "account" && (
           <section className="st-sheet card">
