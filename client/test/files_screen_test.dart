@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hearth/screens/files_screen.dart';
+import 'package:hearth/screens/housekeeping_screen.dart';
 import 'package:hearth/screens/search_screen.dart';
 import 'package:hearth/screens/video_player_screen.dart';
 import 'package:hearth/services/video_backend.dart';
@@ -73,6 +74,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SearchScreen), findsNothing);
     expect(paths, ['2:Reports']);
+  });
+
+  testWidgets('the Tidy up icon opens the housekeeping screen', (tester) async {
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': []}),
+      'GET /api/v1/housekeeping/summary': json({'files': 0, 'bytes': 0, 'by_kind': [], 'shares': []}),
+    });
+    phoneSize(tester);
+    reduceMotion(tester);
+    await tester.pumpWidget(app(Scaffold(body: FilesScreen(api: h.api))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Tidy up'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HousekeepingScreen), findsOneWidget);
   });
 
   testWidgets('a file result opens the folder that holds it', (tester) async {

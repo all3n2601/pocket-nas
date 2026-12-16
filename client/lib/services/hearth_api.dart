@@ -417,7 +417,16 @@ class HearthApi {
   }
 
   /// Searches names and indexed text. Only filters that are set are sent.
-  Future<SearchPage> search({String q = '', String type = 'all', String? after, int? shareId, int offset = 0}) async {
+  Future<SearchPage> search({
+    String q = '',
+    String type = 'all',
+    String? after,
+    int? shareId,
+    int offset = 0,
+    String sort = 'modified',
+    int? minSize,
+    String? before,
+  }) async {
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         '$baseUrl/api/v1/search',
@@ -427,9 +436,62 @@ class HearthApi {
           if (after != null) 'after': after,
           if (shareId != null) 'share_id': shareId,
           if (offset > 0) 'offset': offset,
+          if (sort != 'modified') 'sort': sort,
+          if (minSize != null) 'min_size': minSize,
+          if (before != null) 'before': before,
         },
       );
       return SearchPage.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<StorageSummary> storageSummary() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/housekeeping/summary');
+      return StorageSummary.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<List<JunkGroup>> junk() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/housekeeping/junk');
+      return (response.data!['groups'] as List<dynamic>).map((e) => JunkGroup.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<DuplicateReport> duplicates() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/housekeeping/duplicates');
+      return DuplicateReport.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  Future<void> startDuplicateScan() async {
+    try {
+      await _dio.post<void>('$baseUrl/api/v1/housekeeping/duplicates/scan');
+    } on DioException catch (e) {
+      throw HearthApiException.fromDio(e);
+    }
+  }
+
+  /// Moves the items to the trash. Items that could not be moved come back in `failed`.
+  Future<CleanResult> cleanItems(List<({int shareId, String path})> items) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/housekeeping/clean',
+        data: {
+          'items': [for (final item in items) {'share_id': item.shareId, 'path': item.path}],
+        },
+      );
+      return CleanResult.fromJson(response.data!);
     } on DioException catch (e) {
       throw HearthApiException.fromDio(e);
     }
