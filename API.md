@@ -481,6 +481,57 @@ Newest first. `size` is the byte total (recursive for folders). Items of shares 
 
 `200` `{ "deleted": 3 }` permanently removes every item it can. Items on read-only or offline shares are left alone and not counted.
 
+## Search and index
+
+The server keeps an index of every file and folder in every online share (never `.hearth-trash`, never symbolic links) so they can be searched by name and, for text files, by contents. The index rescans every 10 minutes and shortly after any change made through this API, so files changed directly on the disk appear within minutes. Text is indexed only for `.txt .md .csv .json .log .rs .js .ts .py .html .css .xml .yaml .yml .toml .ini .sh` files up to 1 MiB (the first 256 KiB, and only when valid UTF-8). An offline share keeps its last known entries.
+
+### `GET /api/v1/search`
+
+Query parameters, all optional:
+
+| name | meaning |
+|---|---|
+| `q` | Words to find. Each word is a prefix match on a name or on indexed text, and all must match. Only letters and digits count; quotes, operators and punctuation are ignored. Empty or unusable: list files instead (below). |
+| `type` | `all` (default), `folder`, `image`, `video`, `audio`, `doc`, `sheet`, `archive`, `code` or `other`. Anything else: `400`. |
+| `share_id` | Only this share. |
+| `after` | `YYYY-MM-DD`: modified at or after the start of that day (UTC). |
+| `before` | `YYYY-MM-DD`: modified before the start of that day (UTC). |
+| `limit` | 1 to 200, default 50. |
+| `offset` | Default 0. |
+
+An invalid date is `400`. With words, results are ranked by relevance (a name match outranks a text match), then newest first, and folders are included. Without words, results are files only (folders only for `type=folder`), newest first: this is the "Recent" list.
+
+`200`:
+
+```json
+{
+  "results": [
+    {
+      "share_id": 1,
+      "share_name": "Media",
+      "path": "Notes/ideas.md",
+      "name": "ideas.md",
+      "is_dir": false,
+      "size": 40,
+      "modified_at": "2026-12-16T10:00:00Z",
+      "kind": "doc",
+      "snippet": "the \u0002quarterly\u0003 budget review"
+    }
+  ],
+  "has_more": false
+}
+```
+
+`snippet` is `null` unless indexed text matched. Matches are wrapped in U+0002 before and U+0003 after; clients split on them and must not render the text as HTML.
+
+### `GET /api/v1/index/status`
+
+`200` `{"files": 1234, "scanned_at": "2026-12-16T10:00:00Z", "scanning": false}`. `scanned_at` is `null` until the first scan after the server starts.
+
+### `POST /api/v1/index/rescan`
+
+Scans every online share now and waits for it to finish. `200` with the same body as the status. Useful after changing files directly on the disk.
+
 ## Photo backup
 
 Files land on the backup share at:

@@ -16,6 +16,7 @@ mod index;
 mod paths;
 mod range;
 mod ratelimit;
+mod search;
 mod sessions;
 mod trash;
 mod uploads;
@@ -168,6 +169,9 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/trash", get(trash::list).delete(trash::empty))
         .route("/api/v1/trash/{id}", delete(trash::delete_one))
         .route("/api/v1/trash/{id}/restore", post(trash::restore))
+        .route("/api/v1/search", get(search::search))
+        .route("/api/v1/index/status", get(search::index_status))
+        .route("/api/v1/index/rescan", post(search::rescan))
         .route("/api/v1/disks", get(disks::list))
         .route("/api/v1/shares", get(files::list_shares).post(files::create_share))
         .route(

@@ -1315,3 +1315,243 @@ async fn webm_and_m4v_have_video_types() {
     assert_eq!(header(&get_clip(&server, None, &[], "a.webm").await, "content-type"), "video/webm");
     assert_eq!(header(&get_clip(&server, None, &[], "b.m4v").await, "content-type"), "video/x-m4v");
 }
+
+// ---- Search and index ----
+
+async fn rescan(server: &Running) -> serde_json::Value {
+    let response = server.client.post(format!("{}/api/v1/index/rescan", server.base)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    response.json().await.unwrap()
+}
+
+async fn search_raw(server: &Running, params: &[(&str, &str)]) -> reqwest::Response {
+    server.client.get(format!("{}/api/v1/search", server.base)).query(params).send().await.unwrap()
+}
+
+async fn search(server: &Running, params: &[(&str, &str)]) -> serde_json::Value {
+    let response = search_raw(server, params).await;
+    assert_eq!(response.status(), 200, "{params:?}");
+    response.json().await.unwrap()
+}
+
+fn names(body: &serde_json::Value) -> Vec<String> {
+    body["results"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap().to_string()).collect()
+}
+
+fn set_mtime(path: &std::path::Path, secs_since_epoch: u64) {
+    let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs_since_epoch)).unwrap();
+}
+
+/// A share with a few known files, already indexed.
+async fn indexed_server() -> (tempfile::TempDir, Running) {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::create_dir_all(share.join("Reports")).unwrap();
+    std::fs::create_dir_all(share.join("Notes")).unwrap();
+    std::fs::write(share.join("Reports/budget-2023.csv"), "item,cost\nrent,1200\n").unwrap();
+    std::fs::write(share.join("Notes/ideas.md"), "the quarterly budget review is on friday").unwrap();
+    std::fs::write(share.join("photo.png"), b"not really a png").unwrap();
+    rescan(&server).await;
+    (dir, server)
+}
+
+#[tokio::test]
+async fn search_finds_by_name_prefix() {
+    let (_dir, server) = indexed_server().await;
+    let body = search(&server, &[("q", "budg")]).await;
+    let found = names(&body);
+    assert!(found.contains(&"budget-2023.csv".to_string()) && found.contains(&"ideas.md".to_string()), "{found:?}");
+    let hit = body["results"].as_array().unwrap().iter().find(|r| r["name"] == "budget-2023.csv").unwrap();
+    assert_eq!(hit["path"], "Reports/budget-2023.csv");
+    assert_eq!(hit["share_id"], 1);
+    assert_eq!(hit["share_name"], "Media");
+    assert_eq!(hit["kind"], "sheet");
+    assert_eq!(hit["is_dir"], false);
+    assert!(hit["size"].as_u64().unwrap() > 0);
+    assert!(hit["modified_at"].as_str().unwrap().ends_with('Z'));
+}
+
+#[tokio::test]
+async fn search_finds_content_with_snippet() {
+    let (_dir, server) = indexed_server().await;
+    let body = search(&server, &[("q", "quarterly")]).await;
+    assert_eq!(names(&body), vec!["ideas.md"]);
+    let snippet = body["results"][0]["snippet"].as_str().unwrap();
+    assert!(snippet.contains("\u{2}quarterly\u{3}"), "{snippet:?}");
+}
+
+#[tokio::test]
+async fn a_name_only_match_has_no_snippet() {
+    let (_dir, server) = indexed_server().await;
+    let body = search(&server, &[("q", "photo")]).await;
+    assert_eq!(names(&body), vec!["photo.png"]);
+    assert!(body["results"][0]["snippet"].is_null());
+}
+
+#[tokio::test]
+async fn name_match_outranks_content_match() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("notes.txt"), "budget budget budget budget budget").unwrap();
+    std::fs::write(share.join("budget.txt"), "x").unwrap();
+    rescan(&server).await;
+    assert_eq!(names(&search(&server, &[("q", "budget")]).await), vec!["budget.txt", "notes.txt"]);
+}
+
+#[tokio::test]
+async fn type_filter() {
+    let (_dir, server) = indexed_server().await;
+    assert_eq!(names(&search(&server, &[("q", "photo"), ("type", "image")]).await), vec!["photo.png"]);
+    assert!(names(&search(&server, &[("q", "photo"), ("type", "doc")]).await).is_empty());
+    let folders = names(&search(&server, &[("type", "folder")]).await);
+    assert!(folders.contains(&"Reports".to_string()) && folders.contains(&"Notes".to_string()));
+    assert!(search_raw(&server, &[("type", "nonsense")]).await.status() == 400);
+}
+
+#[tokio::test]
+async fn share_filter() {
+    let (dir, server) = indexed_server().await;
+    let second = dir.path().join("share2");
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(second.join("budget-second.txt"), "x").unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "Second", "path": second, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201, "{}", created.text().await.unwrap());
+    rescan(&server).await;
+    assert_eq!(names(&search(&server, &[("q", "budget-second")]).await), vec!["budget-second.txt"]);
+    let only_first = names(&search(&server, &[("q", "budg"), ("share_id", "1")]).await);
+    assert!(!only_first.contains(&"budget-second.txt".to_string()));
+    assert_eq!(names(&search(&server, &[("q", "budg"), ("share_id", "2")]).await), vec!["budget-second.txt"]);
+}
+
+#[tokio::test]
+async fn date_filters() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("old.txt"), "x").unwrap();
+    std::fs::write(share.join("new.txt"), "x").unwrap();
+    set_mtime(&share.join("old.txt"), 1_578_657_600); // 2020-01-10T12:00:00Z
+    rescan(&server).await;
+    assert_eq!(names(&search(&server, &[("after", "2025-01-01")]).await), vec!["new.txt"]);
+    assert_eq!(names(&search(&server, &[("before", "2025-01-01")]).await), vec!["old.txt"]);
+    assert_eq!(names(&search(&server, &[("after", "2020-01-10"), ("before", "2020-01-11")]).await), vec!["old.txt"]);
+    assert!(names(&search(&server, &[("before", "2020-01-10")]).await).is_empty());
+    assert!(names(&search(&server, &[("after", "2020-01-11"), ("before", "2025-01-01")]).await).is_empty());
+    for bad in ["yesterday", "2020-13-01", "2020/01/01", ""] {
+        if bad.is_empty() {
+            continue;
+        }
+        assert_eq!(search_raw(&server, &[("after", bad)]).await.status(), 400, "{bad}");
+        assert_eq!(search_raw(&server, &[("before", bad)]).await.status(), 400, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn empty_query_is_recent_files_only_newest_first() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::create_dir_all(share.join("folder")).unwrap();
+    for (name, secs) in [("a.txt", 1_600_000_000u64), ("b.txt", 1_700_000_000), ("c.txt", 1_650_000_000)] {
+        std::fs::write(share.join(name), "x").unwrap();
+        set_mtime(&share.join(name), secs);
+    }
+    rescan(&server).await;
+    assert_eq!(names(&search(&server, &[]).await), vec!["b.txt", "c.txt", "a.txt"]);
+    assert_eq!(names(&search(&server, &[("q", "   ")]).await), vec!["b.txt", "c.txt", "a.txt"]);
+}
+
+#[tokio::test]
+async fn pagination_has_more_is_exact() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for i in 0..5 {
+        std::fs::write(share.join(format!("f{i}.txt")), "x").unwrap();
+    }
+    rescan(&server).await;
+    let full = search(&server, &[("limit", "5")]).await;
+    assert_eq!((full["results"].as_array().unwrap().len(), full["has_more"].as_bool().unwrap()), (5, false));
+    let part = search(&server, &[("limit", "4")]).await;
+    assert_eq!((part["results"].as_array().unwrap().len(), part["has_more"].as_bool().unwrap()), (4, true));
+    let rest = search(&server, &[("limit", "4"), ("offset", "4")]).await;
+    assert_eq!((rest["results"].as_array().unwrap().len(), rest["has_more"].as_bool().unwrap()), (1, false));
+}
+
+#[tokio::test]
+async fn limit_is_capped_at_200() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for i in 0..230 {
+        std::fs::write(share.join(format!("n{i:03}.txt")), "x").unwrap();
+    }
+    rescan(&server).await;
+    let body = search(&server, &[("limit", "5000")]).await;
+    assert_eq!(body["results"].as_array().unwrap().len(), 200);
+    assert_eq!(body["has_more"], true);
+}
+
+#[tokio::test]
+async fn hostile_queries_are_safe() {
+    let (_dir, server) = indexed_server().await;
+    let long = "a".repeat(5000);
+    for q in ["\"", "*", "NEAR(", ")", "a OR", "\"unterminated", "😀", long.as_str(), "budget AND", "col:budget", "- budget", "^budget"] {
+        let response = search_raw(&server, &[("q", q)]).await;
+        assert_eq!(response.status(), 200, "{q:?}");
+    }
+    // An operator-looking word is just a word.
+    assert_eq!(names(&search(&server, &[("q", "budget OR zzzz")]).await), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn search_requires_login() {
+    let (_dir, server) = indexed_server().await;
+    let anon = reqwest::Client::new();
+    assert_eq!(anon.get(format!("{}/api/v1/search", server.base)).send().await.unwrap().status(), 401);
+    assert_eq!(anon.get(format!("{}/api/v1/index/status", server.base)).send().await.unwrap().status(), 401);
+    assert_eq!(anon.post(format!("{}/api/v1/index/rescan", server.base)).send().await.unwrap().status(), 401);
+}
+
+#[tokio::test]
+async fn deleted_file_disappears_after_rescan() {
+    let (_dir, server) = indexed_server().await;
+    assert_eq!(delete_path(&server, "photo.png").await.status(), 204);
+    rescan(&server).await;
+    assert!(names(&search(&server, &[("q", "photo")]).await).is_empty());
+}
+
+#[tokio::test]
+async fn status_and_rescan() {
+    let (dir, server) = fresh_server().await;
+    let before: serde_json::Value = server.client.get(format!("{}/api/v1/index/status", server.base)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(before["files"], 0);
+    assert!(before["scanned_at"].is_null());
+    assert_eq!(before["scanning"], false);
+    std::fs::write(share_dir(&dir).join("a.txt"), "x").unwrap();
+    let after = rescan(&server).await;
+    assert_eq!(after["files"], 1);
+    assert!(after["scanned_at"].is_string());
+    assert_eq!(after["scanning"], false);
+}
+
+#[tokio::test]
+async fn rescan_picks_up_outside_changes() {
+    let (dir, server) = indexed_server().await;
+    std::fs::write(share_dir(&dir).join("brand-new.txt"), "hello").unwrap();
+    assert!(names(&search(&server, &[("q", "brand")]).await).is_empty(), "not indexed until a scan runs");
+    rescan(&server).await;
+    assert_eq!(names(&search(&server, &[("q", "brand")]).await), vec!["brand-new.txt"]);
+}
+
+#[tokio::test]
+async fn index_survives_missing_share_root() {
+    let (dir, server) = indexed_server().await;
+    let away = dir.path().join("share-away");
+    std::fs::rename(share_dir(&dir), &away).unwrap();
+    rescan(&server).await;
+    assert!(names(&search(&server, &[("q", "budg")]).await).contains(&"budget-2023.csv".to_string()));
+}
