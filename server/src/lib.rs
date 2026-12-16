@@ -14,6 +14,7 @@ mod error;
 mod files;
 mod paths;
 mod ratelimit;
+mod sessions;
 mod uploads;
 mod web;
 

@@ -27,6 +27,8 @@ pub struct UserOut {
 pub struct SetupRequest {
     pub username: String,
     pub password: String,
+    #[serde(default)]
+    pub device_name: Option<String>,
     pub shares: Vec<SetupShare>,
     pub backup: SetupBackup,
 }
@@ -48,6 +50,8 @@ pub struct SetupBackup {
 pub struct LoginRequest {
     pub username: String,
     pub password: String,
+    #[serde(default)]
+    pub device_name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -140,26 +144,28 @@ pub fn bearer_token(headers: &HeaderMap) -> Option<String> {
 }
 
 pub fn require(state: &AppState, headers: &HeaderMap) -> Result<UserOut, ApiError> {
+    require_session(state, headers).map(|(user, _)| user)
+}
+
+/// Like [`require`], also returning the hash of the session token that was presented.
+pub fn require_session(state: &AppState, headers: &HeaderMap) -> Result<(UserOut, String), ApiError> {
     let cookie = session_cookie(headers);
     let bearer = bearer_token(headers);
     if cookie.is_none() && bearer.is_none() {
         return Err(ApiError::unauthorized());
     }
-    let user = state.with_conn(|conn| {
+    let found = state.with_conn(|conn| {
         let now = db::now_rfc3339();
-        if let Some(token) = &bearer {
-            if let Some((id, username)) = db::find_session_user(conn, &token_hash(token), &now)? {
-                return Ok(Some(UserOut { id, username }));
-            }
-        }
-        if let Some(token) = &cookie {
-            if let Some((id, username)) = db::find_session_user(conn, &token_hash(token), &now)? {
-                return Ok(Some(UserOut { id, username }));
+        for token in bearer.iter().chain(cookie.iter()) {
+            let hash = token_hash(token);
+            if let Some((id, username)) = db::find_session_user(conn, &hash, &now)? {
+                let _ = db::touch_session(conn, &hash, &now);
+                return Ok(Some((UserOut { id, username }, hash)));
             }
         }
         Ok(None)
     })?;
-    user.ok_or_else(ApiError::unauthorized)
+    found.ok_or_else(ApiError::unauthorized)
 }
 
 fn auth_response(status: StatusCode, token: &str, user: UserOut) -> Response {
@@ -175,10 +181,32 @@ fn auth_response(status: StatusCode, token: &str, user: UserOut) -> Response {
         .into_response()
 }
 
-fn issue_session(conn: &rusqlite::Connection, user_id: i64) -> Result<String, ApiError> {
+/// Name, user agent and address for a new session. A usable `device_name` from the
+/// client wins; otherwise the label comes from the `User-Agent`.
+struct NewSession {
+    device_name: String,
+    user_agent: String,
+    ip: String,
+}
+
+fn new_session_info(device_name: Option<&str>, headers: &HeaderMap, ip: String) -> NewSession {
+    let user_agent: String = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .chars()
+        .take(300)
+        .collect();
+    let device_name = crate::sessions::clean_device_name(device_name)
+        .unwrap_or_else(|| crate::sessions::label_from_user_agent(&user_agent));
+    NewSession { device_name, user_agent, ip }
+}
+
+fn issue_session(conn: &rusqlite::Connection, user_id: i64, info: &NewSession) -> Result<String, ApiError> {
     let token = random_hex(32);
     let now = db::now_rfc3339();
-    db::insert_session(conn, &token_hash(&token), user_id, &now, &db::expires_rfc3339())?;
+    let meta = db::SessionMeta { device_name: &info.device_name, user_agent: &info.user_agent, ip: &info.ip };
+    db::insert_session(conn, &token_hash(&token), user_id, &now, &db::expires_rfc3339(), &meta)?;
     Ok(token)
 }
 
@@ -220,8 +248,15 @@ fn prepare_shares(shares: &[SetupShare]) -> Result<Vec<PreparedShare>, ApiError>
 
 pub async fn setup(
     State(state): State<AppState>,
+    Peer(peer): Peer,
+    headers: HeaderMap,
     AppJson(body): AppJson<SetupRequest>,
 ) -> Result<Response, ApiError> {
+    let info = new_session_info(
+        body.device_name.as_deref(),
+        &headers,
+        client_ip(&headers, peer, state.trust_proxy),
+    );
     let username = validate_username(&body.username)?;
     validate_password(&body.password)?;
     let shares = prepare_shares(&body.shares)?;
@@ -268,7 +303,7 @@ pub async fn setup(
             .ok_or_else(ApiError::internal)?;
         db::set_setting(&tx, "backup_share_id", &share_id.to_string())?;
         db::set_setting(&tx, "backup_folder", &folder)?;
-        let token = issue_session(&tx, user_id)?;
+        let token = issue_session(&tx, user_id, &info)?;
         tx.commit().map_err(crate::error::db_err)?;
         Ok((
             token,
@@ -331,7 +366,7 @@ pub async fn login(
     AppJson(body): AppJson<LoginRequest>,
 ) -> Result<Response, ApiError> {
     let username = body.username.trim().to_string();
-    let password = body.password;
+    let password = body.password.clone();
     let ip = client_ip(&headers, peer, state.trust_proxy);
     if let Err(retry_after) = state.limiter.check(&username, &ip, unix_now()) {
         return Err(ApiError::too_many(retry_after));
@@ -349,7 +384,8 @@ pub async fn login(
         return Err(ApiError::invalid_credentials());
     };
     state.limiter.record_success(&username);
-    let token = state.with_conn(|conn| issue_session(conn, user.id))?;
+    let info = new_session_info(body.device_name.as_deref(), &headers, ip);
+    let token = state.with_conn(|conn| issue_session(conn, user.id, &info))?;
     Ok(auth_response(
         StatusCode::OK,
         &token,

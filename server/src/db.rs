@@ -73,6 +73,35 @@ pub fn format_system_time(time: std::time::SystemTime) -> String {
     dt.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
+/// Additive upgrades for databases created by older versions.
+fn migrate(conn: &Connection) -> Result<(), ApiError> {
+    let columns: Vec<String> = conn
+        .prepare("PRAGMA table_info(sessions)")
+        .map_err(db_err)?
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)?;
+    for (name, ddl) in [
+        ("id", "ALTER TABLE sessions ADD COLUMN id TEXT"),
+        ("device_name", "ALTER TABLE sessions ADD COLUMN device_name TEXT NOT NULL DEFAULT 'Unknown device'"),
+        ("user_agent", "ALTER TABLE sessions ADD COLUMN user_agent TEXT NOT NULL DEFAULT ''"),
+        ("ip", "ALTER TABLE sessions ADD COLUMN ip TEXT NOT NULL DEFAULT ''"),
+        ("last_seen_at", "ALTER TABLE sessions ADD COLUMN last_seen_at TEXT"),
+    ] {
+        if !columns.iter().any(|c| c == name) {
+            conn.execute(ddl, []).map_err(db_err)?;
+        }
+    }
+    conn.execute("UPDATE sessions SET id = lower(hex(randomblob(8))) WHERE id IS NULL OR id = ''", [])
+        .map_err(db_err)?;
+    conn.execute("UPDATE sessions SET last_seen_at = created_at WHERE last_seen_at IS NULL", [])
+        .map_err(db_err)?;
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_id ON sessions(id)", [])
+        .map_err(db_err)?;
+    Ok(())
+}
+
 pub fn open(path: impl AsRef<Path>) -> Result<Connection, ApiError> {
     let conn = Connection::open(path).map_err(db_err)?;
     conn.busy_timeout(Duration::from_secs(5)).map_err(db_err)?;
@@ -81,6 +110,7 @@ pub fn open(path: impl AsRef<Path>) -> Result<Connection, ApiError> {
     conn.pragma_update(None, "foreign_keys", "ON")
         .map_err(db_err)?;
     conn.execute_batch(SCHEMA).map_err(db_err)?;
+    migrate(&conn)?;
     Ok(conn)
 }
 
@@ -157,16 +187,41 @@ pub fn find_user(conn: &Connection, username: &str) -> Result<Option<UserRecord>
     .map_err(db_err)
 }
 
+/// Who and where a session was opened from.
+pub struct SessionMeta<'a> {
+    pub device_name: &'a str,
+    pub user_agent: &'a str,
+    pub ip: &'a str,
+}
+
 pub fn insert_session(
     conn: &Connection,
     token_hash: &str,
     user_id: i64,
     created_at: &str,
     expires_at: &str,
+    meta: &SessionMeta,
 ) -> Result<(), ApiError> {
+    let mut id = [0u8; 8];
+    getrandom::getrandom(&mut id).map_err(|_| ApiError::internal())?;
     conn.execute(
-        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
-        params![token_hash, user_id, created_at, expires_at],
+        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, id, device_name, user_agent, ip, last_seen_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?3)",
+        params![token_hash, user_id, created_at, expires_at, hex::encode(id), meta.device_name, meta.user_agent, meta.ip],
+    )
+    .map_err(db_err)?;
+    Ok(())
+}
+
+/// Records activity, at most once a minute per session.
+pub fn touch_session(conn: &Connection, token_hash: &str, now: &str) -> Result<(), ApiError> {
+    let Ok(parsed) = DateTime::parse_from_rfc3339(now) else {
+        return Ok(());
+    };
+    let cutoff = (parsed - chrono::Duration::seconds(60)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    conn.execute(
+        "UPDATE sessions SET last_seen_at = ?1 WHERE token_hash = ?2 AND (last_seen_at IS NULL OR last_seen_at <= ?3)",
+        params![now, token_hash, cutoff],
     )
     .map_err(db_err)?;
     Ok(())
@@ -458,4 +513,92 @@ pub fn list_assets(conn: &Connection) -> Result<Vec<BackupAsset>, ApiError> {
 pub fn begin_immediate(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, ApiError> {
     conn.transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(db_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_db() -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hearth.db");
+        (dir, path)
+    }
+
+    #[test]
+    fn migrate_upgrades_an_old_database() {
+        let (_dir, path) = temp_db();
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+                 CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+                 INSERT INTO users VALUES (1, 'ada', 'x', '2026-01-01T00:00:00Z');
+                 INSERT INTO sessions VALUES ('old-hash', 1, '2026-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
+                 INSERT INTO sessions VALUES ('old-hash-2', 1, '2026-01-02T00:00:00Z', '2099-01-01T00:00:00Z');",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let rows: Vec<(String, String, String)> = conn
+            .prepare("SELECT id, device_name, last_seen_at FROM sessions ORDER BY created_at")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        for (id, name, seen) in &rows {
+            assert_eq!(id.len(), 16);
+            assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
+            assert_eq!(name, "Unknown device");
+            assert!(!seen.is_empty());
+        }
+        assert_ne!(rows[0].0, rows[1].0, "ids must be unique");
+        assert_eq!(
+            find_session_user(&conn, "old-hash", "2026-06-01T00:00:00Z").unwrap(),
+            Some((1, "ada".to_string()))
+        );
+    }
+
+    #[test]
+    fn open_twice_is_harmless() {
+        let (_dir, path) = temp_db();
+        drop(open(&path).unwrap());
+        drop(open(&path).unwrap());
+    }
+
+    fn last_seen(conn: &Connection, hash: &str) -> String {
+        conn.query_row("SELECT last_seen_at FROM sessions WHERE token_hash = ?1", [hash], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn touch_session_is_throttled_to_once_a_minute() {
+        let (_dir, path) = temp_db();
+        let conn = open(&path).unwrap();
+        insert_user(&conn, "ada", "x", "2026-01-01T00:00:00Z").unwrap();
+        let meta = SessionMeta { device_name: "Pixel 8", user_agent: "ua", ip: "10.0.0.2" };
+        insert_session(&conn, "h1", 1, "2026-01-01T00:00:00Z", "2099-01-01T00:00:00Z", &meta).unwrap();
+        assert_eq!(last_seen(&conn, "h1"), "2026-01-01T00:00:00Z");
+        touch_session(&conn, "h1", "2026-01-01T00:00:10Z").unwrap();
+        assert_eq!(last_seen(&conn, "h1"), "2026-01-01T00:00:00Z", "10 seconds later must not write");
+        touch_session(&conn, "h1", "2026-01-01T00:01:01Z").unwrap();
+        assert_eq!(last_seen(&conn, "h1"), "2026-01-01T00:01:01Z");
+    }
+
+    #[test]
+    fn new_sessions_store_their_metadata() {
+        let (_dir, path) = temp_db();
+        let conn = open(&path).unwrap();
+        insert_user(&conn, "ada", "x", "2026-01-01T00:00:00Z").unwrap();
+        let meta = SessionMeta { device_name: "Pixel 8", user_agent: "agent", ip: "10.0.0.2" };
+        insert_session(&conn, "h1", 1, "2026-01-01T00:00:00Z", "2099-01-01T00:00:00Z", &meta).unwrap();
+        let (id, name, ua, ip): (String, String, String, String) = conn
+            .query_row("SELECT id, device_name, user_agent, ip FROM sessions WHERE token_hash = 'h1'", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .unwrap();
+        assert_eq!(id.len(), 16);
+        assert_eq!((name.as_str(), ua.as_str(), ip.as_str()), ("Pixel 8", "agent", "10.0.0.2"));
+    }
 }

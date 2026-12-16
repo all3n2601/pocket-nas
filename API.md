@@ -66,7 +66,12 @@ CREATE TABLE sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL,
   created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  id TEXT UNIQUE,                -- 16 hex chars, public handle (never authenticates)
+  device_name TEXT NOT NULL DEFAULT 'Unknown device',
+  user_agent TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  last_seen_at TEXT
 );
 
 CREATE TABLE shares (
@@ -224,6 +229,8 @@ Rules:
 ```
 
 `200` with the same auth object and the cookie. Unknown user or wrong password: `401` `{"error":"invalid credentials"}` (same body either way).
+
+`device_name` (optional, string) names this device in the session list: trimmed, 1 to 64 characters, no control characters. When it is missing or invalid the server derives a label such as "Chrome on macOS" from `User-Agent`. `POST /api/v1/setup` accepts the same field.
 
 **Lockout.** A failed login (wrong password or unknown user) counts against the lowercased username and against the client address. 5 failures lock that username for 15 minutes from the failure that triggered the lock. 20 failures from one address block that address for 15 minutes. A successful login clears the username's counter (not the address's). While locked the server answers `429` `{"error":"too many attempts","retry_after_seconds":N}` with a `Retry-After: N` header, even when the password is right. Counters live in memory and reset when the server restarts. The client address is the TCP peer; `X-Forwarded-For` (first entry) is used only when the environment variable `HEARTH_TRUST_PROXY=1` is set. Unknown usernames are checked against a dummy hash so timing does not reveal whether an account exists.
 
