@@ -12,6 +12,7 @@ mod db;
 mod disks;
 mod error;
 mod files;
+mod index;
 mod paths;
 mod range;
 mod ratelimit;
@@ -33,6 +34,7 @@ pub struct AppState {
     trust_proxy: bool,
     restore_lock: Arc<Mutex<()>>,
     proxy_warned: Arc<std::sync::atomic::AtomicBool>,
+    index: Arc<index::IndexRuntime>,
 }
 
 impl AppState {
@@ -42,6 +44,11 @@ impl AppState {
     ) -> Result<T, ApiError> {
         let mut guard = self.db.lock().map_err(|_| ApiError::internal())?;
         f(&mut guard)
+    }
+
+    /// Tells the background indexer that files changed, so it rescans soon.
+    pub fn index_touch(&self) {
+        self.index.touch();
     }
 }
 
@@ -78,6 +85,7 @@ pub(crate) fn new_state(data_dir: PathBuf) -> AppState {
         limiter: Arc::new(ratelimit::LoginLimiter::new()),
         restore_lock: Arc::new(Mutex::new(())),
         proxy_warned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        index: Arc::new(index::IndexRuntime::new()),
         trust_proxy: std::env::var("HEARTH_TRUST_PROXY").map(|v| v == "1").unwrap_or(false),
     }
 }

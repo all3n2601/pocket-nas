@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -68,6 +69,21 @@ CREATE TABLE IF NOT EXISTS trash_items (
   size INTEGER NOT NULL,
   deleted_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS file_index (
+  id INTEGER PRIMARY KEY,
+  share_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  name TEXT NOT NULL,
+  parent TEXT NOT NULL,
+  is_dir INTEGER NOT NULL,
+  size INTEGER NOT NULL,
+  modified_at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  UNIQUE(share_id, path)
+);
+CREATE INDEX IF NOT EXISTS idx_file_index_modified ON file_index(share_id, modified_at);
+CREATE VIRTUAL TABLE IF NOT EXISTS file_fts USING fts5(name, body, tokenize='unicode61');
 "#;
 
 pub fn now_rfc3339() -> String {
@@ -446,6 +462,79 @@ pub fn delete_share(conn: &Connection, id: i64) -> Result<bool, ApiError> {
         .execute("DELETE FROM shares WHERE id = ?1", params![id])
         .map_err(db_err)?;
     Ok(n > 0)
+}
+
+/// One file or folder as the scanner saw it. `body` is the searchable text, when there is any.
+#[derive(Debug, Clone)]
+pub struct IndexEntry {
+    pub path: String,
+    pub name: String,
+    pub parent: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified_at: String,
+    pub kind: String,
+    pub body: Option<String>,
+}
+
+/// Stored rows of one share: path -> (id, size, modified_at).
+pub fn index_rows(conn: &Connection, share_id: i64) -> Result<HashMap<String, (i64, u64, String)>, ApiError> {
+    let mut stmt = conn
+        .prepare("SELECT path, id, size, modified_at FROM file_index WHERE share_id = ?1")
+        .map_err(db_err)?;
+    let rows = stmt
+        .query_map(params![share_id], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, i64>(1)?, r.get::<_, i64>(2)? as u64, r.get::<_, String>(3)?))))
+        .map_err(db_err)?
+        .collect::<Result<HashMap<_, _>, _>>()
+        .map_err(db_err)?;
+    Ok(rows)
+}
+
+/// Inserts or updates `upserts` and removes the rows `deletes` (and their text) in one transaction.
+pub fn index_apply(conn: &mut Connection, share_id: i64, upserts: &[IndexEntry], deletes: &[i64]) -> Result<(), ApiError> {
+    let tx = conn.transaction().map_err(db_err)?;
+    for entry in upserts {
+        tx.execute(
+            "INSERT INTO file_index (share_id, path, name, parent, is_dir, size, modified_at, kind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(share_id, path) DO UPDATE SET
+               name = excluded.name, parent = excluded.parent, is_dir = excluded.is_dir,
+               size = excluded.size, modified_at = excluded.modified_at, kind = excluded.kind",
+            params![share_id, entry.path, entry.name, entry.parent, entry.is_dir as i64, entry.size as i64, entry.modified_at, entry.kind],
+        )
+        .map_err(db_err)?;
+        let id: i64 = tx
+            .query_row("SELECT id FROM file_index WHERE share_id = ?1 AND path = ?2", params![share_id, entry.path], |r| r.get(0))
+            .map_err(db_err)?;
+        tx.execute("DELETE FROM file_fts WHERE rowid = ?1", params![id]).map_err(db_err)?;
+        tx.execute(
+            "INSERT INTO file_fts (rowid, name, body) VALUES (?1, ?2, ?3)",
+            params![id, entry.name, entry.body.as_deref().unwrap_or("")],
+        )
+        .map_err(db_err)?;
+    }
+    for id in deletes {
+        tx.execute("DELETE FROM file_fts WHERE rowid = ?1", params![id]).map_err(db_err)?;
+        tx.execute("DELETE FROM file_index WHERE id = ?1", params![id]).map_err(db_err)?;
+    }
+    tx.commit().map_err(db_err)
+}
+
+/// Removes the index rows of shares that no longer exist.
+pub fn index_drop_missing_shares(conn: &mut Connection) -> Result<(), ApiError> {
+    let tx = conn.transaction().map_err(db_err)?;
+    tx.execute(
+        "DELETE FROM file_fts WHERE rowid IN (SELECT id FROM file_index WHERE share_id NOT IN (SELECT id FROM shares))",
+        [],
+    )
+    .map_err(db_err)?;
+    tx.execute("DELETE FROM file_index WHERE share_id NOT IN (SELECT id FROM shares)", []).map_err(db_err)?;
+    tx.commit().map_err(db_err)
+}
+
+pub fn index_count(conn: &Connection) -> Result<u64, ApiError> {
+    let n: i64 = conn.query_row("SELECT count(*) FROM file_index", [], |r| r.get(0)).map_err(db_err)?;
+    Ok(n as u64)
 }
 
 pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>, ApiError> {
