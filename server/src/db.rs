@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS file_index (
   UNIQUE(share_id, path)
 );
 CREATE INDEX IF NOT EXISTS idx_file_index_modified ON file_index(share_id, modified_at);
+CREATE INDEX IF NOT EXISTS idx_file_index_parent ON file_index(share_id, parent);
 CREATE VIRTUAL TABLE IF NOT EXISTS file_fts USING fts5(name, body, tokenize='unicode61');
 "#;
 

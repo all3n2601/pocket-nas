@@ -1599,3 +1599,174 @@ async fn deleting_a_share_removes_it_from_search_at_once() {
     // No rescan: a new share that reuses id 2 must not inherit the old rows.
     assert!(names(&search(&server, &[("q", "only-in-second")]).await).is_empty());
 }
+
+// ---- Housekeeping ----
+
+/// A share with known sizes, junk and empty folders, already indexed.
+async fn tidy_server() -> (tempfile::TempDir, Running) {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for (path, size) in [
+        ("a.jpg", 100usize),
+        ("b.mp4", 5000),
+        ("Docs/c.txt", 10),
+        ("Docs/d.csv", 20),
+        ("Photos/e.png", 300),
+        (".DS_Store", 7),
+        ("Docs/~$c.docx", 4),
+        ("zero.txt", 0),
+    ] {
+        let full = share.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, vec![b'x'; size]).unwrap();
+    }
+    std::fs::create_dir_all(share.join("EmptyDir")).unwrap();
+    std::fs::create_dir_all(share.join("Docs/Nested")).unwrap();
+    rescan(&server).await;
+    (dir, server)
+}
+
+async fn get_json(server: &Running, path: &str) -> serde_json::Value {
+    let response = server.client.get(format!("{}{path}", server.base)).send().await.unwrap();
+    assert_eq!(response.status(), 200, "{path}");
+    response.json().await.unwrap()
+}
+
+#[tokio::test]
+async fn summary_totals_and_kinds() {
+    let (_dir, server) = tidy_server().await;
+    let body = get_json(&server, "/api/v1/housekeeping/summary").await;
+    assert_eq!(body["files"], 8);
+    assert_eq!(body["bytes"], 5441);
+    let kinds: Vec<(String, u64, u64)> = body["by_kind"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| (k["kind"].as_str().unwrap().to_string(), k["files"].as_u64().unwrap(), k["bytes"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            ("video".to_string(), 1, 5000),
+            ("image".to_string(), 2, 400),
+            ("sheet".to_string(), 1, 20),
+            ("doc".to_string(), 3, 14),
+            ("other".to_string(), 1, 7),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn summary_top_folders() {
+    let (_dir, server) = tidy_server().await;
+    let body = get_json(&server, "/api/v1/housekeeping/summary").await;
+    let share = &body["shares"][0];
+    assert_eq!(share["share_id"], 1);
+    assert_eq!(share["share_name"], "Media");
+    assert_eq!(share["files"], 8);
+    assert_eq!(share["bytes"], 5441);
+    let folders: Vec<(String, u64, u64)> = share["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["name"].as_str().unwrap().to_string(), f["files"].as_u64().unwrap(), f["bytes"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(folders, vec![("Photos".to_string(), 1, 300), ("Docs".to_string(), 3, 34)]);
+}
+
+#[tokio::test]
+async fn junk_groups() {
+    let (_dir, server) = tidy_server().await;
+    let body = get_json(&server, "/api/v1/housekeeping/junk").await;
+    let groups = body["groups"].as_array().unwrap();
+    let ids: Vec<&str> = groups.iter().map(|g| g["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["os-junk", "temp", "empty-files", "empty-folders"]);
+    let items = |id: &str| -> Vec<String> {
+        groups.iter().find(|g| g["id"] == id).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["path"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(items("os-junk"), vec![".DS_Store"]);
+    assert_eq!(items("temp"), vec!["Docs/~$c.docx"]);
+    assert_eq!(items("empty-files"), vec!["zero.txt"]);
+    assert_eq!(items("empty-folders"), vec!["Docs/Nested", "EmptyDir"]);
+    let totals: Vec<u64> = groups.iter().map(|g| g["total_bytes"].as_u64().unwrap()).collect();
+    assert_eq!(totals, vec![7, 4, 0, 0]);
+    assert!(groups.iter().all(|g| g["truncated"] == false));
+    let first = &groups[0]["items"][0];
+    assert_eq!((first["share_id"].as_i64(), first["share_name"].as_str(), first["is_dir"].as_bool(), first["size"].as_u64()), (Some(1), Some("Media"), Some(false), Some(7)));
+    assert!(groups[0]["label"].as_str().unwrap().len() > 2 && groups[0]["description"].as_str().unwrap().len() > 2);
+}
+
+#[tokio::test]
+async fn groups_without_items_are_omitted() {
+    let (dir, server) = fresh_server().await;
+    std::fs::write(share_dir(&dir).join("a.tmp"), "xyz").unwrap();
+    rescan(&server).await;
+    let body = get_json(&server, "/api/v1/housekeeping/junk").await;
+    let ids: Vec<&str> = body["groups"].as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["temp"]);
+}
+
+#[tokio::test]
+async fn junk_truncates_at_500() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for i in 0..600 {
+        std::fs::write(share.join(format!("t{i:03}.tmp")), "abc").unwrap();
+    }
+    rescan(&server).await;
+    let body = get_json(&server, "/api/v1/housekeeping/junk").await;
+    let group = &body["groups"][0];
+    assert_eq!(group["items"].as_array().unwrap().len(), 500);
+    assert_eq!(group["truncated"], true);
+    assert_eq!(group["total_bytes"], 1800);
+}
+
+#[tokio::test]
+async fn search_sort_size() {
+    let (_dir, server) = tidy_server().await;
+    let found = names(&search(&server, &[("sort", "size")]).await);
+    assert_eq!(found, vec!["b.mp4", "e.png", "a.jpg", "d.csv", "c.txt", ".DS_Store", "~$c.docx", "zero.txt"]);
+}
+
+#[tokio::test]
+async fn search_sort_oldest() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for (name, secs) in [("mid.txt", 1_650_000_000u64), ("old.txt", 1_600_000_000), ("new.txt", 1_700_000_000)] {
+        std::fs::write(share.join(name), "x").unwrap();
+        set_mtime(&share.join(name), secs);
+    }
+    rescan(&server).await;
+    assert_eq!(names(&search(&server, &[("sort", "oldest")]).await), vec!["old.txt", "mid.txt", "new.txt"]);
+    assert_eq!(names(&search(&server, &[("sort", "modified")]).await), vec!["new.txt", "mid.txt", "old.txt"]);
+}
+
+#[tokio::test]
+async fn search_min_size() {
+    let (_dir, server) = tidy_server().await;
+    assert_eq!(names(&search(&server, &[("min_size", "1000")]).await), vec!["b.mp4"]);
+    assert_eq!(names(&search(&server, &[("min_size", "300"), ("sort", "size")]).await), vec!["b.mp4", "e.png"]);
+    assert!(names(&search(&server, &[("min_size", "999999")]).await).is_empty());
+}
+
+#[tokio::test]
+async fn search_bad_sort_and_min_size_are_400() {
+    let (_dir, server) = tidy_server().await;
+    assert_eq!(search_raw(&server, &[("sort", "random")]).await.status(), 400);
+    assert_eq!(search_raw(&server, &[("min_size", "big")]).await.status(), 400);
+    assert_eq!(search_raw(&server, &[("min_size", "-5")]).await.status(), 400);
+}
+
+#[tokio::test]
+async fn housekeeping_reads_require_login() {
+    let (_dir, server) = tidy_server().await;
+    let anon = reqwest::Client::new();
+    for path in ["/api/v1/housekeeping/summary", "/api/v1/housekeeping/junk"] {
+        assert_eq!(anon.get(format!("{}{path}", server.base)).send().await.unwrap().status(), 401, "{path}");
+    }
+}

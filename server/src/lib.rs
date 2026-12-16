@@ -12,6 +12,7 @@ mod db;
 mod disks;
 mod error;
 mod files;
+mod housekeeping;
 mod index;
 mod paths;
 mod range;
@@ -171,6 +172,8 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/trash", get(trash::list).delete(trash::empty))
         .route("/api/v1/trash/{id}", delete(trash::delete_one))
         .route("/api/v1/trash/{id}/restore", post(trash::restore))
+        .route("/api/v1/housekeeping/summary", get(housekeeping::summary))
+        .route("/api/v1/housekeeping/junk", get(housekeeping::junk))
         .route("/api/v1/search", get(search::search))
         .route("/api/v1/index/status", get(search::index_status))
         .route("/api/v1/index/rescan", post(search::rescan))

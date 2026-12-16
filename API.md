@@ -496,6 +496,8 @@ Query parameters, all optional:
 | `share_id` | Only this share. |
 | `after` | `YYYY-MM-DD`: modified at or after the start of that day (UTC). |
 | `before` | `YYYY-MM-DD`: modified before the start of that day (UTC). |
+| `sort` | `modified` (default: relevance when there are words, else newest first), `oldest` (oldest first) or `size` (largest first). Anything else: `400`. |
+| `min_size` | Only files of at least this many bytes. Not a non-negative whole number: `400`. |
 | `limit` | 1 to 200, default 50. |
 | `offset` | Default 0. |
 
@@ -531,6 +533,46 @@ An invalid date is `400`. With words, results are ranked by relevance (a name ma
 ### `POST /api/v1/index/rescan`
 
 Scans every online share now and waits for it to finish. `200` with the same body as the status. Useful after changing files directly on the disk.
+
+## Housekeeping
+
+All housekeeping answers come from the file index, so they are as fresh as the index (see Search and index). Nothing here changes any file; cleanup is a separate call.
+
+### `GET /api/v1/housekeeping/summary`
+
+`200`:
+
+```json
+{
+  "files": 8,
+  "bytes": 5441,
+  "by_kind": [{ "kind": "video", "files": 1, "bytes": 5000 }],
+  "shares": [
+    {
+      "share_id": 1,
+      "share_name": "Media",
+      "files": 8,
+      "bytes": 5441,
+      "folders": [{ "name": "Photos", "files": 1, "bytes": 300 }]
+    }
+  ]
+}
+```
+
+Counts cover files only (not folders). `by_kind` is sorted by bytes, largest first. `folders` lists up to 8 top-level folders of the share that contain files, largest first, with files counted at any depth.
+
+### `GET /api/v1/housekeeping/junk`
+
+`200` `{"groups": [...]}`. Groups with nothing in them are left out; the order is fixed.
+
+| `id` | what it holds |
+|---|---|
+| `os-junk` | `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*` files and `__MACOSX` folders |
+| `temp` | `~$*` lock files and `*.tmp`, `*.temp`, `*.part`, `*.partial`, `*.crdownload` |
+| `empty-files` | zero-byte files not already in a group above |
+| `empty-folders` | folders with nothing inside (according to the index) |
+
+Each group: `{"id", "label", "description", "items": [{"share_id", "share_name", "path", "name", "is_dir", "size"}], "total_bytes", "truncated"}`. `items` holds at most 500 entries (by share, then path); `total_bytes` and `truncated` cover the whole group.
 
 ## Photo backup
 
