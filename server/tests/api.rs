@@ -459,3 +459,27 @@ async fn existing_login_still_works() {
     assert_eq!(ok.status(), 200);
     assert!(ok.json::<serde_json::Value>().await.unwrap()["token"].as_str().unwrap().len() == 64);
 }
+
+#[tokio::test]
+async fn parallel_wrong_logins_cannot_beat_the_lock() {
+    let (_dir, server) = fresh_server().await;
+    let server = std::sync::Arc::new(server);
+    let mut tasks = Vec::new();
+    for _ in 0..30 {
+        let server = server.clone();
+        tasks.push(tokio::spawn(async move {
+            login_as(&server, "ada", "wrong-password").await.status().as_u16()
+        }));
+    }
+    let mut unauthorized = 0;
+    let mut locked = 0;
+    for task in tasks {
+        match task.await.unwrap() {
+            401 => unauthorized += 1,
+            429 => locked += 1,
+            other => panic!("unexpected status {other}"),
+        }
+    }
+    assert!(unauthorized <= 5, "{unauthorized} guesses got through");
+    assert_eq!(unauthorized + locked, 30);
+}

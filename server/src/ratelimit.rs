@@ -20,9 +20,6 @@ impl Entry {
         self.failures.retain(|t| now.saturating_sub(*t) < WINDOW_SECS);
     }
 
-    fn last_activity(&self) -> u64 {
-        self.failures.iter().copied().max().unwrap_or(0).max(self.locked_until)
-    }
 }
 
 #[derive(Default)]
@@ -42,7 +39,7 @@ impl Default for LoginLimiter {
 }
 
 fn user_key(username: &str) -> String {
-    username.trim().to_lowercase()
+    username.trim().to_lowercase().chars().take(128).collect()
 }
 
 fn remaining(entry: Option<&Entry>, now: u64) -> Option<u64> {
@@ -68,24 +65,13 @@ fn record(map: &mut HashMap<String, Entry>, key: String, limit: u32, now: u64) {
     }
 }
 
-/// Drop what no longer matters; if that is not enough, drop the least valuable
-/// unlocked entry (fewest failures, then oldest). Locked entries are never dropped.
+/// Forget entries whose failures have aged out and whose lock has ended. Live entries are
+/// never dropped to make room: forgetting one would let a flood of new names reset it.
 fn make_room(map: &mut HashMap<String, Entry>, now: u64) {
     map.retain(|_, e| {
         e.prune(now);
         e.locked_until > now || !e.failures.is_empty()
     });
-    if map.len() < MAX_KEYS {
-        return;
-    }
-    let victim = map
-        .iter()
-        .filter(|(_, e)| e.locked_until <= now)
-        .min_by_key(|(_, e)| (e.failures.len(), e.last_activity()))
-        .map(|(k, _)| k.clone());
-    if let Some(victim) = victim {
-        map.remove(&victim);
-    }
 }
 
 impl LoginLimiter {
@@ -93,8 +79,43 @@ impl LoginLimiter {
         Self { inner: Mutex::new(Inner::default()) }
     }
 
-    /// `Err(seconds)` when the username or the address is locked at `now` (unix seconds).
-    pub fn check(&self, username: &str, ip: &str, now: u64) -> Result<(), u64> {
+    /// Checks the lock and counts this attempt in one step, before any password is
+    /// verified, so parallel guesses cannot all slip in ahead of the lock. A good login
+    /// hands its count back with [`finish_success`]. `Err(seconds)` means refuse.
+    pub fn begin_attempt(&self, username: &str, ip: &str, now: u64) -> Result<(), u64> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let user = user_key(username);
+        let Inner { users, ips } = &mut *inner;
+        for (map, key) in [(&mut *users, user.as_str()), (&mut *ips, ip)] {
+            if let Some(seconds) = remaining(map.get(key), now) {
+                return Err(seconds);
+            }
+            if !map.contains_key(key) && map.len() >= MAX_KEYS {
+                make_room(map, now);
+                if map.len() >= MAX_KEYS {
+                    // Every slot is held by live failures or a live lock. Refuse newcomers
+                    // rather than forget anyone's count; room returns as entries expire.
+                    return Err(60);
+                }
+            }
+        }
+        record(users, user, MAX_USER_FAILURES, now);
+        record(ips, ip.to_string(), MAX_IP_FAILURES, now);
+        Ok(())
+    }
+
+    /// A good login clears the username's counter and gives its own attempt back to the
+    /// address. Earlier failures from that address stay on record.
+    pub fn finish_success(&self, username: &str, ip: &str) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.users.remove(&user_key(username));
+        if let Some(entry) = inner.ips.get_mut(ip) {
+            entry.failures.pop();
+        }
+    }
+
+    #[cfg(test)]
+    fn check(&self, username: &str, ip: &str, now: u64) -> Result<(), u64> {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let user = remaining(inner.users.get(&user_key(username)), now);
         let addr = remaining(inner.ips.get(ip), now);
@@ -104,14 +125,15 @@ impl LoginLimiter {
         }
     }
 
-    pub fn record_failure(&self, username: &str, ip: &str, now: u64) {
+    #[cfg(test)]
+    fn record_failure(&self, username: &str, ip: &str, now: u64) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         record(&mut inner.users, user_key(username), MAX_USER_FAILURES, now);
         record(&mut inner.ips, ip.to_string(), MAX_IP_FAILURES, now);
     }
 
-    /// A good login clears the username's counter. The address keeps its history.
-    pub fn record_success(&self, username: &str) {
+    #[cfg(test)]
+    fn record_success(&self, username: &str) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.users.remove(&user_key(username));
     }
@@ -119,6 +141,11 @@ impl LoginLimiter {
     #[cfg(test)]
     fn key_count(&self) -> usize {
         self.inner.lock().unwrap().users.len()
+    }
+
+    #[cfg(test)]
+    fn longest_key(&self) -> usize {
+        self.inner.lock().unwrap().users.keys().map(|k| k.chars().count()).max().unwrap_or(0)
     }
 }
 
@@ -248,6 +275,50 @@ mod tests {
         l.record_failure("ada", "1.1.1.1", T0 + 2_001);
         assert!(l.check("ada", "1.1.1.1", T0 + 2_001).is_err());
         assert!(l.key_count() <= MAX_KEYS);
+    }
+
+    #[test]
+    fn attempts_are_counted_before_the_password_is_checked() {
+        let l = LoginLimiter::new();
+        let allowed = (0..50).filter(|_| l.begin_attempt("ada", "1.1.1.1", T0).is_ok()).count();
+        assert_eq!(allowed, 5, "parallel guesses must not outrun the lock");
+    }
+
+    #[test]
+    fn a_good_login_gives_its_reservation_back_to_the_ip() {
+        let l = LoginLimiter::new();
+        for i in 0..10 {
+            l.begin_attempt(&format!("other{i}"), "7.7.7.7", T0).unwrap();
+        }
+        l.begin_attempt("ada", "7.7.7.7", T0).unwrap();
+        l.finish_success("ada", "7.7.7.7");
+        let allowed = (0..30)
+            .filter(|i| l.begin_attempt(&format!("later{i}"), "7.7.7.7", T0).is_ok())
+            .count();
+        assert_eq!(allowed, 10);
+        assert!(l.begin_attempt("ada", "9.9.9.9", T0).is_ok(), "ada herself is not locked");
+    }
+
+    #[test]
+    fn a_full_map_refuses_new_names_but_not_known_ones() {
+        let l = LoginLimiter::new();
+        for i in 0..MAX_KEYS as u64 {
+            l.begin_attempt(&format!("user{i}"), &format!("ip{i}"), T0).unwrap();
+        }
+        assert!(l.begin_attempt("newcomer", "fresh-ip", T0).is_err());
+        assert!(l.begin_attempt("user0", "ip0", T0).is_ok(), "a name and address already tracked keep working");
+        assert!(l.begin_attempt("newcomer", "fresh-ip", T0 + 901).is_ok(), "room returns as entries expire");
+    }
+
+    #[test]
+    fn huge_usernames_do_not_make_huge_keys() {
+        let l = LoginLimiter::new();
+        let huge = "A".repeat(1_000_000);
+        for _ in 0..6 {
+            let _ = l.begin_attempt(&huge, "1.1.1.1", T0);
+        }
+        assert!(l.begin_attempt(&huge, "2.2.2.2", T0).is_err());
+        assert!(l.longest_key() <= 128);
     }
 
     #[test]

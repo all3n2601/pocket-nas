@@ -342,21 +342,29 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// The address used for rate limiting: the TCP peer, or the first `X-Forwarded-For`
-/// entry when the operator says a proxy is trusted.
+/// The address used for rate limiting. Behind a proxy the operator trusts
+/// (`HEARTH_TRUST_PROXY=1`) it is the last `X-Forwarded-For` entry, the one that proxy
+/// appended; anything earlier is client-controlled. Otherwise it is the TCP peer.
+/// IPv6 addresses are grouped by their /64 prefix so a host cannot dodge the limit by
+/// rotating through its own range.
 pub(crate) fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> String {
-    if trust_proxy {
-        let forwarded = headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(',').next())
-            .map(str::trim)
-            .filter(|v| !v.is_empty());
-        if let Some(ip) = forwarded {
-            return ip.to_string();
+    let forwarded = trust_proxy
+        .then(|| {
+            headers
+                .get("x-forwarded-for")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.rsplit(',').next())
+                .and_then(|v| v.trim().parse::<std::net::IpAddr>().ok())
+        })
+        .flatten();
+    match forwarded.or_else(|| peer.map(|p| p.ip())) {
+        Some(std::net::IpAddr::V6(v6)) => {
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
         }
+        Some(ip) => ip.to_string(),
+        None => "unknown".to_string(),
     }
-    peer.map(|p| p.ip().to_string()).unwrap_or_else(|| "unknown".to_string())
 }
 
 pub async fn login(
@@ -368,7 +376,9 @@ pub async fn login(
     let username = body.username.trim().to_string();
     let password = body.password.clone();
     let ip = client_ip(&headers, peer, state.trust_proxy);
-    if let Err(retry_after) = state.limiter.check(&username, &ip, unix_now()) {
+    // Counts this attempt before the slow password check so parallel guesses cannot
+    // all pass the lock; a successful login hands the count back below.
+    if let Err(retry_after) = state.limiter.begin_attempt(&username, &ip, unix_now()) {
         return Err(ApiError::too_many(retry_after));
     }
     let user = state.with_conn(|conn| db::find_user(conn, &username))?;
@@ -380,10 +390,9 @@ pub async fn login(
         .await
         .map_err(|_| ApiError::internal())?;
     let Some(user) = user.filter(|_| known && ok) else {
-        state.limiter.record_failure(&username, &ip, unix_now());
         return Err(ApiError::invalid_credentials());
     };
-    state.limiter.record_success(&username);
+    state.limiter.finish_success(&username, &ip);
     let info = new_session_info(body.device_name.as_deref(), &headers, ip);
     let token = state.with_conn(|conn| issue_session(conn, user.id, &info))?;
     Ok(auth_response(
@@ -436,6 +445,10 @@ mod tests {
         Some(format!("{ip}:5000").parse().unwrap())
     }
 
+    fn peer_v6(ip: &str) -> Option<SocketAddr> {
+        Some(format!("[{ip}]:5000").parse().unwrap())
+    }
+
     fn forwarded(value: &str) -> HeaderMap {
         let mut h = HeaderMap::new();
         h.insert("x-forwarded-for", HeaderValue::from_str(value).unwrap());
@@ -453,11 +466,27 @@ mod tests {
     }
 
     #[test]
-    fn client_ip_uses_first_forwarded_entry_when_trusted() {
+    fn client_ip_uses_the_entry_the_trusted_proxy_appended() {
+        // A client can write anything at the start of the header; the proxy adds the real address last.
         assert_eq!(
-            client_ip(&forwarded("9.9.9.9, 10.0.0.1"), peer("10.0.0.7"), true),
+            client_ip(&forwarded("6.6.6.6, 9.9.9.9"), peer("10.0.0.7"), true),
             "9.9.9.9"
         );
+    }
+
+    #[test]
+    fn client_ip_ignores_an_unparseable_forwarded_value() {
+        assert_eq!(client_ip(&forwarded("not-an-ip"), peer("10.0.0.7"), true), "10.0.0.7");
+        assert_eq!(client_ip(&forwarded(&"9".repeat(5000)), peer("10.0.0.7"), true), "10.0.0.7");
+    }
+
+    #[test]
+    fn client_ip_groups_ipv6_addresses_by_their_64_bit_prefix() {
+        let a = client_ip(&HeaderMap::new(), peer_v6("2001:db8:1:2:aaaa:bbbb:cccc:dddd"), false);
+        let b = client_ip(&HeaderMap::new(), peer_v6("2001:db8:1:2:1111:2222:3333:4444"), false);
+        let other = client_ip(&HeaderMap::new(), peer_v6("2001:db8:1:3::1"), false);
+        assert_eq!(a, b);
+        assert_ne!(a, other);
     }
 
     #[test]
