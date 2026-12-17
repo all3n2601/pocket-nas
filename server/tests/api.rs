@@ -1599,3 +1599,608 @@ async fn deleting_a_share_removes_it_from_search_at_once() {
     // No rescan: a new share that reuses id 2 must not inherit the old rows.
     assert!(names(&search(&server, &[("q", "only-in-second")]).await).is_empty());
 }
+
+// ---- Housekeeping ----
+
+/// A share with known sizes, junk and empty folders, already indexed.
+async fn tidy_server() -> (tempfile::TempDir, Running) {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for (path, size) in [
+        ("a.jpg", 100usize),
+        ("b.mp4", 5000),
+        ("Docs/c.txt", 10),
+        ("Docs/d.csv", 20),
+        ("Photos/e.png", 300),
+        (".DS_Store", 7),
+        ("Docs/~$c.docx", 4),
+        ("zero.txt", 0),
+    ] {
+        let full = share.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, vec![b'x'; size]).unwrap();
+    }
+    std::fs::create_dir_all(share.join("EmptyDir")).unwrap();
+    std::fs::create_dir_all(share.join("Docs/Nested")).unwrap();
+    rescan(&server).await;
+    (dir, server)
+}
+
+async fn get_json(server: &Running, path: &str) -> serde_json::Value {
+    let response = server.client.get(format!("{}{path}", server.base)).send().await.unwrap();
+    assert_eq!(response.status(), 200, "{path}");
+    response.json().await.unwrap()
+}
+
+#[tokio::test]
+async fn summary_totals_and_kinds() {
+    let (_dir, server) = tidy_server().await;
+    let body = get_json(&server, "/api/v1/housekeeping/summary").await;
+    assert_eq!(body["files"], 8);
+    assert_eq!(body["bytes"], 5441);
+    let kinds: Vec<(String, u64, u64)> = body["by_kind"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| (k["kind"].as_str().unwrap().to_string(), k["files"].as_u64().unwrap(), k["bytes"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            ("video".to_string(), 1, 5000),
+            ("image".to_string(), 2, 400),
+            ("sheet".to_string(), 1, 20),
+            ("doc".to_string(), 3, 14),
+            ("other".to_string(), 1, 7),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn summary_top_folders() {
+    let (_dir, server) = tidy_server().await;
+    let body = get_json(&server, "/api/v1/housekeeping/summary").await;
+    let share = &body["shares"][0];
+    assert_eq!(share["share_id"], 1);
+    assert_eq!(share["share_name"], "Media");
+    assert_eq!(share["files"], 8);
+    assert_eq!(share["bytes"], 5441);
+    let folders: Vec<(String, u64, u64)> = share["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["name"].as_str().unwrap().to_string(), f["files"].as_u64().unwrap(), f["bytes"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(folders, vec![("Photos".to_string(), 1, 300), ("Docs".to_string(), 3, 34)]);
+}
+
+#[tokio::test]
+async fn junk_groups() {
+    let (_dir, server) = tidy_server().await;
+    let body = get_json(&server, "/api/v1/housekeeping/junk").await;
+    let groups = body["groups"].as_array().unwrap();
+    let ids: Vec<&str> = groups.iter().map(|g| g["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["os-junk", "temp", "empty-files", "empty-folders"]);
+    let items = |id: &str| -> Vec<String> {
+        groups.iter().find(|g| g["id"] == id).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["path"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(items("os-junk"), vec![".DS_Store"]);
+    assert_eq!(items("temp"), vec!["Docs/~$c.docx"]);
+    assert_eq!(items("empty-files"), vec!["zero.txt"]);
+    assert_eq!(items("empty-folders"), vec!["Docs/Nested", "EmptyDir"]);
+    let totals: Vec<u64> = groups.iter().map(|g| g["total_bytes"].as_u64().unwrap()).collect();
+    assert_eq!(totals, vec![7, 4, 0, 0]);
+    assert!(groups.iter().all(|g| g["truncated"] == false));
+    let first = &groups[0]["items"][0];
+    assert_eq!((first["share_id"].as_i64(), first["share_name"].as_str(), first["is_dir"].as_bool(), first["size"].as_u64()), (Some(1), Some("Media"), Some(false), Some(7)));
+    assert!(groups[0]["label"].as_str().unwrap().len() > 2 && groups[0]["description"].as_str().unwrap().len() > 2);
+}
+
+#[tokio::test]
+async fn groups_without_items_are_omitted() {
+    let (dir, server) = fresh_server().await;
+    std::fs::write(share_dir(&dir).join("a.tmp"), "xyz").unwrap();
+    rescan(&server).await;
+    let body = get_json(&server, "/api/v1/housekeeping/junk").await;
+    let ids: Vec<&str> = body["groups"].as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["temp"]);
+}
+
+#[tokio::test]
+async fn junk_truncates_at_500() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for i in 0..600 {
+        std::fs::write(share.join(format!("t{i:03}.tmp")), "abc").unwrap();
+    }
+    rescan(&server).await;
+    let body = get_json(&server, "/api/v1/housekeeping/junk").await;
+    let group = &body["groups"][0];
+    assert_eq!(group["items"].as_array().unwrap().len(), 500);
+    assert_eq!(group["truncated"], true);
+    assert_eq!(group["total_bytes"], 1800);
+}
+
+#[tokio::test]
+async fn search_sort_size() {
+    let (_dir, server) = tidy_server().await;
+    let found = names(&search(&server, &[("sort", "size")]).await);
+    assert_eq!(found, vec!["b.mp4", "e.png", "a.jpg", "d.csv", "c.txt", ".DS_Store", "~$c.docx", "zero.txt"]);
+}
+
+#[tokio::test]
+async fn search_sort_oldest() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for (name, secs) in [("mid.txt", 1_650_000_000u64), ("old.txt", 1_600_000_000), ("new.txt", 1_700_000_000)] {
+        std::fs::write(share.join(name), "x").unwrap();
+        set_mtime(&share.join(name), secs);
+    }
+    rescan(&server).await;
+    assert_eq!(names(&search(&server, &[("sort", "oldest")]).await), vec!["old.txt", "mid.txt", "new.txt"]);
+    assert_eq!(names(&search(&server, &[("sort", "modified")]).await), vec!["new.txt", "mid.txt", "old.txt"]);
+}
+
+#[tokio::test]
+async fn search_min_size() {
+    let (_dir, server) = tidy_server().await;
+    assert_eq!(names(&search(&server, &[("min_size", "1000")]).await), vec!["b.mp4"]);
+    assert_eq!(names(&search(&server, &[("min_size", "300"), ("sort", "size")]).await), vec!["b.mp4", "e.png"]);
+    assert!(names(&search(&server, &[("min_size", "999999")]).await).is_empty());
+}
+
+#[tokio::test]
+async fn search_bad_sort_and_min_size_are_400() {
+    let (_dir, server) = tidy_server().await;
+    assert_eq!(search_raw(&server, &[("sort", "random")]).await.status(), 400);
+    assert_eq!(search_raw(&server, &[("min_size", "big")]).await.status(), 400);
+    assert_eq!(search_raw(&server, &[("min_size", "-5")]).await.status(), 400);
+}
+
+#[tokio::test]
+async fn housekeeping_reads_require_login() {
+    let (_dir, server) = tidy_server().await;
+    let anon = reqwest::Client::new();
+    for path in ["/api/v1/housekeeping/summary", "/api/v1/housekeeping/junk"] {
+        assert_eq!(anon.get(format!("{}{path}", server.base)).send().await.unwrap().status(), 401, "{path}");
+    }
+}
+
+// ---- Duplicate finder ----
+
+fn pattern(len: usize, seed: u8) -> Vec<u8> {
+    (0..len).map(|i| ((i as u32 * 31 + seed as u32) % 251) as u8).collect()
+}
+
+async fn find_dupes(server: &Running) -> serde_json::Value {
+    let started = server.client.post(format!("{}/api/v1/housekeeping/duplicates/scan", server.base)).send().await.unwrap();
+    assert_eq!(started.status(), 202);
+    for _ in 0..400 {
+        let body = get_json(server, "/api/v1/housekeeping/duplicates").await;
+        if body["scanning"] == false && body["scanned_at"].is_string() {
+            return body;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the duplicate scan did not finish");
+}
+
+fn group_paths(body: &serde_json::Value) -> Vec<Vec<String>> {
+    body["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap().to_string()).collect())
+        .collect()
+}
+
+#[tokio::test]
+async fn status_without_a_scan_is_empty() {
+    let (_dir, server) = fresh_server().await;
+    let body = get_json(&server, "/api/v1/housekeeping/duplicates").await;
+    assert_eq!(body["scanning"], false);
+    assert!(body["scanned_at"].is_null());
+    assert_eq!(body["groups"].as_array().unwrap().len(), 0);
+    assert_eq!(body["wasted_bytes"], 0);
+}
+
+#[tokio::test]
+async fn finds_identical_files_newest_first() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::create_dir_all(share.join("one")).unwrap();
+    std::fs::create_dir_all(share.join("two")).unwrap();
+    std::fs::write(share.join("one/old.bin"), pattern(2048, 1)).unwrap();
+    std::fs::write(share.join("two/new.bin"), pattern(2048, 1)).unwrap();
+    std::fs::write(share.join("unique.bin"), pattern(2048, 2)).unwrap();
+    set_mtime(&share.join("one/old.bin"), 1_600_000_000);
+    set_mtime(&share.join("two/new.bin"), 1_700_000_000);
+    let body = find_dupes(&server).await;
+    assert_eq!(group_paths(&body), vec![vec!["two/new.bin", "one/old.bin"]]);
+    let group = &body["groups"][0];
+    assert_eq!(group["size"], 2048);
+    assert_eq!(group["wasted"], 2048);
+    assert_eq!(body["wasted_bytes"], 2048);
+    let first = &group["files"][0];
+    assert_eq!((first["share_id"].as_i64(), first["share_name"].as_str(), first["name"].as_str()), (Some(1), Some("Media"), Some("new.bin")));
+    assert!(first["modified_at"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(body["scanning"], false);
+    assert_eq!(body["done"], body["total"]);
+}
+
+#[tokio::test]
+async fn three_copies_waste_two() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        std::fs::write(share.join(name), pattern(5000, 4)).unwrap();
+    }
+    let body = find_dupes(&server).await;
+    assert_eq!(body["groups"][0]["files"].as_array().unwrap().len(), 3);
+    assert_eq!(body["groups"][0]["wasted"], 10_000);
+}
+
+#[tokio::test]
+async fn duplicates_across_shares_are_found() {
+    let (dir, server) = fresh_server().await;
+    let second = dir.path().join("share2");
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(share_dir(&dir).join("a.bin"), pattern(3000, 6)).unwrap();
+    std::fs::write(second.join("b.bin"), pattern(3000, 6)).unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "Second", "path": second, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let body = find_dupes(&server).await;
+    let files = body["groups"][0]["files"].as_array().unwrap();
+    let mut shares: Vec<i64> = files.iter().map(|f| f["share_id"].as_i64().unwrap()).collect();
+    shares.sort();
+    assert_eq!(shares, vec![1, 2]);
+}
+
+#[tokio::test]
+async fn not_duplicates_when_content_differs() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("a.bin"), pattern(4096, 1)).unwrap();
+    std::fs::write(share.join("b.bin"), pattern(4096, 2)).unwrap();
+    let one = pattern(100 * 1024, 5);
+    let mut two = one.clone();
+    two[70_000] ^= 0xff;
+    std::fs::write(share.join("big1.bin"), &one).unwrap();
+    std::fs::write(share.join("big2.bin"), &two).unwrap();
+    assert!(group_paths(&find_dupes(&server).await).is_empty());
+}
+
+#[tokio::test]
+async fn small_and_empty_files_are_never_duplicates() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("s1.bin"), pattern(1023, 1)).unwrap();
+    std::fs::write(share.join("s2.bin"), pattern(1023, 1)).unwrap();
+    std::fs::write(share.join("z1"), b"").unwrap();
+    std::fs::write(share.join("z2"), b"").unwrap();
+    assert!(group_paths(&find_dupes(&server).await).is_empty());
+}
+
+#[tokio::test]
+async fn a_copy_moved_to_the_trash_is_no_longer_a_duplicate() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("a.bin"), pattern(2048, 1)).unwrap();
+    std::fs::write(share.join("b.bin"), pattern(2048, 1)).unwrap();
+    assert_eq!(group_paths(&find_dupes(&server).await).len(), 1);
+    assert_eq!(delete_path(&server, "b.bin").await.status(), 204);
+    assert!(group_paths(&find_dupes(&server).await).is_empty());
+}
+
+#[tokio::test]
+async fn files_in_the_trash_folder_are_never_candidates() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::create_dir_all(share.join(".hearth-trash/abc")).unwrap();
+    std::fs::write(share.join(".hearth-trash/abc/x.bin"), pattern(2048, 1)).unwrap();
+    std::fs::write(share.join(".hearth-trash/abc/y.bin"), pattern(2048, 1)).unwrap();
+    std::fs::write(share.join("real.bin"), pattern(2048, 1)).unwrap();
+    assert!(group_paths(&find_dupes(&server).await).is_empty());
+}
+
+#[tokio::test]
+async fn groups_are_sorted_by_wasted_space() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for name in ["s1.bin", "s2.bin", "s3.bin"] {
+        std::fs::write(share.join(name), pattern(2048, 1)).unwrap(); // wastes 4096
+    }
+    for name in ["l1.bin", "l2.bin"] {
+        std::fs::write(share.join(name), pattern(8192, 2)).unwrap(); // wastes 8192
+    }
+    let body = find_dupes(&server).await;
+    let wasted: Vec<u64> = body["groups"].as_array().unwrap().iter().map(|g| g["wasted"].as_u64().unwrap()).collect();
+    assert_eq!(wasted, vec![8192, 4096]);
+    assert_eq!(body["wasted_bytes"], 12_288);
+}
+
+#[tokio::test]
+async fn at_most_200_groups_but_the_total_counts_all() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    for i in 0..210u32 {
+        let content: Vec<u8> = format!("{i:05}").bytes().cycle().take(1024).collect();
+        std::fs::write(share.join(format!("p{i:03}-a.bin")), &content).unwrap();
+        std::fs::write(share.join(format!("p{i:03}-b.bin")), &content).unwrap();
+    }
+    let body = find_dupes(&server).await;
+    assert_eq!(body["groups"].as_array().unwrap().len(), 200);
+    assert_eq!(body["wasted_bytes"], 210 * 1024);
+}
+
+#[tokio::test]
+async fn two_quick_scan_requests_are_both_accepted() {
+    let (dir, server) = fresh_server().await;
+    std::fs::write(share_dir(&dir).join("a.bin"), pattern(2048, 1)).unwrap();
+    std::fs::write(share_dir(&dir).join("b.bin"), pattern(2048, 1)).unwrap();
+    let url = format!("{}/api/v1/housekeeping/duplicates/scan", server.base);
+    let first = server.client.post(&url).send().await.unwrap();
+    let second = server.client.post(&url).send().await.unwrap();
+    assert_eq!((first.status().as_u16(), second.status().as_u16()), (202, 202));
+    assert_eq!(first.json::<serde_json::Value>().await.unwrap()["scanning"], true);
+    let body = find_dupes(&server).await;
+    assert_eq!(body["groups"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn duplicate_endpoints_require_login() {
+    let (_dir, server) = fresh_server().await;
+    let anon = reqwest::Client::new();
+    assert_eq!(anon.get(format!("{}/api/v1/housekeeping/duplicates", server.base)).send().await.unwrap().status(), 401);
+    assert_eq!(anon.post(format!("{}/api/v1/housekeeping/duplicates/scan", server.base)).send().await.unwrap().status(), 401);
+}
+
+// ---- Clean up ----
+
+async fn clean(server: &Running, items: serde_json::Value) -> reqwest::Response {
+    server.client.post(format!("{}/api/v1/housekeeping/clean", server.base)).json(&serde_json::json!({ "items": items })).send().await.unwrap()
+}
+
+async fn clean_ok(server: &Running, items: serde_json::Value) -> serde_json::Value {
+    let response = clean(server, items).await;
+    assert_eq!(response.status(), 200);
+    response.json().await.unwrap()
+}
+
+fn failed_paths(body: &serde_json::Value) -> Vec<(String, String)> {
+    body["failed"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap().to_string(), f["error"].as_str().unwrap().to_string())).collect()
+}
+
+async fn trash_names(server: &Running) -> Vec<String> {
+    let body = get_json(server, "/api/v1/trash").await;
+    let mut names: Vec<String> = body["items"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn clean_moves_items_to_the_trash() {
+    let (dir, server) = tidy_server().await;
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "a.jpg" }, { "share_id": 1, "path": "Docs/c.txt" }])).await;
+    assert_eq!(body["trashed"], 2);
+    assert!(body["failed"].as_array().unwrap().is_empty());
+    assert!(!share_dir(&dir).join("a.jpg").exists());
+    assert!(!share_dir(&dir).join("Docs/c.txt").exists());
+    assert!(share_dir(&dir).join("b.mp4").exists());
+    assert_eq!(trash_names(&server).await, vec!["a.jpg", "c.txt"]);
+}
+
+#[tokio::test]
+async fn cleaned_items_can_be_restored() {
+    let (dir, server) = tidy_server().await;
+    clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "a.jpg" }])).await;
+    let trash = get_json(&server, "/api/v1/trash").await;
+    let id = trash["items"][0]["id"].as_str().unwrap().to_string();
+    let restored = server.client.post(format!("{}/api/v1/trash/{id}/restore", server.base)).send().await.unwrap();
+    assert_eq!(restored.status(), 200);
+    assert!(share_dir(&dir).join("a.jpg").exists());
+}
+
+#[tokio::test]
+async fn clean_requires_login() {
+    let (_dir, server) = tidy_server().await;
+    let response = reqwest::Client::new()
+        .post(format!("{}/api/v1/housekeeping/clean", server.base))
+        .json(&serde_json::json!({ "items": [{ "share_id": 1, "path": "a.jpg" }] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 401);
+}
+
+#[tokio::test]
+async fn empty_and_oversized_item_lists_are_400() {
+    let (_dir, server) = tidy_server().await;
+    assert_eq!(clean(&server, serde_json::json!([])).await.status(), 400);
+    let many: Vec<_> = (0..501).map(|i| serde_json::json!({ "share_id": 1, "path": format!("x{i}") })).collect();
+    assert_eq!(clean(&server, serde_json::json!(many)).await.status(), 400);
+    let exactly: Vec<_> = (0..500).map(|i| serde_json::json!({ "share_id": 1, "path": format!("x{i}") })).collect();
+    let body = clean_ok(&server, serde_json::json!(exactly)).await;
+    assert_eq!(body["failed"].as_array().unwrap().len(), 500, "500 is allowed; each missing file is reported");
+}
+
+#[tokio::test]
+async fn read_only_share_item_fails_but_others_succeed() {
+    let (dir, server) = tidy_server().await;
+    let second = dir.path().join("ro");
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(second.join("keep.txt"), "x").unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "ReadOnly", "path": second, "writable": false }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 2, "path": "keep.txt" }, { "share_id": 1, "path": "a.jpg" }])).await;
+    assert_eq!(body["trashed"], 1);
+    assert_eq!(failed_paths(&body), vec![("keep.txt".to_string(), "share is read-only".to_string())]);
+    assert!(second.join("keep.txt").exists());
+}
+
+#[tokio::test]
+async fn unknown_share_and_missing_path_are_reported() {
+    let (_dir, server) = tidy_server().await;
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 99, "path": "a.jpg" }, { "share_id": 1, "path": "nope.txt" }])).await;
+    assert_eq!(body["trashed"], 0);
+    let failed = failed_paths(&body);
+    assert_eq!(failed.len(), 2);
+    assert!(failed.iter().all(|(_, error)| !error.is_empty()));
+}
+
+#[tokio::test]
+async fn unsafe_paths_are_refused() {
+    let (dir, server) = tidy_server().await;
+    std::fs::create_dir_all(share_dir(&dir).join(".hearth-trash/abc")).unwrap();
+    std::fs::write(share_dir(&dir).join(".hearth-trash/abc/x"), "x").unwrap();
+    let outside = dir.path().join("outside.txt");
+    std::fs::write(&outside, "keep me").unwrap();
+    let body = clean_ok(
+        &server,
+        serde_json::json!([
+            { "share_id": 1, "path": "" },
+            { "share_id": 1, "path": ".hearth-trash/abc/x" },
+            { "share_id": 1, "path": "../outside.txt" },
+            { "share_id": 1, "path": "Docs/../../outside.txt" }
+        ]),
+    )
+    .await;
+    assert_eq!(body["trashed"], 0);
+    assert_eq!(body["failed"].as_array().unwrap().len(), 4);
+    assert!(outside.exists());
+    assert!(share_dir(&dir).join(".hearth-trash/abc/x").exists());
+}
+
+#[tokio::test]
+async fn partial_failure_still_trashes_the_rest() {
+    let (dir, server) = tidy_server().await;
+    let body = clean_ok(
+        &server,
+        serde_json::json!([
+            { "share_id": 1, "path": "a.jpg" },
+            { "share_id": 1, "path": "missing.txt" },
+            { "share_id": 1, "path": "" },
+            { "share_id": 1, "path": "b.mp4" }
+        ]),
+    )
+    .await;
+    assert_eq!(body["trashed"], 2);
+    let failed: Vec<String> = failed_paths(&body).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(failed, vec!["missing.txt", ""]);
+    assert!(!share_dir(&dir).join("a.jpg").exists() && !share_dir(&dir).join("b.mp4").exists());
+}
+
+#[tokio::test]
+async fn an_empty_folder_is_trashed() {
+    let (dir, server) = tidy_server().await;
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "EmptyDir" }])).await;
+    assert_eq!(body["trashed"], 1);
+    assert!(!share_dir(&dir).join("EmptyDir").exists());
+    assert_eq!(trash_names(&server).await, vec!["EmptyDir"]);
+}
+
+#[tokio::test]
+async fn empty_folder_that_filled_up_is_refused() {
+    let (dir, server) = tidy_server().await;
+    // It was empty when the index last looked; now it holds a file.
+    std::fs::write(share_dir(&dir).join("EmptyDir/new.txt"), "precious").unwrap();
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "EmptyDir" }])).await;
+    assert_eq!(body["trashed"], 0);
+    assert_eq!(failed_paths(&body), vec![("EmptyDir".to_string(), "folder is not empty".to_string())]);
+    assert_eq!(std::fs::read_to_string(share_dir(&dir).join("EmptyDir/new.txt")).unwrap(), "precious");
+}
+
+#[tokio::test]
+async fn allow_non_empty_trashes_a_folder_with_its_contents() {
+    let (dir, server) = tidy_server().await;
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "Docs", "allow_non_empty": true }])).await;
+    assert_eq!(body["trashed"], 1);
+    assert!(!share_dir(&dir).join("Docs").exists());
+    assert_eq!(trash_names(&server).await, vec!["Docs"]);
+}
+
+#[tokio::test]
+async fn the_same_item_twice_is_trashed_once() {
+    let (_dir, server) = tidy_server().await;
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "a.jpg" }, { "share_id": 1, "path": "a.jpg" }])).await;
+    assert_eq!(body["trashed"], 1);
+    assert_eq!(body["failed"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn cleaned_files_leave_search_after_a_rescan() {
+    let (_dir, server) = tidy_server().await;
+    assert!(names(&search(&server, &[("q", "b")]).await).contains(&"b.mp4".to_string()));
+    clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "b.mp4" }])).await;
+    rescan(&server).await;
+    assert!(!names(&search(&server, &[("q", "b")]).await).contains(&"b.mp4".to_string()));
+}
+
+#[tokio::test]
+async fn overlapping_shares_do_not_make_a_file_its_own_duplicate() {
+    let (dir, server) = fresh_server().await;
+    let inner = share_dir(&dir).join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::write(inner.join("a.bin"), pattern(2048, 1)).unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "Inner", "path": inner, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    // The same physical file is now listed twice, once per share.
+    assert!(group_paths(&find_dupes(&server).await).is_empty());
+}
+
+#[tokio::test]
+async fn overlapping_shares_still_report_real_duplicates_once_each() {
+    let (dir, server) = fresh_server().await;
+    let inner = share_dir(&dir).join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::write(inner.join("a.bin"), pattern(2048, 1)).unwrap();
+    std::fs::write(inner.join("b.bin"), pattern(2048, 1)).unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "Inner", "path": inner, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let body = find_dupes(&server).await;
+    let groups = body["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 1);
+    let mut names: Vec<&str> = groups[0]["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, vec!["a.bin", "b.bin"], "each real file once, not once per share");
+    assert_eq!(groups[0]["wasted"], 2048);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn hard_links_are_not_duplicates() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("a.bin"), pattern(4096, 3)).unwrap();
+    std::fs::hard_link(share.join("a.bin"), share.join("linked.bin")).unwrap();
+    assert!(group_paths(&find_dupes(&server).await).is_empty(), "two names for one file waste nothing");
+}

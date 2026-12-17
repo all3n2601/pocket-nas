@@ -496,6 +496,8 @@ Query parameters, all optional:
 | `share_id` | Only this share. |
 | `after` | `YYYY-MM-DD`: modified at or after the start of that day (UTC). |
 | `before` | `YYYY-MM-DD`: modified before the start of that day (UTC). |
+| `sort` | `modified` (default: relevance when there are words, else newest first), `oldest` (oldest first) or `size` (largest first). Anything else: `400`. |
+| `min_size` | Only files of at least this many bytes. Not a non-negative whole number: `400`. |
 | `limit` | 1 to 200, default 50. |
 | `offset` | Default 0. |
 
@@ -531,6 +533,93 @@ An invalid date is `400`. With words, results are ranked by relevance (a name ma
 ### `POST /api/v1/index/rescan`
 
 Scans every online share now and waits for it to finish. `200` with the same body as the status. Useful after changing files directly on the disk.
+
+## Housekeeping
+
+All housekeeping answers come from the file index, so they are as fresh as the index (see Search and index). Nothing here changes any file; cleanup is a separate call.
+
+### `GET /api/v1/housekeeping/summary`
+
+`200`:
+
+```json
+{
+  "files": 8,
+  "bytes": 5441,
+  "by_kind": [{ "kind": "video", "files": 1, "bytes": 5000 }],
+  "shares": [
+    {
+      "share_id": 1,
+      "share_name": "Media",
+      "files": 8,
+      "bytes": 5441,
+      "folders": [{ "name": "Photos", "files": 1, "bytes": 300 }]
+    }
+  ]
+}
+```
+
+Counts cover files only (not folders). `by_kind` is sorted by bytes, largest first. `folders` lists up to 8 top-level folders of the share that contain files, largest first, with files counted at any depth.
+
+### `GET /api/v1/housekeeping/junk`
+
+`200` `{"groups": [...]}`. Groups with nothing in them are left out; the order is fixed.
+
+| `id` | what it holds |
+|---|---|
+| `os-junk` | `.DS_Store`, `Thumbs.db`, `desktop.ini`, `._*` files and `__MACOSX` folders |
+| `temp` | `~$*` lock files and `*.tmp`, `*.temp`, `*.part`, `*.partial`, `*.crdownload` |
+| `empty-files` | zero-byte files not already in a group above |
+| `empty-folders` | folders with nothing inside (according to the index) |
+
+Each group: `{"id", "label", "description", "items": [{"share_id", "share_name", "path", "name", "is_dir", "size"}], "total_bytes", "truncated"}`. `items` holds at most 500 entries (by share, then path); `total_bytes` and `truncated` cover the whole group.
+
+### `POST /api/v1/housekeeping/duplicates/scan`
+
+Starts looking for duplicate files and returns `202` `{"scanning": true}` at once. If a scan is already running, nothing new starts and the same answer is returned. The scan first refreshes the file index, then reads files in the background without blocking the server.
+
+Only files of at least 1,024 bytes that share their size with another file (in any share) are looked at. Each is hashed in two stages: SHA-256 of the size and the first 64 KiB, then, only where those match, SHA-256 of the whole file. Hashes are cached and reused while a file's size and modified time are unchanged, so later scans are fast. The trash folder is never included.
+
+### `GET /api/v1/housekeeping/duplicates`
+
+`200`:
+
+```json
+{
+  "scanning": false,
+  "done": 6,
+  "total": 6,
+  "scanned_at": "2026-12-16T10:00:00Z",
+  "wasted_bytes": 8192,
+  "groups": [
+    {
+      "size": 4096,
+      "wasted": 8192,
+      "files": [
+        { "share_id": 1, "share_name": "Media", "path": "b/new.bin", "name": "new.bin", "modified_at": "2026-12-01T10:00:00Z" }
+      ]
+    }
+  ]
+}
+```
+
+A group is two or more files with identical content, verified by the whole-file hash and still matching the index (a file that was edited drops out as soon as the index notices the change, within minutes or at once after "Rescan now"). The same physical file is counted once even when two overlapping shares both list it, and hard links to one file are not duplicates of each other. `files` is newest first. `wasted` is `size × (files − 1)`. Groups are sorted by `wasted`, largest first, at most 200; `wasted_bytes` totals all groups, not only those returned. `scanned_at` is `null` until the first scan after the server starts. While `scanning` is true, `done` and `total` show progress.
+
+### `POST /api/v1/housekeeping/clean`
+
+Moves the chosen files and folders to the trash (the same 30-day recycle bin as an ordinary delete, so they can be restored). Nothing is deleted permanently.
+
+```json
+{ "items": [{ "share_id": 1, "path": "Docs/~$c.docx" }, { "share_id": 1, "path": "EmptyDir" }] }
+```
+
+`items` must hold 1 to 500 entries, otherwise `400`. Each item goes through the same checks as `DELETE /shares/:id/files`: the share must be online and writable, the path must stay inside the share, the share root and the reserved trash folder name are refused. Items are handled independently, so one failure never stops the rest. `200`:
+
+```json
+{ "trashed": 1, "failed": [{ "share_id": 1, "path": "EmptyDir", "error": "folder is not empty" }] }
+```
+
+`error` is the same short message the single-item calls use (for example `share is read-only`, `not found`, `path escapes share`). A folder is trashed only if it is still empty on disk, because the index can be minutes old; set `"allow_non_empty": true` on an item to trash a folder together with its contents. Asking for the same path twice trashes it once and reports the second as not found.
 
 ## Photo backup
 

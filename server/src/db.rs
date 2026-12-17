@@ -83,6 +83,16 @@ CREATE TABLE IF NOT EXISTS file_index (
   UNIQUE(share_id, path)
 );
 CREATE INDEX IF NOT EXISTS idx_file_index_modified ON file_index(share_id, modified_at);
+CREATE INDEX IF NOT EXISTS idx_file_index_parent ON file_index(share_id, parent);
+CREATE TABLE IF NOT EXISTS file_hash (
+  share_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  modified_at TEXT NOT NULL,
+  partial TEXT,
+  full TEXT,
+  PRIMARY KEY (share_id, path)
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS file_fts USING fts5(name, body, tokenize='unicode61');
 "#;
 
@@ -478,6 +488,7 @@ pub fn delete_share(conn: &Connection, id: i64) -> Result<bool, ApiError> {
     tx.execute("DELETE FROM file_fts WHERE rowid IN (SELECT id FROM file_index WHERE share_id = ?1)", params![id])
         .map_err(db_err)?;
     tx.execute("DELETE FROM file_index WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    tx.execute("DELETE FROM file_hash WHERE share_id = ?1", params![id]).map_err(db_err)?;
     let n = tx.execute("DELETE FROM shares WHERE id = ?1", params![id]).map_err(db_err)?;
     tx.commit().map_err(db_err)?;
     Ok(n > 0)
@@ -554,6 +565,39 @@ pub fn index_drop_missing_shares(conn: &mut Connection) -> Result<(), ApiError> 
 pub fn index_count(conn: &Connection) -> Result<u64, ApiError> {
     let n: i64 = conn.query_row("SELECT count(*) FROM file_index", [], |r| r.get(0)).map_err(db_err)?;
     Ok(n as u64)
+}
+
+/// One cached hash result for a file, valid while `size` and `modified_at` match the index.
+#[derive(Debug, Clone)]
+pub struct HashRow {
+    pub share_id: i64,
+    pub path: String,
+    pub size: u64,
+    pub modified_at: String,
+    pub partial: Option<String>,
+    pub full: Option<String>,
+}
+
+pub fn hash_upsert(conn: &mut Connection, rows: &[HashRow]) -> Result<(), ApiError> {
+    let tx = conn.transaction().map_err(db_err)?;
+    for row in rows {
+        tx.execute(
+            "INSERT INTO file_hash (share_id, path, size, modified_at, partial, full) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(share_id, path) DO UPDATE SET
+               size = excluded.size, modified_at = excluded.modified_at, partial = excluded.partial, full = excluded.full",
+            params![row.share_id, row.path, row.size as i64, row.modified_at, row.partial, row.full],
+        )
+        .map_err(db_err)?;
+    }
+    tx.commit().map_err(db_err)
+}
+
+pub fn hash_delete(conn: &mut Connection, keys: &[(i64, String)]) -> Result<(), ApiError> {
+    let tx = conn.transaction().map_err(db_err)?;
+    for (share_id, path) in keys {
+        tx.execute("DELETE FROM file_hash WHERE share_id = ?1 AND path = ?2", params![share_id, path]).map_err(db_err)?;
+    }
+    tx.commit().map_err(db_err)
 }
 
 pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>, ApiError> {
@@ -941,5 +985,20 @@ mod tests {
         assert_eq!(index_count(&conn).unwrap(), 0);
         let fts: i64 = conn.query_row("SELECT count(*) FROM file_fts", [], |r| r.get(0)).unwrap();
         assert_eq!(fts, 0);
+    }
+
+    #[test]
+    fn deleting_a_share_removes_its_cached_hashes() {
+        let (_dir, path) = temp_db();
+        let mut conn = open(&path).unwrap();
+        let id = insert_share(&conn, "Media", "/x", true, "2026-01-01T00:00:00Z").unwrap();
+        hash_upsert(
+            &mut conn,
+            &[HashRow { share_id: id, path: "a.bin".into(), size: 2048, modified_at: "2026-01-01T00:00:00Z".into(), partial: Some("p".into()), full: Some("f".into()) }],
+        )
+        .unwrap();
+        assert!(delete_share(&conn, id).unwrap());
+        let rows: i64 = conn.query_row("SELECT count(*) FROM file_hash", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 0, "a later share that reuses this id must not inherit cached hashes");
     }
 }

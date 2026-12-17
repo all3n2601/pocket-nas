@@ -9,6 +9,7 @@ import { Files } from "./screens/Files";
 import { Home } from "./screens/Home";
 import { Library } from "./screens/Library";
 import { Settings } from "./screens/Settings";
+import { Housekeeping } from "./screens/Housekeeping";
 import { Search } from "./screens/Search";
 import { Trash } from "./screens/Trash";
 import { applyTheme, readTheme, type ThemeName } from "./theme";
@@ -74,7 +75,7 @@ export function App() {
           if (cancelled) return;
           setUser(null);
           if (err instanceof ApiException && err.status === 401) {
-            const protectedPaths: Route[] = ["/home", "/files", "/library", "/settings", "/trash", "/search"];
+            const protectedPaths: Route[] = ["/home", "/files", "/library", "/settings", "/trash", "/search", "/housekeeping"];
             if (protectedPaths.includes(path)) replace("/login");
             setRoute("/login");
           }
@@ -133,6 +134,9 @@ export function App() {
         break;
       case "/search":
         screen = <Search onLogout={onLogout} />;
+        break;
+      case "/housekeeping":
+        screen = <Housekeeping onLogout={onLogout} />;
         break;
       case "/files":
         screen = <Files onLogout={onLogout} />;

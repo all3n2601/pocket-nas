@@ -33,6 +33,12 @@ Hearth keeps an index of every file and folder in your shares so you can find th
 
 The index refreshes by itself every 10 minutes and a couple of seconds after any change made through Hearth, so files you copy straight onto the disk show up within minutes; "Rescan now" does it immediately. Text inside PDF and Office files is not read yet.
 
+## Tidy up
+
+Open Tidy up from the Files screen (web and app) to see where your space goes and clean it up. It shows storage by type and your biggest folders, finds files that are exactly the same, lists your largest and oldest files, and finds junk such as `.DS_Store`, `Thumbs.db`, Office lock files, unfinished downloads, empty files and empty folders.
+
+Nothing is deleted outright: whatever you pick is moved to the trash, where it stays for 30 days and can be restored. For duplicates the app ticks everything except the newest copy for you, and it will not let you tick every copy of a file. Finding duplicates reads files in the background, so the first run on a big library takes a while; results are remembered, so later runs are fast.
+
 ## Run
 
 Build the UI, then start the server. The server serves `web/dist`.

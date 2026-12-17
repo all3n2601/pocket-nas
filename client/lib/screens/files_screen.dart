@@ -16,6 +16,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
+import 'housekeeping_screen.dart';
 import 'search_screen.dart';
 import 'trash_screen.dart';
 import 'video_player_screen.dart';
@@ -481,6 +482,11 @@ class _FilesScreenState extends State<FilesScreen> {
             children: [
               const Spacer(),
               IconButton(tooltip: 'Search', onPressed: _openSearch, icon: const Icon(Icons.search_rounded)),
+              IconButton(
+                tooltip: 'Tidy up',
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HousekeepingScreen(api: widget.api))),
+                icon: const Icon(Icons.cleaning_services_outlined),
+              ),
               IconButton(
                 tooltip: 'Trash',
                 onPressed: () async {

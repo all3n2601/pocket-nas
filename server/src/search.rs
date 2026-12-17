@@ -21,6 +21,8 @@ pub struct SearchQuery {
     before: Option<String>,
     limit: Option<u32>,
     offset: Option<u32>,
+    sort: Option<String>,
+    min_size: Option<u64>,
 }
 
 /// Turns what a person typed into an FTS5 query of quoted prefix terms, or `None` when
@@ -55,6 +57,16 @@ struct Filters {
     before: Option<String>,
     limit: i64,
     offset: i64,
+    sort: Sort,
+    min_size: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    /// Relevance when there are words, newest first otherwise.
+    Modified,
+    Oldest,
+    Size,
 }
 
 fn run_search(conn: &rusqlite::Connection, query: Option<&str>, f: &Filters) -> Result<Vec<Value>, ApiError> {
@@ -84,6 +96,10 @@ fn run_search(conn: &rusqlite::Connection, query: Option<&str>, f: &Filters) -> 
         sql.push_str(" AND i.share_id = ?");
         params.push(SqlValue::Integer(share));
     }
+    if let Some(min) = f.min_size {
+        sql.push_str(" AND i.size >= ?");
+        params.push(SqlValue::Integer(min));
+    }
     if let Some(after) = &f.after {
         sql.push_str(" AND i.modified_at >= ?");
         params.push(SqlValue::Text(after.clone()));
@@ -92,10 +108,11 @@ fn run_search(conn: &rusqlite::Connection, query: Option<&str>, f: &Filters) -> 
         sql.push_str(" AND i.modified_at < ?");
         params.push(SqlValue::Text(before.clone()));
     }
-    sql.push_str(if query.is_some() {
-        " ORDER BY bm25(file_fts, 10.0, 1.0), i.modified_at DESC, i.id"
-    } else {
-        " ORDER BY i.modified_at DESC, i.id"
+    sql.push_str(match (f.sort, query.is_some()) {
+        (Sort::Oldest, _) => " ORDER BY i.modified_at ASC, i.id",
+        (Sort::Size, _) => " ORDER BY i.size DESC, i.modified_at DESC, i.id",
+        (Sort::Modified, true) => " ORDER BY bm25(file_fts, 10.0, 1.0), i.modified_at DESC, i.id",
+        (Sort::Modified, false) => " ORDER BY i.modified_at DESC, i.id",
     });
     sql.push_str(" LIMIT ? OFFSET ?");
     params.push(SqlValue::Integer(f.limit + 1));
@@ -133,7 +150,15 @@ pub async fn search(
         Some(kind) if KINDS.contains(&kind) => Some(kind.to_string()),
         Some(_) => return Err(ApiError::bad("invalid type")),
     };
+    let sort = match query.sort.as_deref() {
+        None | Some("modified") => Sort::Modified,
+        Some("oldest") => Sort::Oldest,
+        Some("size") => Sort::Size,
+        Some(_) => return Err(ApiError::bad("invalid sort")),
+    };
     let filters = Filters {
+        sort,
+        min_size: query.min_size.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
         kind,
         share_id: query.share_id,
         after: query.after.as_deref().map(day_start).transpose()?,

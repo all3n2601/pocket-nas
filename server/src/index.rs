@@ -95,6 +95,15 @@ fn walk_share(root: &Path) -> Option<Walk> {
     let mut walk = Walk { items: Vec::new(), unreadable: Vec::new() };
     let mut stack = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, rel)) = stack.pop() {
+        // A folder swapped for a symlink since it was listed must not be followed. This check and
+        // the listing below are two steps, so a swap in the gap can still slip through; closing
+        // it fully means walking with directory file descriptors. That needs a writer inside the
+        // share, who can already read those files directly, and results only go to the signed-in
+        // owner, so it is accepted for now and revisited with multiple users.
+        if !rel.is_empty() && !is_plain_dir(&dir) {
+            walk.unreadable.push(rel);
+            continue;
+        }
         let read = match std::fs::read_dir(&dir) {
             Ok(read) => read,
             Err(_) if rel.is_empty() => return None,
@@ -107,7 +116,8 @@ fn walk_share(root: &Path) -> Option<Walk> {
             let Some(item) = entry_item(&entry, &rel) else {
                 continue;
             };
-            if rel.is_empty() && item.name.eq_ignore_ascii_case(paths::TRASH_DIR) {
+            // The share's own trash, and the trash of any share nested inside this one.
+            if item.name.eq_ignore_ascii_case(paths::TRASH_DIR) {
                 continue;
             }
             if item.is_dir {
@@ -171,10 +181,58 @@ const BATCH: usize = 500;
 const MAX_TEXT_FILE: u64 = 1024 * 1024;
 const MAX_TEXT_READ: usize = 256 * 1024;
 
+/// Opens `path` read-only without following a symlink in the last component and without
+/// blocking on a pipe, atomically in the one system call (unix). Elsewhere it is a plain open.
+pub(crate) fn open_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::File::open(path)
+    }
+}
+
+/// Opens `path` only if it is a regular file right now and the handle really is that file.
+/// A path swapped for a symlink (or a pipe, or another file) between listing and opening is
+/// refused, so the scanner never reads outside the share through a link planted mid-scan.
+pub(crate) fn open_plain_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let not_plain = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file");
+    // symlink_metadata does not follow links: a symlink, pipe, device or folder is not `is_file()`.
+    let before = std::fs::symlink_metadata(path)?;
+    if !before.is_file() {
+        return Err(not_plain());
+    }
+    let file = open_nofollow(path)?;
+    let opened = file.metadata()?;
+    if !opened.is_file() {
+        return Err(not_plain());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // The handle must be the very file we checked, not one swapped in since.
+        if opened.dev() != before.dev() || opened.ino() != before.ino() {
+            return Err(not_plain());
+        }
+    }
+    Ok(file)
+}
+
+/// True when `path` is a real directory, not a symlink to one.
+fn is_plain_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+}
+
 /// The first 256 KiB of a text file as UTF-8, or `None` when it is not valid text.
 fn read_text(path: &Path) -> Option<String> {
     use std::io::Read;
-    let file = std::fs::File::open(path).ok()?;
+    let file = open_plain_file(path).ok()?;
     let mut buf = Vec::new();
     file.take(MAX_TEXT_READ as u64).read_to_end(&mut buf).ok()?;
     match std::str::from_utf8(&buf) {
@@ -298,7 +356,7 @@ pub fn should_touch(method: &Method, path: &str, status: StatusCode) -> bool {
         return true;
     }
     // First-run setup creates the first shares.
-    *method == Method::POST && (path == "/api/v1/backup/upload" || path == "/api/v1/setup")
+    *method == Method::POST && matches!(path, "/api/v1/backup/upload" | "/api/v1/setup" | "/api/v1/housekeeping/clean")
 }
 
 /// Middleware: tells the indexer after every successful file-changing request.
@@ -649,6 +707,7 @@ mod tests {
             (M::POST, "/api/v1/trash/abc/restore", 200),
             (M::POST, "/api/v1/backup/upload", 201),
             (M::POST, "/api/v1/setup", 201),
+            (M::POST, "/api/v1/housekeeping/clean", 200),
         ];
         for (method, path, status) in yes {
             assert!(should_touch(&method, path, StatusCode::from_u16(status).unwrap()), "{method} {path}");
@@ -844,5 +903,91 @@ mod tests {
         assert!(f.state.index.scan_lock.is_poisoned());
         scan_all(&f.state).unwrap();
         assert_eq!(paths(&f), vec!["a.txt"]);
+    }
+
+    // ---- symlink-swap hardening ----
+
+    #[test]
+    fn open_plain_file_accepts_a_regular_file_and_rejects_a_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.txt"), "x").unwrap();
+        assert!(open_plain_file(&dir.path().join("a.txt")).is_ok());
+        assert!(open_plain_file(dir.path()).is_err());
+        assert!(open_plain_file(&dir.path().join("missing")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_plain_file_rejects_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), dir.path().join("link.txt")).unwrap();
+        assert!(open_plain_file(&dir.path().join("link.txt")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_text_does_not_follow_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), dir.path().join("x.txt")).unwrap();
+        assert_eq!(read_text(&dir.path().join("x.txt")), None);
+        fs::write(dir.path().join("real.txt"), "fine").unwrap();
+        assert_eq!(read_text(&dir.path().join("real.txt")).as_deref(), Some("fine"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_plain_dir_rejects_a_symlinked_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("real")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
+        assert!(is_plain_dir(&dir.path().join("real")));
+        assert!(!is_plain_dir(&dir.path().join("link")));
+        assert!(!is_plain_dir(&dir.path().join("missing")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_nofollow_refuses_a_symlink_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("real.txt"), "x").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("real.txt"), dir.path().join("link.txt")).unwrap();
+        assert!(open_nofollow(&dir.path().join("real.txt")).is_ok());
+        assert!(open_nofollow(&dir.path().join("link.txt")).is_err(), "must not follow, even to a file inside the share");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_nofollow_does_not_block_on_a_pipe() {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = dir.path().join("p.log");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        if !matches!(made, Ok(s) if s.success()) {
+            return; // no mkfifo here
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let target = pipe.clone();
+        std::thread::spawn(move || {
+            // The helper itself must return at once; open_plain_file then refuses it as not a file.
+            let _ = tx.send(open_nofollow(&target).is_ok());
+        });
+        assert_eq!(rx.recv_timeout(Duration::from_secs(3)), Ok(true), "opening a pipe must not wait for a writer");
+        assert!(open_plain_file(&pipe).is_err());
+    }
+
+    #[test]
+    fn a_trash_folder_at_any_depth_is_not_indexed() {
+        // An outer share that contains another share also contains that share's trash folder.
+        let f = fixture();
+        fs::create_dir_all(f.root.join("photos/.hearth-trash/abc")).unwrap();
+        fs::write(f.root.join("photos/.hearth-trash/abc/trashed.txt"), "trashed").unwrap();
+        fs::write(f.root.join("photos/ok.txt"), "ok").unwrap();
+        scan_all(&f.state).unwrap();
+        assert_eq!(paths(&f), vec!["photos", "photos/ok.txt"]);
+        assert!(found(&f, "trashed").is_empty());
     }
 }

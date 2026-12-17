@@ -12,6 +12,7 @@ export const instances = {
   safety: { port: 8795 },
   stream: { port: 8794 },
   search: { port: 8792 },
+  tidy: { port: 8791 },
 };
 
 export function dirsFor(name) {
