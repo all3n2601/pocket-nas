@@ -23,8 +23,7 @@ for (const name of Object.keys(instances)) {
     fs.utimesSync(path.join(share, "photos", "a.bin"), new Date("2020-01-01T00:00:00Z"), new Date("2020-01-01T00:00:00Z"));
     fs.writeFileSync(path.join(share, "unique.bin"), Buffer.alloc(3072, "unique-"));
     fs.writeFileSync(path.join(share, ".DS_Store"), "junk");
-    // Office lock files sit next to the document, so inside a folder. (A name starting with ~ at the very
-    // top of a share is refused by the path jail; see the housekeeping notes.)
+    // Office lock files sit next to the document, so inside a folder.
     fs.mkdirSync(path.join(share, "docs"), { recursive: true });
     fs.writeFileSync(path.join(share, "docs", "~$draft.docx"), "lock");
   }
