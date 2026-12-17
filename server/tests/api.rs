@@ -2013,6 +2013,21 @@ async fn cleaned_items_can_be_restored() {
 }
 
 #[tokio::test]
+async fn clean_trashes_a_root_level_office_lock_file() {
+    let (dir, server) = tidy_server().await;
+    std::fs::write(share_dir(&dir).join("~$root.docx"), b"lock").unwrap();
+    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "~$root.docx" }])).await;
+    assert_eq!(body["trashed"], 1);
+    assert!(body["failed"].as_array().unwrap().is_empty());
+    assert!(!share_dir(&dir).join("~$root.docx").exists());
+    assert!(trash_names(&server).await.contains(&"~$root.docx".to_string()));
+    // Other escape shapes are still refused.
+    let refused = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "~/../a.jpg" }])).await;
+    assert_eq!(refused["trashed"], 0);
+    assert!(share_dir(&dir).join("a.jpg").exists());
+}
+
+#[tokio::test]
 async fn clean_requires_login() {
     let (_dir, server) = tidy_server().await;
     let response = reqwest::Client::new()

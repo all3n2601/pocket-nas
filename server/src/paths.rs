@@ -76,12 +76,14 @@ pub fn prepare_share_dir(path: &str) -> Result<PathBuf, ApiError> {
 /// Folder at the root of every share that holds deleted items. Clients never see it.
 pub const TRASH_DIR: &str = ".hearth-trash";
 
+/// A leading `~` is an ordinary file name (Office writes `~$lock.docx`): paths are never
+/// shell-expanded, and every segment is joined under the share root and re-checked.
 pub fn normalize_relative(input: &str) -> Result<Vec<String>, ApiError> {
     if input.len() > 8192 || input.contains('\0') {
         return Err(ApiError::escape());
     }
     let unified = input.replace('\\', "/");
-    if unified.starts_with('/') || unified.starts_with('~') || has_drive_prefix(&unified) {
+    if unified.starts_with('/') || has_drive_prefix(&unified) {
         return Err(ApiError::escape());
     }
     let mut parts = Vec::new();
@@ -435,6 +437,22 @@ mod tests {
         }
         assert_eq!(normalize_relative("a/.hearth-trash").unwrap(), ["a", ".hearth-trash"]);
         assert!(normalize_folder(".hearth-trash").is_err());
+    }
+
+    #[test]
+    fn tilde_names_are_plain_file_names() {
+        assert_eq!(normalize_relative("~$report.docx").unwrap(), ["~$report.docx"]);
+        assert_eq!(normalize_relative("~").unwrap(), ["~"]);
+        assert_eq!(normalize_relative("~/x").unwrap(), ["~", "x"]);
+        assert_eq!(normalize_relative("~user\\a").unwrap(), ["~user", "a"]);
+        for bad in ["/x", "\\x", "C:/x", "c:x", "../x", "a/../x", "~/../x", "~\\..\\x"] {
+            assert!(normalize_relative(bad).is_err(), "{bad} should be rejected");
+        }
+        let base = tempfile::tempdir().unwrap();
+        std::fs::write(base.path().join("~$lock.docx"), b"x").unwrap();
+        let hit = resolve_in_share(base.path(), "~$lock.docx", true).unwrap();
+        assert!(hit.absolute.ends_with("~$lock.docx"));
+        assert!(is_inside(&dunce::canonicalize(base.path()).unwrap(), &hit.absolute));
     }
 
     #[test]
