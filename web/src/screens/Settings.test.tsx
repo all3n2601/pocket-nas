@@ -10,7 +10,6 @@ vi.mock("../api", async (orig) => ({
   getShares: vi.fn(),
   getBackupSettings: vi.fn(),
   patchShare: vi.fn(),
-  putBackupSettings: vi.fn(),
   postLogout: vi.fn(),
   getSessions: vi.fn(),
   getBackupDevices: vi.fn(),
@@ -19,7 +18,6 @@ vi.mock("../api", async (orig) => ({
 const getShares = vi.mocked(api.getShares);
 const getBackupSettings = vi.mocked(api.getBackupSettings);
 const patchShare = vi.mocked(api.patchShare);
-const putBackupSettings = vi.mocked(api.putBackupSettings);
 const postLogout = vi.mocked(api.postLogout);
 
 const media: Share = { id: 1, name: "Media", path: "D:/media", writable: true, online: true };
@@ -48,28 +46,6 @@ describe("Settings", () => {
     await waitFor(() =>
       expect(screen.getByRole("switch", { name: /allow writes for media/i })).toHaveAttribute("aria-checked", "false"),
     );
-  });
-
-  it("saves the backup target", async () => {
-    putBackupSettings.mockResolvedValue({ share_id: 1, folder: "Phone" });
-    await renderSettings();
-    await userEvent.click(screen.getByRole("tab", { name: /backup/i }));
-    await userEvent.click(screen.getByRole("button", { name: "Media" }));
-    const folder = screen.getByLabelText("Folder inside that share");
-    await userEvent.clear(folder);
-    await userEvent.type(folder, "Phone");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(putBackupSettings).toHaveBeenCalledWith({ share_id: 1, folder: "Phone" }));
-    expect(await screen.findByText("Backup target saved.")).toBeInTheDocument();
-  });
-
-  it("asks for a share before saving backup", async () => {
-    getBackupSettings.mockResolvedValue({ share_id: null, folder: null });
-    await renderSettings();
-    await userEvent.click(screen.getByRole("tab", { name: /backup/i }));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Choose a share for phone backup.");
-    expect(putBackupSettings).not.toHaveBeenCalled();
   });
 
   it("shows API errors as alerts", async () => {

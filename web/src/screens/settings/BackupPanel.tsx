@@ -46,34 +46,49 @@ export function BackupPanel({ shares, onNotice, onError }: Props) {
   const backupShare = shares.find((share) => share.id === backupShareId);
 
   return (
-    <form className="st-sheet card" onSubmit={(event) => void saveBackup(event)}>
-      <h2>Phone backup</h2>
-      <p className="muted">
-        {backupShare
-          ? `New photos land in ${backupShare.name} / ${backupFolder || "Camera"}.`
-          : "Choose where new photos should go."}
-      </p>
-      <div className="st-choices" role="group" aria-label="Backup share">
-        {shares.map((share) => (
-          <button
-            key={share.id}
-            type="button"
-            className={backupShareId === share.id ? "on" : ""}
-            aria-pressed={backupShareId === share.id}
-            onClick={() => setBackupShareId(share.id)}
-          >
-            <Icon name="folder" size={16} />
-            {share.name}
+    <section className="st-section">
+      <header className="st-section-head">
+        <div>
+          <h2>Phone backup</h2>
+          <p className="muted">
+            {shares.length === 0
+              ? "Add a folder first, then choose where photos go."
+              : backupShare
+                ? `New photos land in ${backupShare.name} / ${backupFolder || "Camera"}.`
+                : "Choose where new photos should go."}
+          </p>
+        </div>
+      </header>
+      <form className="st-group card st-form" onSubmit={(event) => void saveBackup(event)}>
+        <div className="field">
+          <span className="st-label" id="backup-share-label">
+            Save photos to
+          </span>
+          <div className="st-choices" role="group" aria-labelledby="backup-share-label">
+            {shares.map((share) => (
+              <button
+                key={share.id}
+                type="button"
+                className={backupShareId === share.id ? "on" : ""}
+                aria-pressed={backupShareId === share.id}
+                onClick={() => setBackupShareId(share.id)}
+              >
+                <Icon name="folder" size={16} />
+                {share.name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="backup-folder">Folder inside that share</label>
+          <input id="backup-folder" value={backupFolder} onChange={(event) => setBackupFolder(event.target.value)} required />
+        </div>
+        <div>
+          <button type="submit" className="primary" disabled={busy || shares.length === 0}>
+            Save
           </button>
-        ))}
-      </div>
-      <div className="field">
-        <label htmlFor="backup-folder">Folder inside that share</label>
-        <input id="backup-folder" value={backupFolder} onChange={(event) => setBackupFolder(event.target.value)} required />
-      </div>
-      <button type="submit" className="primary" disabled={busy}>
-        Save
-      </button>
-    </form>
+        </div>
+      </form>
+    </section>
   );
 }
