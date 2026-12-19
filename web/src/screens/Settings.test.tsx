@@ -115,4 +115,28 @@ describe("Settings", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Server" }));
     expect(await screen.findByText("Indexed 5 files")).toBeInTheDocument();
   });
+
+  it("keeps a failed folder load visible and does not claim there are no folders", async () => {
+    getShares.mockRejectedValue(new api.ApiException(500, "boom"));
+    vi.mocked(api.getSessions).mockResolvedValue([]);
+    vi.mocked(api.getBackupDevices).mockResolvedValue([]);
+    render(<Settings username="ada" onLogout={() => {}} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("boom");
+    expect(screen.queryByText(/No folders yet/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Devices" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Folders" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("boom");
+    expect(screen.queryByText(/No folders yet/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Phone backup" }));
+    expect(screen.queryByText("Add a folder first, then choose where photos go.")).not.toBeInTheDocument();
+  });
+
+  it("does not say there are no folders before the list has loaded", async () => {
+    let finish: (v: Share[]) => void = () => {};
+    getShares.mockReturnValue(new Promise<Share[]>((resolve) => (finish = resolve)));
+    render(<Settings username="ada" onLogout={() => {}} />);
+    expect(screen.queryByText(/No folders yet/)).not.toBeInTheDocument();
+    finish([]);
+    expect(await screen.findByText(/No folders yet/)).toBeInTheDocument();
+  });
 });

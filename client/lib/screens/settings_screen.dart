@@ -38,6 +38,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   List<HearthShare>? _shares;
   String? _sharesError;
+  final _devicesKey = GlobalKey<DevicesSectionState>();
 
   @override
   void initState() {
@@ -77,7 +78,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : widget.username.substring(0, 1).toUpperCase();
     final shares = _shares;
     return RefreshIndicator(
-      onRefresh: _loadShares,
+      onRefresh: () => Future.wait([_loadShares(), _devicesKey.currentState?.reload() ?? Future<void>.value()]),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
@@ -190,7 +191,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           const SizedBox(height: 24),
-          DevicesSection(api: widget.api, active: widget.active),
+          DevicesSection(key: _devicesKey, api: widget.api, active: widget.active),
         ],
       ),
     );

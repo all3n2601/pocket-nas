@@ -21,10 +21,10 @@ class DevicesSection extends StatefulWidget {
   final bool active;
 
   @override
-  State<DevicesSection> createState() => _DevicesSectionState();
+  State<DevicesSection> createState() => DevicesSectionState();
 }
 
-class _DevicesSectionState extends State<DevicesSection> {
+class DevicesSectionState extends State<DevicesSection> {
   List<SessionInfo>? _sessions;
   List<BackupDevice>? _backups;
   String? _error;
@@ -43,6 +43,9 @@ class _DevicesSectionState extends State<DevicesSection> {
       _load();
     }
   }
+
+  /// Reloads sessions and phone backups (used by the Settings pull-to-refresh).
+  Future<void> reload() => _load();
 
   Future<void> _load() async {
     try {

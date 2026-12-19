@@ -5,11 +5,13 @@ import type { Share } from "../../types";
 
 type Props = {
   shares: Share[];
+  /** False until the list has loaded successfully; "add a folder first" only shows once it has. */
+  listReady?: boolean;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 };
 
-export function BackupPanel({ shares, onNotice, onError }: Props) {
+export function BackupPanel({ shares, listReady = true, onNotice, onError }: Props) {
   const [busy, setBusy] = useState(false);
   const [backupShareId, setBackupShareId] = useState<number | "">("");
   const [backupFolder, setBackupFolder] = useState("Camera");
@@ -51,7 +53,7 @@ export function BackupPanel({ shares, onNotice, onError }: Props) {
         <div>
           <h2>Phone backup</h2>
           <p className="muted">
-            {shares.length === 0
+            {listReady && shares.length === 0
               ? "Add a folder first, then choose where photos go."
               : backupShare
                 ? `New photos land in ${backupShare.name} / ${backupFolder || "Camera"}.`
@@ -84,7 +86,7 @@ export function BackupPanel({ shares, onNotice, onError }: Props) {
           <input id="backup-folder" value={backupFolder} onChange={(event) => setBackupFolder(event.target.value)} required />
         </div>
         <div>
-          <button type="submit" className="primary" disabled={busy || shares.length === 0}>
+          <button type="submit" className="primary" disabled={busy || (listReady && shares.length === 0)}>
             Save
           </button>
         </div>

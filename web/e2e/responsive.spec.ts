@@ -82,6 +82,29 @@ for (const width of WIDTHS) {
   });
 }
 
+for (const width of WIDTHS) {
+  test(`a very long folder name and path in Settings do not widen the page at ${width}px`, async ({ page }) => {
+    await page.route(/\/api\/v1\/shares$/, (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: 1,
+            name: "Family_Photos_Archive_2019_to_2024_Backup_Of_Everything_We_Ever_Took",
+            path: `D:/${"deep-folder-name/".repeat(12)}end`,
+            writable: true,
+            online: true,
+          },
+        ],
+      }),
+    );
+    await page.setViewportSize({ width, height: width < 768 ? 740 : 800 });
+    await page.goto("/settings");
+    await page.locator(".st-folder").first().waitFor();
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+}
+
 test("login and setup-free pages render without overflow at 360px", async ({ browser }, info) => {
   const context = await browser.newContext({ baseURL: info.project.use.baseURL, storageState: { cookies: [], origins: [] }, viewport: { width: 360, height: 740 }, colorScheme: info.project.use.colorScheme });
   const page = await context.newPage();

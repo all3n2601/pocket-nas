@@ -43,7 +43,7 @@
 .st-folder + .st-folder { border-top: 1px solid var(--line); }
 .st-face { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; flex: none; background: var(--accent-soft); color: var(--accent); }
 .st-folder-main { display: grid; gap: 0.1rem; min-width: 0; }
-.st-open { justify-self: start; min-height: 0; padding: 0; background: transparent; border: 0; box-shadow: none; text-align: left; }
+.st-open { justify-self: start; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; min-height: 0; padding: 0; background: transparent; border: 0; box-shadow: none; text-align: left; }
 .st-open:hover:not(:disabled) { border-color: transparent; text-decoration: underline; }
 .st-folder-path { overflow-wrap: anywhere; word-break: break-word; }
 .st-folder-meta { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; justify-content: flex-end; }

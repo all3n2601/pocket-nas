@@ -127,4 +127,16 @@ void main() {
     expect(find.text('Signed in'), findsOneWidget);
     expect(find.text('This device'), findsOneWidget);
   });
+
+  testWidgets('pull to refresh reloads folders and devices', (tester) async {
+    final h = harness();
+    await pumpSettings(tester, h);
+    int count(String route) => h.adapter.requests.where((r) => r == route).length;
+    final sessionsBefore = count('GET /api/v1/sessions');
+    final sharesBefore = count('GET /api/v1/shares');
+    await tester.fling(find.byType(ListView).first, const Offset(0, 400), 1000);
+    await tester.pumpAndSettle();
+    expect(count('GET /api/v1/shares'), sharesBefore + 1);
+    expect(count('GET /api/v1/sessions'), sessionsBefore + 1);
+  });
 }

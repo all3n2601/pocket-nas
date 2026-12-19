@@ -7,12 +7,14 @@ import { navigate } from "../../utils";
 
 type Props = {
   shares: Share[];
+  /** False until the list has loaded successfully; the empty-state sentence only shows once it has. */
+  listReady?: boolean;
   onChanged: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 };
 
-export function FoldersPanel({ shares, onChanged, onNotice, onError }: Props) {
+export function FoldersPanel({ shares, listReady = true, onChanged, onNotice, onError }: Props) {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
@@ -161,7 +163,7 @@ export function FoldersPanel({ shares, onChanged, onNotice, onError }: Props) {
       )}
 
       {shares.length === 0 ? (
-        <p className="st-empty muted">No folders yet. Add one to start sharing files.</p>
+        listReady && <p className="st-empty muted">No folders yet. Add one to start sharing files.</p>
       ) : (
         <ul className="st-group card">
           {shares.map((share) => (

@@ -22,16 +22,20 @@ type Props = {
 export function Settings({ username, onLogout }: Props) {
   const [shares, setShares] = useState<Share[]>([]);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [sharesReady, setSharesReady] = useState(false);
   const [notice, setNotice] = useState("");
   const [section, setSection] = useState<SectionId>(() => parseSection(window.location.search));
 
   async function refresh() {
     setShares(await getShares());
+    setSharesReady(true);
+    setLoadError("");
   }
 
   useEffect(() => {
     refresh().catch((err) => {
-      setError(err instanceof ApiException ? err.message : "Could not load settings.");
+      setLoadError(err instanceof ApiException ? err.message : "Could not load settings.");
     });
   }, []);
 
@@ -55,9 +59,9 @@ export function Settings({ username, onLogout }: Props) {
 
       <ProfileHeader username={username} origin={window.location.origin} onSignOut={() => void handleLogout()} />
 
-      {error && (
+      {(error || loadError) && (
         <p className="error" role="alert">
-          {error}
+          {error || loadError}
         </p>
       )}
       {notice && (
@@ -69,8 +73,8 @@ export function Settings({ username, onLogout }: Props) {
       <div className="st-layout">
         <SettingsNav active={section} onChange={chooseSection} />
         <div className="st-panel" role="tabpanel" id={`st-panel-${section}`} aria-labelledby={`st-tab-${section}`} key={section}>
-          {section === "folders" && <FoldersPanel shares={shares} onChanged={refresh} onNotice={setNotice} onError={setError} />}
-          {section === "backup" && <BackupPanel shares={shares} onNotice={setNotice} onError={setError} />}
+          {section === "folders" && <FoldersPanel shares={shares} listReady={sharesReady} onChanged={refresh} onNotice={setNotice} onError={setError} />}
+          {section === "backup" && <BackupPanel shares={shares} listReady={sharesReady} onNotice={setNotice} onError={setError} />}
           {section === "devices" && <DevicesPanel />}
           {section === "appearance" && <AppearancePanel />}
           {section === "server" && <ServerPanel />}
