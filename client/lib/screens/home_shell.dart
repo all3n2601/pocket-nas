@@ -6,9 +6,9 @@ import '../services/hearth_api_error.dart';
 import '../theme/hearth_theme.dart';
 import '../widgets/hearth_art.dart';
 import 'backup_screen.dart';
-import 'devices_screen.dart';
 import 'files_screen.dart';
 import 'home_screen.dart';
+import 'settings_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({
@@ -84,7 +84,15 @@ class _HomeShellState extends State<HomeShell> {
       ),
       FilesScreen(api: widget.api),
       BackupScreen(api: widget.api, preferences: widget.preferences),
-      DevicesScreen(api: widget.api, active: _index == 3),
+      SettingsScreen(
+        api: widget.api,
+        username: widget.username,
+        dark: widget.dark,
+        onToggleTheme: widget.onToggleTheme,
+        onSignOut: _logout,
+        signingOut: _loggingOut,
+        active: _index == 3,
+      ),
     ];
 
     return Scaffold(
@@ -97,24 +105,6 @@ class _HomeShellState extends State<HomeShell> {
             Flexible(child: Text('Hearth', maxLines: 1, overflow: TextOverflow.ellipsis)),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: widget.dark ? 'Light mode' : 'Dark mode',
-            onPressed: widget.onToggleTheme,
-            icon: Icon(widget.dark ? Icons.wb_sunny_outlined : Icons.dark_mode_outlined),
-          ),
-          TextButton(
-            // Signed-in name lives in the Home greeting; the app bar stays narrow-phone safe.
-            onPressed: _loggingOut ? null : _logout,
-            child: _loggingOut
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Sign out'),
-          ),
-        ],
       ),
       body: _FadeOnChange(
         index: _index,
@@ -140,9 +130,9 @@ class _HomeShellState extends State<HomeShell> {
             label: 'Backup',
           ),
           NavigationDestination(
-            icon: Icon(Icons.devices_outlined),
-            selectedIcon: Icon(Icons.devices),
-            label: 'Devices',
+            icon: Icon(Icons.tune_outlined),
+            selectedIcon: Icon(Icons.tune),
+            label: 'Settings',
           ),
         ],
       ),

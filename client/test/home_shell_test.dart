@@ -37,6 +37,11 @@ Future<void> settleSignOut(WidgetTester tester) async {
   }
 }
 
+Future<void> openSettings(WidgetTester tester) async {
+  await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Settings')));
+  await tester.pumpAndSettle();
+}
+
 int selected(WidgetTester tester) => tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
 
 void main() {
@@ -51,7 +56,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected(tester), 2);
     expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 2);
-    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Devices')));
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Settings')));
     await tester.pumpAndSettle();
     expect(selected(tester), 3);
     expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 3);
@@ -60,11 +65,22 @@ void main() {
   testWidgets('there are four destinations', (tester) async {
     await pumpShell(tester, {});
     expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations, hasLength(4));
+    for (final label in ['Home', 'Files', 'Backup', 'Settings']) {
+      expect(find.descendant(of: find.byType(NavigationBar), matching: find.text(label)), findsOneWidget);
+    }
+    expect(find.descendant(of: find.byType(NavigationBar), matching: find.text('Devices')), findsNothing);
+  });
+
+  testWidgets('the app bar no longer carries Sign out or the theme button', (tester) async {
+    await pumpShell(tester, {});
+    expect(find.descendant(of: find.byType(AppBar), matching: find.text('Sign out')), findsNothing);
+    expect(find.byTooltip('Dark mode'), findsNothing);
   });
 
   testWidgets('sign out calls the API and then the callback', (tester) async {
     final (h, events) = await pumpShell(tester, {'POST /api/v1/logout': (_) => const FakeResponse(204)});
-    await tester.tap(find.text('Sign out'));
+    await openSettings(tester);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Sign out'));
     await settleSignOut(tester);
     expect(h.adapter.requests, contains('POST /api/v1/logout'));
     expect(events, ['out']);
@@ -73,7 +89,8 @@ void main() {
   testWidgets('sign out still completes when the server errors', (tester) async {
     final (h, events) = await pumpShell(tester, {'POST /api/v1/logout': (_) => const FakeResponse(500, {'error': 'x'})});
     h.tokens.value = 'tok';
-    await tester.tap(find.text('Sign out'));
+    await openSettings(tester);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Sign out'));
     await settleSignOut(tester);
     expect(events, ['out']);
     expect(h.tokens.value, isNull);
@@ -96,7 +113,8 @@ void main() {
 
   testWidgets('the theme button reaches the callback', (tester) async {
     final (_, events) = await pumpShell(tester, {});
-    await tester.tap(find.byTooltip('Dark mode'));
+    await openSettings(tester);
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Dark mode'));
     expect(events, ['theme']);
   });
 }

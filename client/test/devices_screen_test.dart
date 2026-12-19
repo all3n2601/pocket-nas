@@ -37,7 +37,7 @@ Harness harness({
 Future<void> pumpDevices(WidgetTester tester, Harness h, {bool active = true}) async {
   phoneSize(tester);
   reduceMotion(tester);
-  await tester.pumpWidget(app(Scaffold(body: DevicesScreen(api: h.api, active: active))));
+  await tester.pumpWidget(app(Scaffold(body: SingleChildScrollView(child: DevicesSection(api: h.api, active: active)))));
   await tester.pumpAndSettle();
 }
 
@@ -119,7 +119,7 @@ void main() {
     phoneSize(tester);
     reduceMotion(tester);
     final h = harness(sessions: [session('s1', 'This one', current: true)]);
-    await tester.pumpWidget(app(Scaffold(body: DevicesScreen(api: h.api, active: true))));
+    await tester.pumpWidget(app(Scaffold(body: SingleChildScrollView(child: DevicesSection(api: h.api, active: true)))));
     expect(find.byType(Skeleton), findsWidgets);
     await tester.pumpAndSettle();
   });
@@ -144,10 +144,10 @@ void main() {
     final h = harness(sessions: [session('s1', 'This one', current: true)]);
     phoneSize(tester);
     reduceMotion(tester);
-    await tester.pumpWidget(app(Scaffold(body: DevicesScreen(api: h.api, active: false))));
+    await tester.pumpWidget(app(Scaffold(body: SingleChildScrollView(child: DevicesSection(api: h.api, active: false)))));
     await tester.pumpAndSettle();
     final before = h.adapter.requests.where((r) => r == 'GET /api/v1/sessions').length;
-    await tester.pumpWidget(app(Scaffold(body: DevicesScreen(api: h.api, active: true))));
+    await tester.pumpWidget(app(Scaffold(body: SingleChildScrollView(child: DevicesSection(api: h.api, active: true)))));
     await tester.pumpAndSettle();
     expect(h.adapter.requests.where((r) => r == 'GET /api/v1/sessions').length, before + 1);
   });
