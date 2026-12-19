@@ -1,0 +1,199 @@
+import 'package:flutter/material.dart';
+
+import '../models/models.dart';
+import '../services/hearth_api.dart';
+import '../services/hearth_api_error.dart';
+import '../theme/hearth_theme.dart';
+import '../widgets/group_card.dart';
+import 'devices_screen.dart';
+
+/// Account, appearance, folders and devices in one place. Folders are read-only here; they are
+/// added, renamed and removed from the web page on the computer that hosts them.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({
+    super.key,
+    required this.api,
+    required this.username,
+    required this.dark,
+    required this.onToggleTheme,
+    required this.onSignOut,
+    required this.signingOut,
+    required this.active,
+  });
+
+  final HearthApi api;
+  final String username;
+  final bool dark;
+  final VoidCallback onToggleTheme;
+  final VoidCallback onSignOut;
+  final bool signingOut;
+
+  /// True while this tab is showing; the lists reload each time it becomes true.
+  final bool active;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  List<HearthShare>? _shares;
+  String? _sharesError;
+  final _devicesKey = GlobalKey<DevicesSectionState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadShares();
+  }
+
+  @override
+  void didUpdateWidget(SettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.active && widget.active) _loadShares();
+  }
+
+  Future<void> _loadShares() async {
+    try {
+      final shares = await widget.api.listShares();
+      if (!mounted) return;
+      setState(() {
+        _shares = shares;
+        _sharesError = null;
+      });
+    } on HearthApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _shares ??= [];
+        _sharesError = e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = HearthScope.of(context);
+    final titleStyle = Theme.of(context).textTheme.titleLarge;
+    final initial = widget.username.isEmpty
+        ? '?'
+        : widget.username.substring(0, 1).toUpperCase();
+    final shares = _shares;
+    return RefreshIndicator(
+      onRefresh: () => Future.wait([_loadShares(), _devicesKey.currentState?.reload() ?? Future<void>.value()]),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        children: [
+          GroupCard(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 24,
+                          backgroundColor: palette.accent,
+                          child: Text(initial,
+                              style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(widget.username,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 18)),
+                              Text(widget.api.baseUrl,
+                                  style: TextStyle(
+                                      color: palette.muted, fontSize: 13)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    if (widget.signingOut)
+                      const Center(
+                          child: SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2)))
+                    else
+                      OutlinedButton(
+                          onPressed: widget.onSignOut,
+                          child: const Text('Sign out')),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          Text('Appearance', style: titleStyle),
+          const SizedBox(height: 10),
+          GroupCard(
+            children: [
+              SwitchListTile(
+                title: const Text('Dark mode'),
+                value: widget.dark,
+                onChanged: (_) => widget.onToggleTheme(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          Text('Folders', style: titleStyle),
+          const SizedBox(height: 10),
+          if (_sharesError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text('Could not load folders: $_sharesError',
+                  style: TextStyle(color: palette.danger)),
+            ),
+          if (shares == null)
+            const LinearProgressIndicator()
+          else if (shares.isEmpty)
+            Text(
+                _sharesError == null
+                    ? 'No folders yet. Add one from the web page.'
+                    : '',
+                style: TextStyle(color: palette.muted))
+          else
+            GroupCard(
+              children: [
+                for (final share in shares)
+                  GroupRow(
+                    icon: Icons.folder_outlined,
+                    title: share.name,
+                    subtitle: share.path,
+                    subtitleMaxLines: null,
+                    trailing: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        StatusChip(
+                            label: share.online ? 'Online' : 'Offline',
+                            color: share.online
+                                ? palette.success
+                                : palette.danger),
+                        const SizedBox(height: 4),
+                        Text(share.writable ? 'Can edit' : 'Read only',
+                            style:
+                                TextStyle(color: palette.muted, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 24),
+          DevicesSection(key: _devicesKey, api: widget.api, active: widget.active),
+        ],
+      ),
+    );
+  }
+}

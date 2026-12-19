@@ -2,7 +2,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class TokenStorage {
   TokenStorage({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _storage = storage ?? defaultStorage();
+
+  /// macOS: the default "data protection" keychain needs a keychain-access-groups entitlement,
+  /// which only a signed build with a team has; without it every read and write fails with
+  /// error -34018. The regular login keychain needs no entitlement and is still encrypted.
+  static FlutterSecureStorage defaultStorage() =>
+      const FlutterSecureStorage(mOptions: MacOsOptions(useDataProtectionKeyChain: false));
 
   static const _key = 'hearth_bearer_token';
   static const _legacyKey = 'nas_bearer_token';

@@ -6,13 +6,14 @@ import '../services/hearth_api.dart';
 import '../services/hearth_api_error.dart';
 import '../theme/hearth_theme.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/group_card.dart';
 import '../widgets/motion.dart';
 import 'home_screen.dart' show formatBytes;
 
 final _phoneName = RegExp('iphone|ipad|android|pixel|phone|tablet', caseSensitive: false);
 
-class DevicesScreen extends StatefulWidget {
-  const DevicesScreen({super.key, required this.api, required this.active});
+class DevicesSection extends StatefulWidget {
+  const DevicesSection({super.key, required this.api, required this.active});
 
   final HearthApi api;
 
@@ -20,10 +21,10 @@ class DevicesScreen extends StatefulWidget {
   final bool active;
 
   @override
-  State<DevicesScreen> createState() => _DevicesScreenState();
+  State<DevicesSection> createState() => DevicesSectionState();
 }
 
-class _DevicesScreenState extends State<DevicesScreen> {
+class DevicesSectionState extends State<DevicesSection> {
   List<SessionInfo>? _sessions;
   List<BackupDevice>? _backups;
   String? _error;
@@ -36,12 +37,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   @override
-  void didUpdateWidget(DevicesScreen oldWidget) {
+  void didUpdateWidget(DevicesSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!oldWidget.active && widget.active) {
       _load();
     }
   }
+
+  /// Reloads sessions and phone backups (used by the Settings pull-to-refresh).
+  Future<void> reload() => _load();
 
   Future<void> _load() async {
     try {
@@ -111,12 +115,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final palette = HearthScope.of(context);
     final sessions = _sessions;
     final others = sessions?.where((s) => !s.current).length ?? 0;
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -127,16 +128,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
           if (sessions == null)
             const _SkeletonCard()
           else
-            _Card(
+            GroupCard(
               children: [
                 for (final s in sessions)
-                  _row(
-                    palette,
+                  GroupRow(
                     icon: _phoneName.hasMatch(s.deviceName) ? Icons.smartphone : Icons.computer_outlined,
                     title: s.deviceName,
                     subtitle: '${s.ip.isEmpty ? '' : '${s.ip} · '}${s.current ? 'Active now' : 'Last seen ${timeAgo(s.lastSeenAt)}'}',
                     trailing: s.current
-                        ? _Chip(label: 'This device', color: palette.success)
+                        ? StatusChip(label: 'This device', color: palette.success)
                         : Tooltip(
                             message: 'Sign out ${s.deviceName}',
                             child: TextButton(
@@ -164,73 +164,17 @@ class _DevicesScreenState extends State<DevicesScreen> {
           else if (_backups!.isEmpty)
             Text('No phones have backed up yet.', style: TextStyle(color: palette.muted))
           else
-            _Card(
+            GroupCard(
               children: [
                 for (final d in _backups!)
-                  _row(
-                    palette,
+                  GroupRow(
                     icon: Icons.smartphone,
                     title: d.deviceName,
                     subtitle: '${d.photos} ${d.photos == 1 ? 'photo' : 'photos'} · ${formatBytes(d.bytes)} · Last backup ${timeAgo(d.lastBackupAt)}',
                   ),
               ],
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _row(HearthPalette palette, {required IconData icon, required String title, required String subtitle, Widget? trailing}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(color: palette.accentSoft, borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, color: palette.accent, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: palette.muted, fontSize: 13)),
-              ],
-            ),
-          ),
-          if (trailing != null) ...[const SizedBox(width: 8), trailing],
-        ],
-      ),
-    );
-  }
-}
-
-class _Card extends StatelessWidget {
-  const _Card({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(HearthRadius.lg),
-        border: Border.all(color: palette.line),
-        boxShadow: palette.shadow,
-      ),
-      child: Column(
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) Divider(height: 1, color: palette.line),
-            StaggerIn(index: i, child: children[i]),
-          ],
-        ],
-      ),
+      ],
     );
   }
 }
@@ -255,22 +199,6 @@ class _SkeletonCard extends StatelessWidget {
           Expanded(child: Skeleton(height: 16)),
         ],
       ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(99)),
-      child: Text(label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
     );
   }
 }

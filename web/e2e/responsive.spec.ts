@@ -7,7 +7,7 @@ const ROUTES = [
   { path: "/home", ready: ".storage-ring" },
   { path: "/files", ready: ".fcard" },
   { path: "/library", ready: ".lib-tile" },
-  { path: "/settings", ready: ".st-share" },
+  { path: "/settings", ready: ".st-folder" },
   { path: "/trash", ready: ".empty-state" },
 ] as const;
 const WIDTHS = [360, 1280];
@@ -60,6 +60,48 @@ for (const width of WIDTHS) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     const scheme = info.project.name.replace("responsive-", "");
     await page.screenshot({ path: path.join(shots, `${scheme}-${width}-devices.png`) });
+  });
+}
+
+for (const width of WIDTHS) {
+  test(`every Settings section at ${width}px fits and the folder list is on screen`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width < 768 ? 740 : 800 });
+    await page.goto("/settings");
+    await page.locator(".st-folder").first().waitFor();
+    // The section list and the first folder are visible without scrolling.
+    const viewport = page.viewportSize()!;
+    const folderBox = await page.locator(".st-folder").first().boundingBox();
+    expect(folderBox!.y + folderBox!.height).toBeLessThanOrEqual(viewport.height);
+    const scheme = info.project.name.replace("responsive-", "");
+    for (const label of ["Folders", "Phone backup", "Devices", "Appearance", "Server"]) {
+      await page.getByRole("tab", { name: label }).click();
+      await page.waitForTimeout(350);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${label} overflow`).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: path.join(shots, `${scheme}-${width}-settings-${label.toLowerCase().replace(/ /g, "-")}.png`) });
+    }
+  });
+}
+
+for (const width of WIDTHS) {
+  test(`a very long folder name and path in Settings do not widen the page at ${width}px`, async ({ page }) => {
+    await page.route(/\/api\/v1\/shares$/, (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: 1,
+            name: "Family_Photos_Archive_2019_to_2024_Backup_Of_Everything_We_Ever_Took",
+            path: `D:/${"deep-folder-name/".repeat(12)}end`,
+            writable: true,
+            online: true,
+          },
+        ],
+      }),
+    );
+    await page.setViewportSize({ width, height: width < 768 ? 740 : 800 });
+    await page.goto("/settings");
+    await page.locator(".st-folder").first().waitFor();
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 }
 
