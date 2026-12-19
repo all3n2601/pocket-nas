@@ -119,36 +119,86 @@ export function FoldersPanel({ shares, onChanged, onNotice, onError }: Props) {
   }
 
   return (
-    <>
-      <div className="st-shares">
-        {shares.map((share, i) => (
-          <article key={share.id} className="st-share card reveal" style={{ "--i": i } as React.CSSProperties}>
-            <div className="st-share-top">
-              {renameId === share.id ? (
-                <div className="rename-inline">
-                  <input value={renameValue} onChange={(event) => setRenameValue(event.target.value)} aria-label="Share name" autoFocus />
-                  <button type="button" className="primary" disabled={busy} onClick={() => void saveRename(share)}>
-                    Save
+    <section className="st-section">
+      <header className="st-section-head">
+        <div>
+          <h2>Folders</h2>
+          <p className="muted">Folders on this computer that Hearth shares with your devices.</p>
+        </div>
+        <button type="button" className="primary" onClick={() => setAdding(true)} disabled={adding}>
+          <Icon name="plus" size={16} /> Add a folder
+        </button>
+      </header>
+
+      {adding && (
+        <form className="st-group card st-form" onSubmit={(event) => void addShare(event)}>
+          <p className="muted">Pick a folder that already exists on this computer.</p>
+          <div className="st-split">
+            <div className="field">
+              <label htmlFor="share-name">Name</label>
+              <input id="share-name" value={name} onChange={(event) => setName(event.target.value)} required />
+            </div>
+            <div className="field">
+              <label htmlFor="share-path">Folder</label>
+              <input id="share-path" value={path} onChange={(event) => setPath(event.target.value)} placeholder="C:\\Photos" required />
+            </div>
+          </div>
+          <div className="st-foot">
+            <span className="st-switch-row">
+              <span>Read only</span>
+              <Switch checked={!writable} label="Read only" onChange={(next) => setWritable(!next)} />
+            </span>
+            <div className="row">
+              <button type="button" className="ghost" onClick={() => setAdding(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={busy}>
+                Add share
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {shares.length === 0 ? (
+        <p className="st-empty muted">No folders yet. Add one to start sharing files.</p>
+      ) : (
+        <ul className="st-group card">
+          {shares.map((share) => (
+            <li key={share.id} className="st-folder">
+              <span className="st-face">
+                <Icon name="folder" size={22} />
+              </span>
+              <div className="st-folder-main">
+                {renameId === share.id ? (
+                  <div className="rename-inline">
+                    <input value={renameValue} onChange={(event) => setRenameValue(event.target.value)} aria-label="Share name" autoFocus />
+                    <button type="button" className="primary" disabled={busy} onClick={() => void saveRename(share)}>
+                      Save
+                    </button>
+                    <button type="button" className="ghost" onClick={() => setRenameId(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="st-open" onClick={() => onSelectShare(share.id)}>
+                    <strong>{share.name}</strong>
                   </button>
-                  <button type="button" className="ghost" onClick={() => setRenameId(null)}>
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button type="button" className="st-open" onClick={() => onSelectShare(share.id)}>
-                  <span className="st-face">
-                    <Icon name="folder" size={24} />
-                  </span>
-                  <span className="st-copy">
-                    <strong className="trunc" title={share.name}>
-                      {share.name}
-                    </strong>
-                    <span className="small muted trunc" title={share.path}>
-                      {share.path}
-                    </span>
-                  </span>
-                </button>
-              )}
+                )}
+                <span className="st-folder-path small muted">{share.path}</span>
+              </div>
+              <div className="st-folder-meta">
+                <span className={`chip ${share.online ? "ok" : "bad"}`}>{share.online ? "Online" : "Offline"}</span>
+                <span className="st-switch-row">
+                  <span className="small muted">Allow writes</span>
+                  <Switch
+                    checked={share.writable}
+                    disabled={busy}
+                    label={`Allow writes for ${share.name}`}
+                    onChange={() => void toggleWritable(share)}
+                  />
+                </span>
+              </div>
               <div className="more">
                 <button
                   type="button"
@@ -196,58 +246,10 @@ export function FoldersPanel({ shares, onChanged, onNotice, onError }: Props) {
                   </div>
                 )}
               </div>
-            </div>
-            <div className="st-share-foot">
-              <span className={`chip ${share.online ? "ok" : "bad"}`}>{share.online ? "Online" : "Offline"}</span>
-              <span className="st-switch-row">
-                <span className="small muted">Allow writes</span>
-                <Switch
-                  checked={share.writable}
-                  disabled={busy}
-                  label={`Allow writes for ${share.name}`}
-                  onChange={() => void toggleWritable(share)}
-                />
-              </span>
-            </div>
-          </article>
-        ))}
-        <button type="button" className="st-add pressable" onClick={() => setAdding(true)}>
-          <span className="st-face add">
-            <Icon name="plus" size={24} />
-          </span>
-          <strong>Add a folder</strong>
-        </button>
-      </div>
-      {adding && (
-        <form className="st-sheet card" onSubmit={(event) => void addShare(event)}>
-          <h2>Add a folder</h2>
-          <p className="muted">Pick a folder that already exists on this computer.</p>
-          <div className="st-split">
-            <div className="field">
-              <label htmlFor="share-name">Name</label>
-              <input id="share-name" value={name} onChange={(event) => setName(event.target.value)} required />
-            </div>
-            <div className="field">
-              <label htmlFor="share-path">Folder</label>
-              <input id="share-path" value={path} onChange={(event) => setPath(event.target.value)} placeholder="C:\\Photos" required />
-            </div>
-          </div>
-          <div className="st-foot">
-            <span className="st-switch-row">
-              <span>Read only</span>
-              <Switch checked={!writable} label="Read only" onChange={(next) => setWritable(!next)} />
-            </span>
-            <div className="row">
-              <button type="button" className="ghost" onClick={() => setAdding(false)}>
-                Cancel
-              </button>
-              <button type="submit" className="primary" disabled={busy}>
-                Add share
-              </button>
-            </div>
-          </div>
-        </form>
+            </li>
+          ))}
+        </ul>
       )}
-    </>
+    </section>
   );
 }

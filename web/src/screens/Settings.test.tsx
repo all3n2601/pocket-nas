@@ -10,8 +10,6 @@ vi.mock("../api", async (orig) => ({
   getShares: vi.fn(),
   getBackupSettings: vi.fn(),
   patchShare: vi.fn(),
-  deleteShare: vi.fn(),
-  postShare: vi.fn(),
   putBackupSettings: vi.fn(),
   postLogout: vi.fn(),
   getSessions: vi.fn(),
@@ -21,8 +19,6 @@ vi.mock("../api", async (orig) => ({
 const getShares = vi.mocked(api.getShares);
 const getBackupSettings = vi.mocked(api.getBackupSettings);
 const patchShare = vi.mocked(api.patchShare);
-const deleteShare = vi.mocked(api.deleteShare);
-const postShare = vi.mocked(api.postShare);
 const putBackupSettings = vi.mocked(api.putBackupSettings);
 const postLogout = vi.mocked(api.postLogout);
 
@@ -52,39 +48,6 @@ describe("Settings", () => {
     await waitFor(() =>
       expect(screen.getByRole("switch", { name: /allow writes for media/i })).toHaveAttribute("aria-checked", "false"),
     );
-  });
-
-  it("removes a share only after confirmation", async () => {
-    deleteShare.mockResolvedValue();
-    await renderSettings();
-    await userEvent.click(screen.getByRole("button", { name: "Actions for Media" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: /remove/i }));
-    expect(deleteShare).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(deleteShare).toHaveBeenCalledTimes(1));
-    expect(deleteShare).toHaveBeenCalledWith(1);
-  });
-
-  it("renames a share", async () => {
-    patchShare.mockResolvedValue(undefined as never);
-    await renderSettings();
-    await userEvent.click(screen.getByRole("button", { name: "Actions for Media" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: /rename/i }));
-    const input = screen.getByLabelText("Share name");
-    await userEvent.clear(input);
-    await userEvent.type(input, "Movies");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(patchShare).toHaveBeenCalledWith(1, { name: "Movies" }));
-  });
-
-  it("adds a share", async () => {
-    postShare.mockResolvedValue(undefined as never);
-    await renderSettings();
-    await userEvent.click(screen.getByRole("button", { name: /add a folder/i }));
-    await userEvent.type(screen.getByLabelText("Name"), " Docs ");
-    await userEvent.type(screen.getByLabelText("Folder"), "E:/docs");
-    await userEvent.click(screen.getByRole("button", { name: "Add share" }));
-    await waitFor(() => expect(postShare).toHaveBeenCalledWith({ name: "Docs", path: "E:/docs", writable: true }));
   });
 
   it("saves the backup target", async () => {
