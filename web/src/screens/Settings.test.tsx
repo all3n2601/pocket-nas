@@ -35,6 +35,7 @@ async function renderSettings(onLogout = () => {}) {
 
 describe("Settings", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/settings");
     vi.resetAllMocks();
     getShares.mockResolvedValue([media]);
     getBackupSettings.mockResolvedValue({ share_id: 1, folder: "Camera" });
@@ -125,13 +126,44 @@ describe("Settings", () => {
     expect(await screen.findByText("This device")).toBeInTheDocument();
   });
 
-  it("signs out from the account tab", async () => {
+  it("signs out from the header", async () => {
     postLogout.mockResolvedValue();
     const onLogout = vi.fn();
     await renderSettings(onLogout);
-    await userEvent.click(screen.getByRole("tab", { name: /account/i }));
     await userEvent.click(screen.getByRole("button", { name: "Sign out of Hearth" }));
     await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1));
     expect(postLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows who is signed in and the server address in the header", async () => {
+    await renderSettings();
+    expect(screen.getByText("ada")).toBeInTheDocument();
+    expect(screen.getByText(`Signed in at ${window.location.origin}`)).toBeInTheDocument();
+  });
+
+  it("opens the section named in the URL", async () => {
+    window.history.replaceState(null, "", "/settings?section=devices");
+    vi.mocked(api.getSessions).mockResolvedValue([
+      { id: "s1", device_name: "Chrome on macOS", ip: "1.2.3.4", created_at: "2026-05-01T10:00:00Z", last_seen_at: "2026-05-01T10:00:00Z", current: true },
+    ]);
+    vi.mocked(api.getBackupDevices).mockResolvedValue([]);
+    render(<Settings username="ada" onLogout={() => {}} />);
+    expect(await screen.findByText("This device")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Devices" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("falls back to Folders for an unknown section", async () => {
+    window.history.replaceState(null, "", "/settings?section=nonsense");
+    await renderSettings();
+    expect(screen.getByRole("tab", { name: "Folders" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("changing section updates the URL without adding history", async () => {
+    await renderSettings();
+    const before = window.history.length;
+    await userEvent.click(screen.getByRole("tab", { name: "Phone backup" }));
+    expect(window.location.search).toBe("?section=backup");
+    expect(window.history.length).toBe(before);
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("id", "st-panel-backup");
   });
 });
