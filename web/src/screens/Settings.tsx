@@ -4,11 +4,13 @@ import { AppShell } from "../components/AppShell";
 import { Icon } from "../art/Icon";
 import type { Share } from "../types";
 import { navigate } from "../utils";
+import { AppearancePanel } from "./settings/AppearancePanel";
 import { BackupPanel } from "./settings/BackupPanel";
 import { DevicesPanel } from "./settings/DevicesPanel";
 import { FoldersPanel } from "./settings/FoldersPanel";
 import { ProfileHeader } from "./settings/ProfileHeader";
 import { parseSection, type SectionId } from "./settings/sections";
+import { ServerPanel } from "./settings/ServerPanel";
 import { SettingsNav } from "./settings/SettingsNav";
 import "./settings.css";
 
@@ -70,6 +72,8 @@ export function Settings({ username, onLogout }: Props) {
           {section === "folders" && <FoldersPanel shares={shares} onChanged={refresh} onNotice={setNotice} onError={setError} />}
           {section === "backup" && <BackupPanel shares={shares} onNotice={setNotice} onError={setError} />}
           {section === "devices" && <DevicesPanel />}
+          {section === "appearance" && <AppearancePanel />}
+          {section === "server" && <ServerPanel />}
         </div>
       </div>
     </AppShell>

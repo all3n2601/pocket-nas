@@ -13,6 +13,7 @@ vi.mock("../api", async (orig) => ({
   postLogout: vi.fn(),
   getSessions: vi.fn(),
   getBackupDevices: vi.fn(),
+  getIndexStatus: vi.fn(),
 }));
 
 const getShares = vi.mocked(api.getShares);
@@ -104,5 +105,14 @@ describe("Settings", () => {
     expect(window.location.search).toBe("?section=backup");
     expect(window.history.length).toBe(before);
     expect(screen.getByRole("tabpanel")).toHaveAttribute("id", "st-panel-backup");
+  });
+
+  it("opens the Appearance and Server sections from the list", async () => {
+    vi.mocked(api.getIndexStatus).mockResolvedValue({ files: 5, scanned_at: null, scanning: false });
+    await renderSettings();
+    await userEvent.click(screen.getByRole("tab", { name: "Appearance" }));
+    expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Server" }));
+    expect(await screen.findByText("Indexed 5 files")).toBeInTheDocument();
   });
 });
