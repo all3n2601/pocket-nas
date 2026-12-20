@@ -1,10 +1,26 @@
 import type {
+  ActivityEvent,
+  AiChatResponse,
+  AiProposedOp,
+  AiSettings,
+  Album,
   CleanResult,
+  ConnectInfo,
   DuplicateReport,
+  FavoriteItem,
+  FileVersion,
+  FolderMeta,
+  HealthReport,
   JunkGroup,
+  Playlist,
+  ShareLink,
   StorageSummary,
   IndexStatus,
   SearchResponse,
+  Tag,
+  TagColor,
+  TextPreview,
+  UserAccount,
   ApiError,
   BackupLibrary,
   BackupSettings,
@@ -308,4 +324,239 @@ export function startDuplicateScan(): Promise<void> {
 
 export function cleanItems(items: { share_id: number; path: string; allow_non_empty?: boolean }[]): Promise<CleanResult> {
   return request<CleanResult>("/housekeeping/clean", { method: "POST", body: JSON.stringify({ items }) }).then((r) => r.data);
+}
+
+export function getFavorites(): Promise<FavoriteItem[]> {
+  return request<{ items: FavoriteItem[] }>("/favorites").then((r) => r.data.items);
+}
+
+export function addFavorite(shareId: number, path: string): Promise<void> {
+  return request("/favorites", {
+    method: "POST",
+    body: JSON.stringify({ share_id: shareId, path }),
+  }).then(() => undefined);
+}
+
+export function removeFavorite(shareId: number, path: string): Promise<void> {
+  const q = new URLSearchParams({ share_id: String(shareId), path });
+  return request(`/favorites?${q}`, { method: "DELETE" }).then(() => undefined);
+}
+
+export function getTags(): Promise<Tag[]> {
+  return request<{ tags: Tag[] }>("/tags").then((r) => r.data.tags);
+}
+
+export function createTag(name: string, color: TagColor = "cobalt"): Promise<Tag> {
+  return request<Tag>("/tags", {
+    method: "POST",
+    body: JSON.stringify({ name, color }),
+  }).then((r) => r.data);
+}
+
+export function patchTag(id: number, body: { name?: string; color?: TagColor }): Promise<Tag> {
+  return request<Tag>(`/tags/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  }).then((r) => r.data);
+}
+
+export function deleteTag(id: number): Promise<void> {
+  return request(`/tags/${id}`, { method: "DELETE" }).then(() => undefined);
+}
+
+export function getTagItems(id: number): Promise<{ tag: Tag; items: FavoriteItem[] }> {
+  return request<{ tag: Tag; items: FavoriteItem[] }>(`/tags/${id}/items`).then((r) => r.data);
+}
+
+export function tagItem(tagId: number, shareId: number, path: string): Promise<void> {
+  return request(`/tags/${tagId}/items`, {
+    method: "POST",
+    body: JSON.stringify({ share_id: shareId, path }),
+  }).then(() => undefined);
+}
+
+export function untagItem(tagId: number, shareId: number, path: string): Promise<void> {
+  const q = new URLSearchParams({ share_id: String(shareId), path });
+  return request(`/tags/${tagId}/items?${q}`, { method: "DELETE" }).then(() => undefined);
+}
+
+export function getFolderMeta(shareId: number, directory: string): Promise<FolderMeta> {
+  const q = new URLSearchParams({ share_id: String(shareId), directory });
+  return request<FolderMeta>(`/organize/folder?${q}`).then((r) => r.data);
+}
+
+// --- Bulk & Zip ---
+
+export function bulkDelete(shareId: number, paths: string[]): Promise<{ trashed: number; failed: { path: string; error: string }[] }> {
+  return request<{ trashed: number; failed: { path: string; error: string }[] }>(`/shares/${shareId}/bulk-delete`, {
+    method: "POST",
+    body: JSON.stringify({ paths }),
+  }).then((r) => r.data);
+}
+
+export function bulkTransfer(
+  shareId: number,
+  mode: "move" | "copy",
+  paths: string[],
+  destShareId: number,
+  destDir: string,
+): Promise<{ succeeded: { from: string; to: string }[]; failed: { path: string; error: string }[] }> {
+  return request<{ succeeded: { from: string; to: string }[]; failed: { path: string; error: string }[] }>(`/shares/${shareId}/${mode}`, {
+    method: "POST",
+    body: JSON.stringify({ paths, dest_share_id: destShareId, dest_dir: destDir }),
+  }).then((r) => r.data);
+}
+
+export async function downloadZipSelection(shareId: number, paths: string[], name?: string): Promise<void> {
+  const res = await fetch(`${API}/shares/${shareId}/zip`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paths, name }),
+  });
+  if (!res.ok) throw failure(res.status, await parseError(res));
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${name || "hearth-files"}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function folderZipUrl(shareId: number, path: string): string {
+  const q = new URLSearchParams();
+  if (path) q.set("path", path);
+  return `${API}/shares/${shareId}/zip${q.toString() ? `?${q}` : ""}`;
+}
+
+// --- Connect, Health, Versions ---
+
+export function getConnectInfo(): Promise<ConnectInfo> {
+  return request<ConnectInfo>("/system/connect").then((r) => r.data);
+}
+
+export interface HostBrowseResult {
+  path: string;
+  parent: string | null;
+  entries: { name: string; path: string; kind?: string }[];
+}
+
+export function browseHostFolders(path = ""): Promise<HostBrowseResult> {
+  const q = new URLSearchParams();
+  if (path) q.set("path", path);
+  return request<HostBrowseResult>(`/system/browse${q.toString() ? `?${q}` : ""}`).then((r) => r.data);
+}
+
+export function getHealthReport(): Promise<HealthReport> {
+  return request<HealthReport>("/system/health").then((r) => r.data);
+}
+
+export function getFileVersions(shareId: number, path: string): Promise<FileVersion[]> {
+  const q = new URLSearchParams({ share_id: String(shareId), path });
+  return request<{ versions: FileVersion[] }>(`/versions?${q}`).then((r) => r.data.versions);
+}
+
+export function createFileSnapshot(shareId: number, path: string, note = ""): Promise<FileVersion> {
+  return request<FileVersion>("/versions", {
+    method: "POST",
+    body: JSON.stringify({ share_id: shareId, path, note }),
+  }).then((r) => r.data);
+}
+
+export function restoreFileVersion(id: string): Promise<void> {
+  return request(`/versions/${encodeURIComponent(id)}/restore`, { method: "POST" }).then(() => undefined);
+}
+
+// --- Media ---
+
+export function getAlbums(): Promise<Album[]> {
+  return request<{ albums: Album[] }>("/albums").then((r) => r.data.albums);
+}
+
+export function createAlbum(name: string, description = ""): Promise<Album> {
+  return request<Album>("/albums", { method: "POST", body: JSON.stringify({ name, description }) }).then((r) => r.data);
+}
+
+export function deleteAlbum(id: number): Promise<void> {
+  return request(`/albums/${id}`, { method: "DELETE" }).then(() => undefined);
+}
+
+export function getPlaylists(): Promise<Playlist[]> {
+  return request<{ playlists: Playlist[] }>("/playlists").then((r) => r.data.playlists);
+}
+
+export function getTextPreview(shareId: number, path: string): Promise<TextPreview> {
+  const q = new URLSearchParams({ share_id: String(shareId), path });
+  return request<TextPreview>(`/preview/text?${q}`).then((r) => r.data);
+}
+
+// --- Sharing, Activity, Users ---
+
+export function getShareLinks(): Promise<ShareLink[]> {
+  return request<{ links: ShareLink[] }>("/share-links").then((r) => r.data.links);
+}
+
+export function createShareLink(body: {
+  share_id: number;
+  path: string;
+  mode: "download" | "upload";
+  password?: string;
+  expires_in_hours?: number;
+}): Promise<ShareLink> {
+  return request<ShareLink>("/share-links", { method: "POST", body: JSON.stringify(body) }).then((r) => r.data);
+}
+
+export function deleteShareLink(token: string): Promise<void> {
+  return request(`/share-links/${encodeURIComponent(token)}`, { method: "DELETE" }).then(() => undefined);
+}
+
+export function getActivity(): Promise<ActivityEvent[]> {
+  return request<{ events: ActivityEvent[] }>("/activity").then((r) => r.data.events);
+}
+
+export function getUsers(): Promise<UserAccount[]> {
+  return request<{ users: UserAccount[] }>("/users").then((r) => r.data.users);
+}
+
+export function createUser(username: string, password: string, role = "member"): Promise<UserAccount> {
+  return request<UserAccount>("/users", { method: "POST", body: JSON.stringify({ username, password, role }) }).then((r) => r.data);
+}
+
+export function deleteUser(id: number): Promise<void> {
+  return request(`/users/${id}`, { method: "DELETE" }).then(() => undefined);
+}
+
+// --- AI Assistant ---
+
+export function getAiSettings(): Promise<AiSettings> {
+  return request<AiSettings>("/ai/settings").then((r) => r.data);
+}
+
+export function putAiSettings(body: {
+  provider: string;
+  model: string;
+  base_url: string;
+  api_key?: string;
+  allowed_share_ids: number[];
+  clear_key?: boolean;
+}): Promise<void> {
+  return request("/ai/settings", { method: "PUT", body: JSON.stringify(body) }).then(() => undefined);
+}
+
+export function sendAiChat(prompt: string): Promise<AiChatResponse> {
+  return request<AiChatResponse>("/ai/chat", { method: "POST", body: JSON.stringify({ prompt }) }).then((r) => r.data);
+}
+
+export function applyAiBatch(summary: string, ops: AiProposedOp[]): Promise<{ id: string; can_undo: boolean }> {
+  return request<{ id: string; can_undo: boolean }>("/ai/batches/apply", {
+    method: "POST",
+    body: JSON.stringify({ summary, ops }),
+  }).then((r) => r.data);
+}
+
+export function undoAiBatch(id: string): Promise<void> {
+  return request(`/ai/batches/${encodeURIComponent(id)}/undo`, { method: "POST" }).then(() => undefined);
 }

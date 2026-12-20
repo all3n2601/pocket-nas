@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
+import { useEffect, type MouseEvent, type ReactNode } from "react";
 import { Icon, type IconName } from "../art/Icon";
 import { Logo } from "../art/Logo";
 import type { Share } from "../types";
@@ -23,11 +23,31 @@ const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
 
+const TOOLS: { href: string; label: string; icon: IconName }[] = [
+  { href: "/favorites", label: "Favorites", icon: "star" },
+  { href: "/assistant", label: "Assistant", icon: "sparkles" },
+  { href: "/connect", label: "Connect", icon: "link" },
+  { href: "/housekeeping", label: "Tidy up", icon: "disk" },
+  { href: "/trash", label: "Trash", icon: "trash" },
+  { href: "/system", label: "System", icon: "shield" },
+];
+
 export function AppShell({ children, shares, activeShareId, onSelectShare, currentPath, onLogout }: Props) {
   const { theme, onToggleTheme, username } = useShell();
   // Trash and search are reached from Files, so Files stays highlighted there.
   const raw = currentPath.split("?")[0] ?? "/home";
-  const path = raw === "/trash" || raw === "/search" || raw === "/housekeeping" ? "/files" : raw;
+  const path = raw === "/trash" || raw === "/search" || raw === "/housekeeping" || raw === "/favorites" ? "/files" : raw;
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        navigate("/search");
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   function go(event: MouseEvent<HTMLAnchorElement>, href: string) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
@@ -38,9 +58,25 @@ export function AppShell({ children, shares, activeShareId, onSelectShare, curre
   return (
     <div className="frame">
       <aside className="rail">
-        <a className="rail-brand" href="/home" onClick={(e) => go(e, "/home")} aria-label="Hearth home">
-          <Logo size={30} wordmark />
-        </a>
+        <div className="rail-head">
+          <a className="rail-brand" href="/home" onClick={(e) => go(e, "/home")} aria-label="Hearth home">
+            <Logo size={30} wordmark />
+          </a>
+          <span className="rail-pill">Vault</span>
+        </div>
+
+        <button
+          type="button"
+          className="rail-search"
+          onClick={() => navigate("/search")}
+          aria-label="Quick search"
+        >
+          <Icon name="search" size={16} />
+          <span>Search files…</span>
+          <span className="kbd" aria-hidden="true">⌘K</span>
+        </button>
+
+        <p className="rail-label rail-nav-label">Workspace</p>
         <nav className="rail-nav" aria-label="Primary">
           {NAV.map((item) => (
             <a
@@ -50,11 +86,27 @@ export function AppShell({ children, shares, activeShareId, onSelectShare, curre
               aria-current={path === item.href ? "page" : undefined}
               onClick={(e) => go(e, item.href)}
             >
-              <Icon name={item.icon} size={20} />
+              <Icon name={item.icon} size={19} />
               <span>{item.label}</span>
             </a>
           ))}
         </nav>
+
+        <div className="rail-secondary" aria-label="Utilities">
+          <p className="rail-label">Tools</p>
+          {TOOLS.map((tool) => (
+            <a
+              key={tool.href}
+              href={tool.href}
+              className={raw === tool.href ? "on" : ""}
+              onClick={(e) => go(e, tool.href)}
+            >
+              <Icon name={tool.icon} size={17} />
+              <span>{tool.label}</span>
+            </a>
+          ))}
+        </div>
+
         {path === "/files" && shares.length > 0 && (
           <div className="rail-shares" aria-label="Shares">
             <p className="rail-label">Shares</p>
@@ -65,27 +117,45 @@ export function AppShell({ children, shares, activeShareId, onSelectShare, curre
                 className={`${activeShareId === share.id ? "on" : ""} ${share.online ? "" : "offline"}`}
                 onClick={() => onSelectShare(share.id)}
               >
-                <Icon name="folder" size={16} />
+                <span className={`live-dot${share.online ? "" : " off"}`} aria-hidden="true" />
                 <span className="rail-share-name">{share.name}</span>
                 {!share.online && <span className="badge">offline</span>}
               </button>
             ))}
           </div>
         )}
+
         <div className="rail-tools">
-          {username && <span className="rail-user" title={username}>{username}</span>}
-          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          <div className="rail-profile">
+            {username && (
+              <>
+                <span className="rail-avatar" aria-hidden="true">
+                  {username.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="rail-user-meta">
+                  <span className="rail-user" title={username}>{username}</span>
+                  <span className="rail-status">
+                    <span className="live-dot" aria-hidden="true" />
+                    LAN ready
+                  </span>
+                </span>
+              </>
+            )}
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          </div>
           {onLogout && (
             <button type="button" className="ghost rail-signout" onClick={onLogout} aria-label="Sign out" title="Sign out">
-              <Icon name="logout" size={18} />
+              <Icon name="logout" size={17} />
               <span>Sign out</span>
             </button>
           )}
         </div>
       </aside>
-      <main key={path} className="frame-main page-enter">
-        {children}
-      </main>
+      <div className="frame-body">
+        <main key={path} className="frame-main page-enter">
+          {children}
+        </main>
+      </div>
     </div>
   );
 }

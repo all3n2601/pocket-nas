@@ -43,15 +43,15 @@ FileKind fileKindOf(String name, {bool isDir = false}) {
 }
 
 Color kindColor(FileKind kind) => switch (kind) {
-      FileKind.folder => const Color(0xFFFFB347),
-      FileKind.image => const Color(0xFF4FB3C4),
-      FileKind.video => const Color(0xFFA98BE6),
-      FileKind.audio => const Color(0xFFE87FA3),
-      FileKind.doc => const Color(0xFF6C9BEA),
-      FileKind.sheet => const Color(0xFF4CB782),
-      FileKind.archive => const Color(0xFFC9A15B),
-      FileKind.code => const Color(0xFFFF7A3D),
-      FileKind.other => const Color(0xFF8F8478),
+      FileKind.folder => const Color(0xFF3B82F6),
+      FileKind.image => const Color(0xFF0EA5E9),
+      FileKind.video => const Color(0xFF8B5CF6),
+      FileKind.audio => const Color(0xFFEC4899),
+      FileKind.doc => const Color(0xFF64748B),
+      FileKind.sheet => const Color(0xFF10B981),
+      FileKind.archive => const Color(0xFF6366F1),
+      FileKind.code => const Color(0xFF2563EB),
+      FileKind.other => const Color(0xFF7A8394),
     };
 
 IconData kindIcon(FileKind kind) => switch (kind) {

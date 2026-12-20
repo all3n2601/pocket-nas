@@ -29,6 +29,10 @@ async fn main() {
 
     let app = hearth_server::build_server_app(hearth_server::default_data_dir());
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+            tracing::info!("shutting down gracefully");
+        })
         .await
         .unwrap_or_else(|err| panic!("server stopped: {err}"));
 }

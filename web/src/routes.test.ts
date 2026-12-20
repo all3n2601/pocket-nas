@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readRoute, type Route } from "./routes";
 
 describe("readRoute", () => {
-  it.each<Route>(["/setup", "/login", "/home", "/files", "/library", "/settings", "/trash"])(
+  it.each<Route>(["/setup", "/login", "/home", "/files", "/library", "/settings", "/trash", "/search", "/housekeeping", "/favorites", "/connect", "/assistant", "/system"])(
     "round-trips %s",
     (path) => {
       expect(readRoute(path)).toBe(path);

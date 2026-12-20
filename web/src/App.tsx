@@ -5,7 +5,11 @@ import { ShellContext } from "./components/ShellContext";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Setup } from "./screens/Setup";
 import { Login } from "./screens/Login";
+import { Assistant } from "./screens/Assistant";
+import { Connect } from "./screens/Connect";
+import { Favorites } from "./screens/Favorites";
 import { Files } from "./screens/Files";
+import { System } from "./screens/System";
 import { Home } from "./screens/Home";
 import { Library } from "./screens/Library";
 import { Settings } from "./screens/Settings";
@@ -75,7 +79,7 @@ export function App() {
           if (cancelled) return;
           setUser(null);
           if (err instanceof ApiException && err.status === 401) {
-            const protectedPaths: Route[] = ["/home", "/files", "/library", "/settings", "/trash", "/search", "/housekeeping"];
+            const protectedPaths: Route[] = ["/home", "/files", "/library", "/settings", "/trash", "/search", "/housekeeping", "/favorites", "/connect", "/assistant", "/system"];
             if (protectedPaths.includes(path)) replace("/login");
             setRoute("/login");
           }
@@ -137,6 +141,18 @@ export function App() {
         break;
       case "/housekeeping":
         screen = <Housekeeping onLogout={onLogout} />;
+        break;
+      case "/favorites":
+        screen = <Favorites onLogout={onLogout} />;
+        break;
+      case "/connect":
+        screen = <Connect onLogout={onLogout} />;
+        break;
+      case "/assistant":
+        screen = <Assistant onLogout={onLogout} />;
+        break;
+      case "/system":
+        screen = <System username={user.username} onLogout={onLogout} />;
         break;
       case "/files":
         screen = <Files onLogout={onLogout} />;

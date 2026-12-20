@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../art/Icon";
 
-type Props = { name: string; src: string; kind: "image" | "video"; downloadHref?: string; onClose: () => void };
+type Props = { name: string; src: string; kind: "image" | "video" | "audio" | "text"; textContent?: string; downloadHref?: string; onClose: () => void };
 
-const FOCUSABLE = 'button, [href], input, select, textarea, video[controls], [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button, [href], input, select, textarea, video[controls], audio[controls], [tabindex]:not([tabindex="-1"])';
 
-export function Lightbox({ name, src, kind, downloadHref, onClose }: Props) {
+export function Lightbox({ name, src, kind, textContent, downloadHref, onClose }: Props) {
   const [videoFailed, setVideoFailed] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -65,6 +65,10 @@ export function Lightbox({ name, src, kind, downloadHref, onClose }: Props) {
           ) : (
             <video src={src} controls autoPlay muted playsInline onError={() => setVideoFailed(true)} />
           )
+        ) : kind === "audio" ? (
+          <audio src={src} controls autoPlay style={{ width: "min(88vw, 480px)" }} />
+        ) : kind === "text" ? (
+          <pre className="lightbox-text">{textContent ?? ""}</pre>
         ) : (
           <img src={src} alt={name} />
         )}

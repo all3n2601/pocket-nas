@@ -1,28 +1,45 @@
-.logo .flicker { transform-origin: 16px 26px; animation: flicker 3s ease-in-out infinite; }
+.logo-mark {
+  flex: none;
+  filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--accent) 28%, transparent));
+  transition: transform var(--dur-med) var(--ease-spring), filter var(--dur-med) var(--ease-out);
+}
+.logo:hover .logo-mark {
+  transform: scale(1.06) rotate(-3deg);
+  filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--accent) 38%, transparent));
+}
+
+.logo .flicker {
+  transform-origin: 16px 20px;
+  animation: flicker 2.8s ease-in-out infinite;
+}
 @keyframes flicker {
-  0%, 100% { transform: scale(1, 1) skewX(0); }
-  25% { transform: scale(0.94, 1.08) skewX(-3deg); }
-  50% { transform: scale(1.04, 0.95) skewX(2deg); }
-  75% { transform: scale(0.97, 1.05) skewX(-1deg); }
+  0%, 100% { transform: scale(1, 1); opacity: 0.9; }
+  50% { transform: scale(1.08, 1.04); opacity: 1; }
 }
 
 .storage-ring { position: relative; width: var(--ring-size, 96px); height: var(--ring-size, 96px); flex: none; }
-.storage-ring svg { display: block; }
-.ring-track { fill: none; stroke: var(--raised); stroke-width: 8; }
+.storage-ring svg { display: block; overflow: visible; }
+.ring-halo { fill: color-mix(in srgb, var(--accent) 5%, transparent); }
+.storage-ring.is-critical .ring-halo { fill: color-mix(in srgb, var(--danger) 8%, transparent); }
+.ring-track { fill: none; stroke: var(--raised); stroke-width: 7.5; }
 .ring-arc {
   fill: none;
-  stroke-width: 8;
+  stroke-width: 7.5;
   stroke-linecap: round;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 35%, transparent));
   transition: stroke-dashoffset var(--dur-slow) var(--ease-out);
+}
+.storage-ring.is-critical .ring-arc {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--danger) 40%, transparent));
 }
 .ring-value {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  font-weight: 650;
+  font-weight: 700;
   font-size: calc(var(--ring-size, 96px) * 0.17);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
 }
 .storage-ring.is-critical .ring-value { color: var(--danger); }
 
@@ -31,40 +48,48 @@
 .pr-arc { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; transition: stroke-dashoffset var(--dur-med) var(--ease-out); }
 .progress-ring.indeterminate svg { animation: spin 0.9s linear infinite; }
 
-.file-icon { flex: none; --k: #8f8478; }
-.file-icon[data-kind="folder"] { --k: #FFB347; }
-.file-icon[data-kind="image"] { --k: #4FB3C4; }
-.file-icon[data-kind="video"] { --k: #A98BE6; }
-.file-icon[data-kind="audio"] { --k: #E87FA3; }
-.file-icon[data-kind="doc"] { --k: #6C9BEA; }
-.file-icon[data-kind="sheet"] { --k: #4CB782; }
-.file-icon[data-kind="archive"] { --k: #C9A15B; }
-.file-icon[data-kind="code"] { --k: #FF7A3D; }
-.fi-sheet { fill: color-mix(in srgb, var(--k) 18%, var(--surface)); stroke: var(--k); stroke-width: 1.75; stroke-linejoin: round; }
-.fi-fold { stroke: var(--k); stroke-width: 1.75; stroke-linejoin: round; fill: color-mix(in srgb, var(--k) 30%, var(--surface)); }
+/* Cohesive cool/monochrome file-type palette */
+.file-icon { flex: none; --k: #7A8394; }
+.file-icon[data-kind="folder"] { --k: #3B82F6; }
+.file-icon[data-kind="image"] { --k: #0EA5E9; }
+.file-icon[data-kind="video"] { --k: #8B5CF6; }
+.file-icon[data-kind="audio"] { --k: #EC4899; }
+.file-icon[data-kind="doc"] { --k: #64748B; }
+.file-icon[data-kind="sheet"] { --k: #10B981; }
+.file-icon[data-kind="archive"] { --k: #6366F1; }
+.file-icon[data-kind="code"] { --k: #2563EB; }
+.fi-sheet { fill: color-mix(in srgb, var(--k) 13%, var(--surface)); stroke: var(--k); stroke-width: 1.65; stroke-linejoin: round; }
+.fi-fold { stroke: var(--k); stroke-width: 1.65; stroke-linejoin: round; fill: color-mix(in srgb, var(--k) 24%, var(--surface)); }
 .fi-mark { stroke: var(--k); }
 .fi-fill { fill: var(--k); }
-.fi-back { fill: color-mix(in srgb, var(--k) 70%, var(--bg)); }
+.fi-back { fill: color-mix(in srgb, var(--k) 62%, var(--bg)); }
 .fi-front { fill: var(--k); }
 
-.illustration { max-width: 100%; height: auto; }
+.illustration { max-width: 100%; height: auto; overflow: visible; }
 .ill-shadow { fill: var(--raised); }
-.ill-back { fill: var(--raised); stroke: var(--line); stroke-width: 1.5; }
+.ill-back { fill: var(--raised); stroke: var(--line-strong); stroke-width: 1.5; }
 .ill-front { fill: var(--surface); stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .ill-hill { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ill-sun { fill: var(--accent-2); }
 .ill-spark { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
 .ill-dot { fill: var(--accent-2); }
-.ill-float { animation: ill-float 4s ease-in-out 3; }
-.ill-dot.d1 { animation: ill-pulse 2.4s ease-in-out 3; }
-.ill-dot.d2 { animation: ill-pulse 2.4s ease-in-out 0.6s 3; }
-@keyframes ill-float { 50% { transform: translateY(-5px); } }
-@keyframes ill-pulse { 50% { opacity: 0.35; } }
+.ill-float { animation: ill-float 4s ease-in-out infinite; }
+.ill-breathe { transform-origin: center; transform-box: fill-box; animation: ill-breathe 4.4s ease-in-out infinite; }
+.ill-orbit { transform-origin: center; transform-box: fill-box; animation: orbit-spin 18s linear infinite; }
+.ill-dash { animation: dash-flow 2.4s linear infinite; }
+.ill-dot.d1 { animation: ill-pulse 2.4s ease-in-out infinite; }
+.ill-dot.d2 { animation: ill-pulse 2.4s ease-in-out 0.6s infinite; }
+.ill-spark.s2 { animation: ill-pulse 2.4s ease-in-out 1.2s infinite; }
+.hero-art { flex: none; overflow: visible; max-width: 100%; height: auto; opacity: 0.96; }
+@keyframes ill-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes ill-breathe { 0%, 100% { transform: scale(0.95); opacity: 0.72; } 50% { transform: scale(1.06); opacity: 1; } }
+@keyframes ill-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+@keyframes orbit-spin { to { transform: rotate(360deg); } }
+@keyframes dash-flow { to { stroke-dashoffset: -18; } }
 
 .skeleton {
   display: block;
-  background: linear-gradient(90deg, var(--raised) 25%, color-mix(in srgb, var(--raised) 60%, var(--surface)) 50%, var(--raised) 75%);
+  background: linear-gradient(90deg, var(--raised) 25%, color-mix(in srgb, var(--raised) 50%, var(--surface)) 50%, var(--raised) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
 }
-.ill-spark.s2 { animation: ill-pulse 2.4s ease-in-out 1.2s 3; }

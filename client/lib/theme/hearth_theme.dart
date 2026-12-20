@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 /// Light-mode constants kept for screens that have not read the palette from
 /// [HearthScope] yet. New code should use [HearthScope.of].
 abstract final class HearthColors {
-  static const background = Color(0xFFFAF6F1);
+  static const background = Color(0xFFF6F7F9);
   static const surface = Color(0xFFFFFFFF);
-  static const text = Color(0xFF2A211B);
-  static const muted = Color(0xFF7A6C60);
-  static const brass = Color(0xFFFF7A3D);
-  static const danger = Color(0xFFE5584F);
+  static const text = Color(0xFF111318);
+  static const muted = Color(0xFF525966);
+  static const brass = Color(0xFF2563EB);
+  static const danger = Color(0xFFE11D48);
 }
 
 abstract final class HearthRadius {
@@ -58,7 +58,7 @@ class HearthPalette {
   Color get card => surface;
   Color get accentSoft => accent.withValues(alpha: dark ? 0.16 : 0.12);
   Color get dangerSoft => danger.withValues(alpha: dark ? 0.18 : 0.12);
-  Color get onAccent => const Color(0xFF2A1205);
+  Color get onAccent => const Color(0xFFFFFFFF);
   LinearGradient get accentGradient => LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
@@ -66,38 +66,38 @@ class HearthPalette {
       );
   List<BoxShadow> get shadow => [
         BoxShadow(
-          color: dark ? const Color(0x4D000000) : const Color(0x14502D14),
-          blurRadius: 14,
-          offset: const Offset(0, 4),
+          color: dark ? const Color(0x73000000) : const Color(0x0E0F172A),
+          blurRadius: 16,
+          offset: const Offset(0, 6),
         ),
       ];
 
   static const light = HearthPalette(
     dark: false,
-    bg: Color(0xFFFAF6F1),
+    bg: Color(0xFFF6F7F9),
     surface: Color(0xFFFFFFFF),
-    raised: Color(0xFFF3ECE4),
-    text: Color(0xFF2A211B),
-    muted: Color(0xFF7A6C60),
-    line: Color(0x1A2A211B),
-    accent: Color(0xFFFF7A3D),
-    accent2: Color(0xFFFFB347),
-    success: Color(0xFF4CB782),
-    danger: Color(0xFFE5584F),
+    raised: Color(0xFFECEEF2),
+    text: Color(0xFF111318),
+    muted: Color(0xFF525966),
+    line: Color(0x17111318),
+    accent: Color(0xFF2563EB),
+    accent2: Color(0xFF38BDF8),
+    success: Color(0xFF16A34A),
+    danger: Color(0xFFE11D48),
   );
 
   static const night = HearthPalette(
     dark: true,
-    bg: Color(0xFF14110F),
-    surface: Color(0xFF1D1916),
-    raised: Color(0xFF26211D),
-    text: Color(0xFFF4EEE8),
-    muted: Color(0xFFA89C90),
-    line: Color(0x1AF4EEE8),
-    accent: Color(0xFFFF7A3D),
-    accent2: Color(0xFFFFB347),
-    success: Color(0xFF4CB782),
-    danger: Color(0xFFE5584F),
+    bg: Color(0xFF090A0D),
+    surface: Color(0xFF111318),
+    raised: Color(0xFF1A1D24),
+    text: Color(0xFFF5F7FA),
+    muted: Color(0xFF8D95A5),
+    line: Color(0x17F5F7FA),
+    accent: Color(0xFF3B82F6),
+    accent2: Color(0xFF60A5FA),
+    success: Color(0xFF34D399),
+    danger: Color(0xFFFB7185),
   );
 }
 

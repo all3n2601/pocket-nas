@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { FileKind } from "../fileKind";
 import { FileIcon } from "./FileIcon";
 import { Icon, ICON_NAMES } from "./Icon";
-import { EmptyFolder, EmptyPhotos, OfflineShare } from "./Illustrations";
+import { AssistantArt, ConnectArt, EmptyFavorites, EmptyFolder, EmptyPhotos, EmptyTrash, FilesHeroArt, OfflineShare, ShieldArt } from "./Illustrations";
 import { Logo } from "./Logo";
 import { ProgressRing } from "./ProgressRing";
 import { StorageRing } from "./StorageRing";
@@ -83,7 +83,7 @@ describe("Logo", () => {
 });
 
 describe("Illustrations", () => {
-  it.each([EmptyFolder, EmptyPhotos, OfflineShare])("renders an aria-hidden svg", (Ill) => {
+  it.each([EmptyFolder, EmptyPhotos, OfflineShare, EmptyTrash, EmptyFavorites, FilesHeroArt, AssistantArt, ConnectArt, ShieldArt])("renders an aria-hidden svg", (Ill) => {
     const { container } = render(<Ill />);
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });

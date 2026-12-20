@@ -123,15 +123,20 @@ describe("Housekeeping", () => {
 
   it("finds duplicates, showing progress, then the groups", async () => {
     startScan.mockResolvedValue(undefined);
+    let finishScan!: (value: DuplicateReport) => void;
+    const finalReport = new Promise<DuplicateReport>((resolve) => {
+      finishScan = resolve;
+    });
     duplicates
       .mockResolvedValueOnce(report({ scanned_at: null, groups: [], wasted_bytes: 0 })) // opening the tab
       .mockResolvedValueOnce(report({ scanning: true, done: 3, total: 10, scanned_at: null, groups: [], wasted_bytes: 0 }))
-      .mockResolvedValue(report());
+      .mockImplementationOnce(() => finalReport);
     await renderPage();
     await userEvent.click(tab("Duplicates"));
     await userEvent.click(await screen.findByRole("button", { name: "Find duplicates" }));
     expect(startScan).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(/3 of 10/)).toBeInTheDocument();
+    finishScan(report());
     expect(await screen.findByText("new.bin")).toBeInTheDocument();
     expect(screen.getByText("old.bin")).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`${formatBytes(4096)} wasted`))).toBeInTheDocument();
@@ -274,10 +279,14 @@ describe("Housekeeping", () => {
 
   it("clears the selection and hides the old groups while duplicates are scanned again", async () => {
     startScan.mockResolvedValue(undefined);
+    let finishScan!: (value: DuplicateReport) => void;
+    const finalReport = new Promise<DuplicateReport>((resolve) => {
+      finishScan = resolve;
+    });
     duplicates
       .mockResolvedValueOnce(report()) // opening the tab
       .mockResolvedValueOnce(report({ scanning: true, done: 1, total: 4 })) // still lists the old groups
-      .mockResolvedValue(report());
+      .mockImplementationOnce(() => finalReport);
     await renderPage();
     await userEvent.click(tab("Duplicates"));
     await screen.findByText("new.bin");
@@ -287,6 +296,7 @@ describe("Housekeeping", () => {
     expect(await screen.findByText(/1 of 4/)).toBeInTheDocument();
     expect(screen.queryByText("new.bin")).toBeNull();
     expect(screen.queryByRole("button", { name: /Move \d+ item/ })).toBeNull();
+    finishScan(report());
     expect(await screen.findByText("new.bin")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /old\.bin/ })).not.toBeChecked();
   });

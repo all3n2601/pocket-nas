@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { ApiException, getDisks, getMe, postSetup } from "../api";
+import { FolderPickerModal } from "../components/FolderPickerModal";
 import { Icon } from "../art/Icon";
 import { Logo } from "../art/Logo";
 import { StorageRing } from "../art/StorageRing";
@@ -28,6 +29,7 @@ export function Setup({ onComplete }: Props) {
   const [diskReadOnly, setDiskReadOnly] = useState(false);
   const [folderPath, setFolderPath] = useState("");
   const [folderName, setFolderName] = useState("");
+  const [pickingFolder, setPickingFolder] = useState(false);
   const [folderReadOnly, setFolderReadOnly] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -321,13 +323,19 @@ export function Setup({ onComplete }: Props) {
                   <div className="su-folder">
                     <div className="field">
                       <label htmlFor="folder-path">Folder path</label>
-                      <input
-                        id="folder-path"
-                        type="text"
-                        placeholder="Folder path"
-                        value={folderPath}
-                        onChange={(ev) => setFolderPath(ev.target.value)}
-                      />
+                      <div className="path-picker-row">
+                        <input
+                          id="folder-path"
+                          type="text"
+                          placeholder="Choose a folder…"
+                          value={folderPath}
+                          onChange={(ev) => setFolderPath(ev.target.value)}
+                        />
+                        <button type="button" className="path-picker-btn" onClick={() => setPickingFolder(true)}>
+                          <Icon name="folder" size={16} />
+                          Browse
+                        </button>
+                      </div>
                     </div>
                     <div className="field">
                       <label htmlFor="folder-name">Share name</label>
@@ -431,6 +439,18 @@ export function Setup({ onComplete }: Props) {
           </div>
         </form>
       </div>
+      {pickingFolder && (
+        <FolderPickerModal
+          title="Choose folder to share"
+          initialPath={folderPath}
+          onSelect={(chosen, label) => {
+            setFolderPath(chosen);
+            if (!folderName.trim()) setFolderName(label);
+            setPickingFolder(false);
+          }}
+          onClose={() => setPickingFolder(false)}
+        />
+      )}
     </div>
   );
 }

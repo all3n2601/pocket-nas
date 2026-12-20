@@ -3,30 +3,48 @@ import { useId } from "react";
 type Props = { size?: number; animated?: boolean; wordmark?: boolean };
 
 export function Logo({ size = 28, animated = false, wordmark = false }: Props) {
-  const gid = `flame-${useId().replace(/:/g, "")}`;
+  const uid = useId().replace(/:/g, "");
+  const bgId = `hearth-bg-${uid}`;
+  const sheenId = `hearth-sheen-${uid}`;
+
   return (
-    <span className="logo" style={{ display: "inline-flex", alignItems: "center", gap: size * 0.3 }}>
-      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+    <span className="logo" style={{ display: "inline-flex", alignItems: "center", gap: size * 0.34 }}>
+      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="logo-mark">
         <defs>
-          <linearGradient id={gid} x1="16" y1="30" x2="16" y2="2" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stopColor="var(--accent)" />
+          <linearGradient id={bgId} x1="4" y1="28" x2="28" y2="4" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#1D4ED8" />
+            <stop offset="0.55" stopColor="var(--accent)" />
             <stop offset="1" stopColor="var(--accent-2)" />
           </linearGradient>
+          <linearGradient id={sheenId} x1="16" y1="2" x2="16" y2="18" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.34" />
+            <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
+          </linearGradient>
         </defs>
+        <rect x="2" y="2" width="28" height="28" rx="9" fill={`url(#${bgId})`} />
+        <rect x="2.75" y="2.75" width="26.5" height="26.5" rx="8.25" fill="none" stroke={`url(#${sheenId})`} strokeWidth="1.2" />
         <path
-          fill={`url(#${gid})`}
-          d="M16 2c.9 4.6 7.2 8 7.2 15.6A7.2 7.2 0 0 1 16 25a7.2 7.2 0 0 1-7.2-7.4c0-3 1.6-5.2 3.2-7 .2 2.2 1.3 3.4 2.6 3.8C14.2 11 14.4 6.2 16 2Z"
+          d="M9.5 16.4 16 10.6l6.5 5.8v5.8a1.8 1.8 0 0 1-1.8 1.8h-9.4a1.8 1.8 0 0 1-1.8-1.8v-5.8Z"
+          fill="#FFFFFF"
+          fillOpacity="0.18"
+          stroke="#FFFFFF"
+          strokeWidth="1.65"
+          strokeLinejoin="round"
         />
-        <path
+        <rect
           className={animated ? "flicker" : undefined}
-          fill="var(--bg)"
-          opacity="0.88"
-          d="M16 14.8c.5 2.3 3.2 3.4 3.2 6a3.2 3.2 0 0 1-6.4 0c0-1.7 1.1-2.8 1.7-3.9.5.8 1 1.1 1.4 1.1-.2-1 0-2.2.1-3.2Z"
+          x="13.5"
+          y="16.4"
+          width="5"
+          height="7.6"
+          rx="2.5"
+          fill="#FFFFFF"
+          fillOpacity="0.96"
         />
-        <path d="M7 28.5h18" stroke="var(--muted)" strokeWidth="1.75" strokeLinecap="round" fill="none" opacity="0.6" />
+        <circle cx="16" cy="7.3" r="1.45" fill="#FFFFFF" fillOpacity="0.9" />
       </svg>
       {wordmark && (
-        <span className="logo-word" style={{ fontWeight: 700, fontSize: size * 0.72, letterSpacing: "-0.03em" }}>
+        <span className="logo-word" style={{ fontWeight: 720, fontSize: size * 0.68, letterSpacing: "-0.035em" }}>
           Hearth
         </span>
       )}
