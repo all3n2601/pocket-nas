@@ -123,6 +123,7 @@ export function Library({ onLogout }: Props) {
       onLogout={() => void handleLogout()}
     >
       <header className="page-header reveal">
+        <span className="eyebrow">Gallery</span>
         <h1>Photos</h1>
         <p className="muted">Backed-up photos and videos from your devices.</p>
       </header>

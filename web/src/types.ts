@@ -207,3 +207,157 @@ export interface CleanResult {
   trashed: number;
   failed: { share_id: number; path: string; error: string }[];
 }
+
+export type TagColor = "cobalt" | "sky" | "violet" | "emerald" | "rose" | "amber" | "slate";
+
+export interface Tag {
+  id: number;
+  name: string;
+  color: TagColor;
+  count: number;
+}
+
+export interface TagSummary {
+  id: number;
+  name: string;
+  color: TagColor;
+}
+
+export interface FavoriteItem {
+  share_id: number;
+  share_name: string;
+  path: string;
+  name: string;
+  is_dir: boolean;
+  size: number;
+  modified_at: string;
+  created_at: string;
+}
+
+export interface FolderMeta {
+  favorites: string[];
+  item_tags: Record<string, TagSummary[]>;
+}
+
+export interface ConnectUrl {
+  label: string;
+  kind: string;
+  url: string;
+}
+
+export interface ConnectInfo {
+  primary_url: string;
+  port: number;
+  hostname: string;
+  mdns: string;
+  lan_ip: string | null;
+  tailscale: { installed: boolean; ip: string | null; url: string | null };
+  webdav: { enabled: boolean; url: string };
+  shares: number;
+  urls: ConnectUrl[];
+}
+
+export interface HealthAlert {
+  level: "critical" | "warning" | "info";
+  kind: string;
+  title: string;
+  detail: string;
+}
+
+export interface HealthReport {
+  status: "healthy" | "warning" | "critical";
+  alerts: HealthAlert[];
+  summary: {
+    disks_total: number;
+    disks_online: number;
+    shares_total: number;
+    shares_online: number;
+    trash_items: number;
+    trash_bytes: number;
+    version_snapshots: number;
+  };
+}
+
+export interface ShareLink {
+  token: string;
+  share_id: number;
+  share_name: string;
+  path: string;
+  mode: "download" | "upload";
+  has_password: boolean;
+  expires_at: string | null;
+  downloads: number;
+  created_at: string;
+}
+
+export interface ActivityEvent {
+  id: number;
+  actor: string;
+  action: string;
+  target: string;
+  detail: string;
+  created_at: string;
+}
+
+export interface UserAccount {
+  id: number;
+  username: string;
+  role: string;
+  created_at: string;
+}
+
+export interface AiSettings {
+  provider: "openai" | "anthropic" | "gemini" | "compatible";
+  model: string;
+  base_url: string;
+  has_api_key: boolean;
+  allowed_share_ids: number[];
+  providers: { id: string; label: string; default_model: string }[];
+}
+
+export interface AiProposedOp {
+  op: "mkdir" | "rename" | "trash";
+  share_id: number;
+  path: string;
+  to?: string;
+  reason?: string;
+}
+
+export interface AiChatResponse {
+  reply: string;
+  matches: { share_id: number; share_name: string; path: string; name: string; size: number; kind: string; is_dir: boolean }[];
+  proposals: AiProposedOp[];
+  provider: string;
+}
+
+export interface Album {
+  id: number;
+  name: string;
+  description: string;
+  created_at: string;
+  count: number;
+}
+
+export interface Playlist {
+  id: number;
+  name: string;
+  created_at: string;
+  count: number;
+}
+
+export interface TextPreview {
+  name: string;
+  path: string;
+  size: number;
+  truncated: boolean;
+  content: string;
+}
+
+export interface FileVersion {
+  id: string;
+  share_id: number;
+  path: string;
+  size: number;
+  note: string;
+  created_at: string;
+}

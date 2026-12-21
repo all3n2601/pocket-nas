@@ -262,6 +262,7 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
   return (
     <AppShell shares={[]} onSelectShare={() => {}} currentPath="/housekeeping" onLogout={() => void handleLogout()}>
       <header className="page-header reveal">
+        <span className="eyebrow">Storage health</span>
         <h1>Tidy up</h1>
         <p className="muted">See where space goes and move what you don't need to the trash. You can restore anything for 30 days.</p>
       </header>

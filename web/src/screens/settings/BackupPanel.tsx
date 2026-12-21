@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { ApiException, getBackupSettings, putBackupSettings } from "../../api";
 import { Icon } from "../../art/Icon";
+import { SharePathPickerModal } from "../../components/SharePathPickerModal";
 import type { Share } from "../../types";
 
 type Props = {
@@ -15,6 +16,7 @@ export function BackupPanel({ shares, listReady = true, onNotice, onError }: Pro
   const [busy, setBusy] = useState(false);
   const [backupShareId, setBackupShareId] = useState<number | "">("");
   const [backupFolder, setBackupFolder] = useState("Camera");
+  const [picking, setPicking] = useState(false);
 
   useEffect(() => {
     getBackupSettings()
@@ -83,7 +85,13 @@ export function BackupPanel({ shares, listReady = true, onNotice, onError }: Pro
         </div>
         <div className="field">
           <label htmlFor="backup-folder">Folder inside that share</label>
-          <input id="backup-folder" value={backupFolder} onChange={(event) => setBackupFolder(event.target.value)} required />
+          <div className="path-picker-row">
+            <input id="backup-folder" value={backupFolder} onChange={(event) => setBackupFolder(event.target.value)} required />
+            <button type="button" className="path-picker-btn" disabled={backupShareId === ""} onClick={() => setPicking(true)}>
+              <Icon name="folder" size={16} />
+              Browse
+            </button>
+          </div>
         </div>
         <div>
           <button type="submit" className="primary" disabled={busy || (listReady && shares.length === 0)}>
@@ -91,6 +99,19 @@ export function BackupPanel({ shares, listReady = true, onNotice, onError }: Pro
           </button>
         </div>
       </form>
+      {picking && backupShareId !== "" && (
+        <SharePathPickerModal
+          shareId={backupShareId}
+          shareName={backupShare?.name ?? "Share"}
+          mode="folder"
+          title="Choose backup folder"
+          onSelect={(chosen) => {
+            setBackupFolder(chosen || "Camera");
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </section>
   );
 }

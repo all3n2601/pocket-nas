@@ -94,6 +94,100 @@ CREATE TABLE IF NOT EXISTS file_hash (
   PRIMARY KEY (share_id, path)
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS file_fts USING fts5(name, body, tokenize='unicode61');
+
+CREATE TABLE IF NOT EXISTS favorites (
+  share_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (share_id, path)
+);
+
+CREATE TABLE IF NOT EXISTS tags (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  color TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS item_tags (
+  tag_id INTEGER NOT NULL,
+  share_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (tag_id, share_id, path)
+);
+CREATE INDEX IF NOT EXISTS idx_item_tags_item ON item_tags(share_id, path);
+
+CREATE TABLE IF NOT EXISTS albums (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS album_items (
+  album_id INTEGER NOT NULL,
+  share_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (album_id, share_id, path)
+);
+
+CREATE TABLE IF NOT EXISTS playlists (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS playlist_items (
+  id INTEGER PRIMARY KEY,
+  playlist_id INTEGER NOT NULL,
+  share_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  added_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS share_links (
+  token TEXT PRIMARY KEY,
+  share_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'download',
+  password_hash TEXT,
+  expires_at TEXT,
+  downloads INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS activity_log (
+  id INTEGER PRIMARY KEY,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_batches (
+  id TEXT PRIMARY KEY,
+  summary TEXT NOT NULL,
+  ops_json TEXT NOT NULL,
+  undo_json TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS file_versions (
+  id TEXT PRIMARY KEY,
+  share_id INTEGER NOT NULL,
+  path TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  stored_path TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_file_versions_item ON file_versions(share_id, path, created_at DESC);
 "#;
 
 pub fn now_rfc3339() -> String {
@@ -150,6 +244,18 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
         .map_err(db_err)?;
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_id ON sessions(id)", [])
         .map_err(db_err)?;
+
+    let user_cols: Vec<String> = conn
+        .prepare("PRAGMA table_info(users)")
+        .map_err(db_err)?
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(db_err)?
+        .collect::<Result<_, _>>()
+        .map_err(db_err)?;
+    if !user_cols.iter().any(|c| c == "role") {
+        conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'owner'", [])
+            .map_err(db_err)?;
+    }
     Ok(())
 }
 
@@ -183,6 +289,7 @@ pub struct ShareRecord {
 
 #[derive(Debug, Clone)]
 pub struct UploadRecord {
+    #[allow(dead_code)]
     pub id: String,
     pub share_id: i64,
     pub directory: String,
@@ -482,6 +589,13 @@ pub fn update_share(
     Ok(())
 }
 
+pub fn log_activity(conn: &Connection, actor: &str, action: &str, target: &str, detail: &str) {
+    let _ = conn.execute(
+        "INSERT INTO activity_log (actor, action, target, detail, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![actor, action, target, detail, now_rfc3339()],
+    );
+}
+
 pub fn delete_share(conn: &Connection, id: i64) -> Result<bool, ApiError> {
     // The index rows go with the share, so a later share that reuses this id never inherits them.
     let tx = conn.unchecked_transaction().map_err(db_err)?;
@@ -489,6 +603,12 @@ pub fn delete_share(conn: &Connection, id: i64) -> Result<bool, ApiError> {
         .map_err(db_err)?;
     tx.execute("DELETE FROM file_index WHERE share_id = ?1", params![id]).map_err(db_err)?;
     tx.execute("DELETE FROM file_hash WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    tx.execute("DELETE FROM favorites WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    tx.execute("DELETE FROM item_tags WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    tx.execute("DELETE FROM album_items WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    tx.execute("DELETE FROM playlist_items WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    tx.execute("DELETE FROM share_links WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    tx.execute("DELETE FROM file_versions WHERE share_id = ?1", params![id]).map_err(db_err)?;
     let n = tx.execute("DELETE FROM shares WHERE id = ?1", params![id]).map_err(db_err)?;
     tx.commit().map_err(db_err)?;
     Ok(n > 0)

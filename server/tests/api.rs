@@ -2219,3 +2219,385 @@ async fn hard_links_are_not_duplicates() {
     std::fs::hard_link(share.join("a.bin"), share.join("linked.bin")).unwrap();
     assert!(group_paths(&find_dupes(&server).await).is_empty(), "two names for one file waste nothing");
 }
+
+#[tokio::test]
+async fn favorites_round_trip_and_reject_traversal() {
+    let (_dir, server) = fresh_server().await;
+    let added = server
+        .client
+        .post(format!("{}/api/v1/favorites", server.base))
+        .json(&serde_json::json!({ "share_id": 1, "path": "docs/report.pdf" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(added.status(), 200);
+
+    // Idempotent duplicate add
+    let dup = server
+        .client
+        .post(format!("{}/api/v1/favorites", server.base))
+        .json(&serde_json::json!({ "share_id": 1, "path": "docs/report.pdf" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dup.status(), 200);
+
+    // Traversal rejected
+    let bad = server
+        .client
+        .post(format!("{}/api/v1/favorites", server.base))
+        .json(&serde_json::json!({ "share_id": 1, "path": "../secret" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400);
+
+    let list = get_json(&server, "/api/v1/favorites").await;
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["path"], "docs/report.pdf");
+    assert_eq!(items[0]["name"], "report.pdf");
+
+    let meta = get_json(&server, "/api/v1/organize/folder?share_id=1&directory=docs").await;
+    assert_eq!(meta["favorites"], serde_json::json!(["docs/report.pdf"]));
+
+    let removed = server
+        .client
+        .delete(format!("{}/api/v1/favorites?share_id=1&path=docs%2Freport.pdf", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed.status(), 200);
+
+    let after = get_json(&server, "/api/v1/favorites").await;
+    assert_eq!(after["items"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn tags_crud_and_item_assignment() {
+    let (_dir, server) = fresh_server().await;
+    let created = server
+        .client
+        .post(format!("{}/api/v1/tags", server.base))
+        .json(&serde_json::json!({ "name": "Taxes", "color": "emerald" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let tag: serde_json::Value = created.json().await.unwrap();
+    let tag_id = tag["id"].as_i64().unwrap();
+    assert_eq!(tag["name"], "Taxes");
+    assert_eq!(tag["color"], "emerald");
+
+    // Duplicate name (case-insensitive) rejected
+    let dup = server
+        .client
+        .post(format!("{}/api/v1/tags", server.base))
+        .json(&serde_json::json!({ "name": "taxes" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dup.status(), 409);
+
+    // Invalid color rejected
+    let bad_color = server
+        .client
+        .post(format!("{}/api/v1/tags", server.base))
+        .json(&serde_json::json!({ "name": "Trip", "color": "neon-pink" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_color.status(), 400);
+
+    // Attach to item
+    let attach = server
+        .client
+        .post(format!("{}/api/v1/tags/{tag_id}/items", server.base))
+        .json(&serde_json::json!({ "share_id": 1, "path": "2026/w2.pdf" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(attach.status(), 200);
+
+    let tags = get_json(&server, "/api/v1/tags").await;
+    assert_eq!(tags["tags"][0]["count"], 1);
+
+    let folder_meta = get_json(&server, "/api/v1/organize/folder?share_id=1&directory=2026").await;
+    assert_eq!(folder_meta["item_tags"]["2026/w2.pdf"][0]["name"], "Taxes");
+
+    let by_tag = get_json(&server, &format!("/api/v1/tags/{tag_id}/items")).await;
+    assert_eq!(by_tag["items"].as_array().unwrap().len(), 1);
+    assert_eq!(by_tag["items"][0]["path"], "2026/w2.pdf");
+
+    // Rename & recolor
+    let patched = server
+        .client
+        .patch(format!("{}/api/v1/tags/{tag_id}", server.base))
+        .json(&serde_json::json!({ "name": "Finance", "color": "cobalt" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(patched.status(), 200);
+    let patched_body: serde_json::Value = patched.json().await.unwrap();
+    assert_eq!(patched_body["name"], "Finance");
+    assert_eq!(patched_body["color"], "cobalt");
+
+    // Delete cleans up item_tags too
+    let deleted = server
+        .client
+        .delete(format!("{}/api/v1/tags/{tag_id}", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(deleted.status(), 200);
+
+    let after_tags = get_json(&server, "/api/v1/tags").await;
+    assert_eq!(after_tags["tags"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn bulk_zip_deduplicates_and_has_valid_eocd() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::create_dir_all(share.join("folder")).unwrap();
+    std::fs::write(share.join("folder/a.txt"), b"hello world").unwrap();
+
+    let res = server
+        .client
+        .post(format!("{}/api/v1/shares/1/zip", server.base))
+        .json(&serde_json::json!({ "paths": ["folder", "folder/a.txt"], "name": "bundle" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers().get("content-type").unwrap(), "application/zip");
+    let bytes = res.bytes().await.unwrap();
+    assert!(bytes.len() >= 22);
+    // Verify EOCD signature and entry count == 1 (deduplicated)
+    let eocd = bytes.len() - 22;
+    assert_eq!(&bytes[eocd..eocd + 4], &[0x50, 0x4b, 0x05, 0x06]);
+    let entry_count = u16::from_le_bytes([bytes[eocd + 10], bytes[eocd + 11]]);
+    assert_eq!(entry_count, 1);
+}
+
+#[tokio::test]
+async fn bulk_delete_move_copy_and_safety() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::create_dir_all(share.join("dest")).unwrap();
+    std::fs::write(share.join("doc.txt"), b"important").unwrap();
+
+    // Copy doc.txt into dest/
+    let cp = server
+        .client
+        .post(format!("{}/api/v1/shares/1/copy", server.base))
+        .json(&serde_json::json!({ "paths": ["doc.txt"], "dest_dir": "dest" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cp.status(), 200);
+    let cp_body: serde_json::Value = cp.json().await.unwrap();
+    assert_eq!(cp_body["succeeded"].as_array().unwrap().len(), 1);
+    assert!(share.join("doc.txt").exists());
+    assert!(share.join("dest/doc.txt").exists());
+
+    // Self-nesting folder move rejected
+    let self_mv = server
+        .client
+        .post(format!("{}/api/v1/shares/1/move", server.base))
+        .json(&serde_json::json!({ "paths": ["dest"], "dest_dir": "dest" }))
+        .send()
+        .await
+        .unwrap();
+    let self_body: serde_json::Value = self_mv.json().await.unwrap();
+    assert_eq!(self_body["failed"].as_array().unwrap().len(), 1);
+
+    // Bulk delete rejects root and trashes doc.txt
+    let del = server
+        .client
+        .post(format!("{}/api/v1/shares/1/bulk-delete", server.base))
+        .json(&serde_json::json!({ "paths": ["", "doc.txt"] }))
+        .send()
+        .await
+        .unwrap();
+    let del_body: serde_json::Value = del.json().await.unwrap();
+    assert_eq!(del_body["trashed"], 1);
+    assert_eq!(del_body["failed"].as_array().unwrap().len(), 1);
+    assert!(!share.join("doc.txt").exists());
+}
+
+#[tokio::test]
+async fn share_links_stream_password_and_role_checks() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("secret.txt"), b"top-secret-data").unwrap();
+
+    // Missing file rejected at creation time
+    let missing = server
+        .client
+        .post(format!("{}/api/v1/share-links", server.base))
+        .json(&serde_json::json!({ "share_id": 1, "path": "nope.txt", "mode": "download" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+
+    // Create password-protected download link
+    let created = server
+        .client
+        .post(format!("{}/api/v1/share-links", server.base))
+        .json(&serde_json::json!({ "share_id": 1, "path": "secret.txt", "mode": "download", "password": "open-sesame", "expires_in_hours": 1 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let link: serde_json::Value = created.json().await.unwrap();
+    let token = link["token"].as_str().unwrap();
+
+    // Wrong password -> 401
+    let anon = reqwest::Client::new();
+    let bad = anon
+        .get(format!("{}/api/v1/public/links/{token}/download", server.base))
+        .header("x-link-password", "wrong")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 401);
+
+    // Correct password via header -> 200 streamed with Content-Length
+    let ok = anon
+        .get(format!("{}/api/v1/public/links/{token}/download", server.base))
+        .header("x-link-password", "open-sesame")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), 200);
+    assert_eq!(ok.headers().get("content-length").unwrap(), "15");
+    assert_eq!(ok.bytes().await.unwrap().as_ref(), b"top-secret-data");
+
+    // Create a member account and verify it cannot create/delete users
+    let mk_member = server
+        .client
+        .post(format!("{}/api/v1/users", server.base))
+        .json(&serde_json::json!({ "username": "bob", "password": "password123", "role": "member" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(mk_member.status(), 201);
+
+    let bob_client = reqwest::Client::builder().cookie_store(true).build().unwrap();
+    let bob_login = bob_client
+        .post(format!("{}/api/v1/login", server.base))
+        .json(&serde_json::json!({ "username": "bob", "password": "password123" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bob_login.status(), 200);
+
+    let forbidden = bob_client
+        .post(format!("{}/api/v1/users", server.base))
+        .json(&serde_json::json!({ "username": "eve", "password": "password123", "role": "admin" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forbidden.status(), 403);
+}
+
+#[tokio::test]
+async fn ai_settings_never_return_api_key_and_batch_rollback() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+
+    // Reject non-http base URL for compatible provider
+    let bad_url = server
+        .client
+        .put(format!("{}/api/v1/ai/settings", server.base))
+        .json(&serde_json::json!({ "provider": "compatible", "base_url": "file:///etc/passwd", "allowed_share_ids": [] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_url.status(), 400);
+
+    // Save secret key and confirm GET never leaks it
+    let save = server
+        .client
+        .put(format!("{}/api/v1/ai/settings", server.base))
+        .json(&serde_json::json!({ "provider": "openai", "model": "gpt-4o-mini", "api_key": "sk-super-secret-value", "allowed_share_ids": [] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(save.status(), 200);
+
+    let got = get_json(&server, "/api/v1/ai/settings").await;
+    assert_eq!(got["has_api_key"], true);
+    assert!(!got.to_string().contains("sk-super-secret-value"));
+
+    // Batch where op #1 succeeds (mkdir) and op #2 fails (rename missing file) rolls back op #1
+    let fail = server
+        .client
+        .post(format!("{}/api/v1/ai/batches/apply", server.base))
+        .json(&serde_json::json!({
+            "summary": "test rollback",
+            "ops": [
+                { "op": "mkdir", "share_id": 1, "path": "should_rollback" },
+                { "op": "rename", "share_id": 1, "path": "missing.txt", "to": "other.txt" }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_ne!(fail.status(), 200);
+    assert!(!share.join("should_rollback").exists());
+}
+
+#[tokio::test]
+async fn version_snapshot_and_restore_round_trip() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("notes.txt"), b"v1 content").unwrap();
+
+    let snap = server
+        .client
+        .post(format!("{}/api/v1/versions", server.base))
+        .json(&serde_json::json!({ "share_id": 1, "path": "notes.txt", "note": "first" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(snap.status(), 200);
+    let snap_body: serde_json::Value = snap.json().await.unwrap();
+    let vid = snap_body["id"].as_str().unwrap();
+
+    std::fs::write(share.join("notes.txt"), b"v2 overwritten").unwrap();
+    let restore = server
+        .client
+        .post(format!("{}/api/v1/versions/{vid}/restore", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(restore.status(), 200);
+    assert_eq!(std::fs::read(share.join("notes.txt")).unwrap(), b"v1 content");
+}
+
+#[tokio::test]
+async fn system_health_and_connect_info() {
+    let (_dir, server) = fresh_server().await;
+    let health = get_json(&server, "/api/v1/system/health").await;
+    assert!(health["status"].is_string());
+    assert!(health["summary"]["shares_total"].is_number());
+
+    let connect = get_json(&server, "/api/v1/system/connect").await;
+    assert!(connect["primary_url"].as_str().unwrap().starts_with("http://"));
+    assert!(connect["urls"].as_array().unwrap().len() >= 1);
+
+    let healthz = reqwest::get(format!("{}/healthz", server.base)).await.unwrap();
+    assert_eq!(healthz.status(), 200);
+    let hz: serde_json::Value = healthz.json().await.unwrap();
+    assert_eq!(hz["status"], "ok");
+
+    let info = get_json(&server, "/api/v1/system/info").await;
+    assert!(info["version"].is_string());
+    assert!(info["shares"].as_i64().unwrap() >= 1);
+
+    let roots = get_json(&server, "/api/v1/system/browse").await;
+    assert!(roots["entries"].is_array());
+}

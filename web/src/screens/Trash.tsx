@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiException, deleteTrashItem, emptyTrash, getTrash, postLogout, restoreTrash } from "../api";
 import { FileIcon } from "../art/FileIcon";
 import { Icon } from "../art/Icon";
-import { EmptyFolder } from "../art/Illustrations";
+import { EmptyTrash } from "../art/Illustrations";
 import { AppShell } from "../components/AppShell";
 import { fileKind } from "../fileKind";
 import { Skeleton } from "../ui/Skeleton";
@@ -102,6 +102,7 @@ export function Trash({ onLogout }: Props) {
     <AppShell shares={[]} onSelectShare={() => {}} currentPath="/trash" onLogout={() => void handleLogout()}>
       <header className="page-header reveal tr-head">
         <div>
+          <span className="eyebrow">Recovery</span>
           <h1>Trash</h1>
           <p className="muted">Items are deleted forever after {retention} days.</p>
         </div>
@@ -144,7 +145,7 @@ export function Trash({ onLogout }: Props) {
         </div>
       ) : items.length === 0 ? (
         <div className="empty-state">
-          <EmptyFolder />
+          <EmptyTrash />
           <p>Trash is empty.</p>
         </div>
       ) : (

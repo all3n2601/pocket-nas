@@ -9,9 +9,10 @@ const base = readFileSync(new URL("./base.css", import.meta.url), "utf8");
 
 describe("design tokens", () => {
   it.each([
-    "#14110F", "#1D1916", "#26211D", "#F4EEE8", "#A89C90",
-    "#FAF6F1", "#FFFFFF", "#F3ECE4", "#2A211B", "#7A6C60",
-    "#FF7A3D", "#FFB347", "#4CB782", "#E5584F",
+    "#090A0D", "#111318", "#1A1D24", "#F5F7FA", "#8D95A5",
+    "#F6F7F9", "#FFFFFF", "#ECEEF2", "#525966",
+    "#2563EB", "#38BDF8", "#3B82F6", "#60A5FA",
+    "#16A34A", "#E11D48", "#34D399", "#FB7185",
   ])("defines %s", (hex) => {
     expect(tokens.toUpperCase()).toContain(hex.toUpperCase());
   });

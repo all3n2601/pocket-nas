@@ -490,6 +490,7 @@ pub fn stream_to_file(file: std::fs::File, src: &std::path::Path) -> Result<u64,
     Ok(copied)
 }
 
+#[allow(dead_code)]
 pub fn resolved_dir(share: &ShareRecord, directory: &str) -> Result<Resolved, ApiError> {
     paths::resolve_existing_dir(Path::new(&share.path), directory)
 }

@@ -145,6 +145,7 @@ export function Search({ onLogout }: Props) {
   return (
     <AppShell shares={[]} onSelectShare={() => {}} currentPath="/search" onLogout={() => void handleLogout()}>
       <header className="page-header reveal">
+        <span className="eyebrow">Index</span>
         <h1>Search</h1>
         <p className="muted">{recent ? "Recent files" : "Names and the text inside files"}</p>
       </header>

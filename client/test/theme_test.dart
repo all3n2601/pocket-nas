@@ -12,22 +12,24 @@ double contrast(Color a, Color b) {
 
 void main() {
   test('palettes use the spec colors', () {
-    expect(HearthPalette.light.bg, const Color(0xFFFAF6F1));
+    expect(HearthPalette.light.bg, const Color(0xFFF6F7F9));
     expect(HearthPalette.light.surface, const Color(0xFFFFFFFF));
-    expect(HearthPalette.light.raised, const Color(0xFFF3ECE4));
-    expect(HearthPalette.light.text, const Color(0xFF2A211B));
-    expect(HearthPalette.light.muted, const Color(0xFF7A6C60));
-    expect(HearthPalette.night.bg, const Color(0xFF14110F));
-    expect(HearthPalette.night.surface, const Color(0xFF1D1916));
-    expect(HearthPalette.night.raised, const Color(0xFF26211D));
-    expect(HearthPalette.night.text, const Color(0xFFF4EEE8));
-    expect(HearthPalette.night.muted, const Color(0xFFA89C90));
-    for (final p in [HearthPalette.light, HearthPalette.night]) {
-      expect(p.accent, const Color(0xFFFF7A3D));
-      expect(p.accent2, const Color(0xFFFFB347));
-      expect(p.success, const Color(0xFF4CB782));
-      expect(p.danger, const Color(0xFFE5584F));
-    }
+    expect(HearthPalette.light.raised, const Color(0xFFECEEF2));
+    expect(HearthPalette.light.text, const Color(0xFF111318));
+    expect(HearthPalette.light.muted, const Color(0xFF525966));
+    expect(HearthPalette.light.accent, const Color(0xFF2563EB));
+    expect(HearthPalette.light.accent2, const Color(0xFF38BDF8));
+    expect(HearthPalette.light.success, const Color(0xFF16A34A));
+    expect(HearthPalette.light.danger, const Color(0xFFE11D48));
+    expect(HearthPalette.night.bg, const Color(0xFF090A0D));
+    expect(HearthPalette.night.surface, const Color(0xFF111318));
+    expect(HearthPalette.night.raised, const Color(0xFF1A1D24));
+    expect(HearthPalette.night.text, const Color(0xFFF5F7FA));
+    expect(HearthPalette.night.muted, const Color(0xFF8D95A5));
+    expect(HearthPalette.night.accent, const Color(0xFF3B82F6));
+    expect(HearthPalette.night.accent2, const Color(0xFF60A5FA));
+    expect(HearthPalette.night.success, const Color(0xFF34D399));
+    expect(HearthPalette.night.danger, const Color(0xFFFB7185));
   });
 
   test('radii and motion tokens', () {

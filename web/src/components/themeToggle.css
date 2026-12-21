@@ -6,19 +6,30 @@
   display: grid;
   place-items: center;
   color: var(--text);
+  background: var(--raised);
+  border-color: var(--line);
+  box-shadow: none;
+}
+.theme-toggle:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: none;
 }
 
 .theme-toggle.floating {
   position: fixed;
-  top: 0.8rem;
-  right: 0.9rem;
+  top: 0.9rem;
+  right: 1rem;
   z-index: 20;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
 }
 
 .theme-toggle svg g,
 .theme-toggle svg path {
   transform-origin: 12px 12px;
-  transition: transform 300ms var(--ease-spring), opacity 200ms var(--ease-out);
+  transition: transform 320ms var(--ease-spring), opacity 200ms var(--ease-out);
 }
 
 .theme-toggle[data-theme-state="light"] .tt-sun { transform: rotate(0) scale(1); opacity: 1; }

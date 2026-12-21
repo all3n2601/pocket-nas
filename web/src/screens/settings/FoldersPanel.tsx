@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { ApiException, deleteShare, patchShare, postShare } from "../../api";
 import { Icon } from "../../art/Icon";
+import { FolderPickerModal } from "../../components/FolderPickerModal";
 import { Switch } from "../../ui/Switch";
 import type { Share } from "../../types";
 import { navigate } from "../../utils";
@@ -24,6 +25,7 @@ export function FoldersPanel({ shares, listReady = true, onChanged, onNotice, on
   const [menuId, setMenuId] = useState<number | null>(null);
   const [menuConfirm, setMenuConfirm] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [picking, setPicking] = useState(false);
 
   useEffect(() => {
     if (menuId == null) return;
@@ -142,7 +144,13 @@ export function FoldersPanel({ shares, listReady = true, onChanged, onNotice, on
             </div>
             <div className="field">
               <label htmlFor="share-path">Folder</label>
-              <input id="share-path" value={path} onChange={(event) => setPath(event.target.value)} placeholder="C:\\Photos" required />
+              <div className="path-picker-row">
+                <input id="share-path" value={path} onChange={(event) => setPath(event.target.value)} placeholder="Choose a folder…" required />
+                <button type="button" className="path-picker-btn" onClick={() => setPicking(true)}>
+                  <Icon name="folder" size={16} />
+                  Browse
+                </button>
+              </div>
             </div>
           </div>
           <div className="st-foot">
@@ -251,6 +259,18 @@ export function FoldersPanel({ shares, listReady = true, onChanged, onNotice, on
             </li>
           ))}
         </ul>
+      )}
+      {picking && (
+        <FolderPickerModal
+          title="Choose folder to share"
+          initialPath={path}
+          onSelect={(chosen, folderLabel) => {
+            setPath(chosen);
+            if (!name.trim()) setName(folderLabel);
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
+        />
       )}
     </section>
   );

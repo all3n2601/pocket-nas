@@ -11,22 +11,14 @@ double ringPercent(num used, num total) {
   return (used / total * 100).clamp(0, 100).toDouble();
 }
 
-Path _outerFlame() => Path()
-  ..moveTo(16, 2)
-  ..cubicTo(16.9, 6.6, 23.2, 10, 23.2, 17.6)
-  ..arcToPoint(const Offset(8.8, 17.6), radius: const Radius.circular(7.2), clockwise: true)
-  ..cubicTo(8.8, 14.6, 10.4, 12.4, 12, 10.6)
-  ..cubicTo(12.2, 12.8, 13.3, 14, 14.6, 14.4)
-  ..cubicTo(14.2, 11, 14.4, 6.2, 16, 2)
-  ..close();
-
-Path _innerFlame() => Path()
-  ..moveTo(16, 14.8)
-  ..cubicTo(16.5, 17.1, 19.2, 18.2, 19.2, 20.8)
-  ..arcToPoint(const Offset(12.8, 20.8), radius: const Radius.circular(3.2), clockwise: true)
-  ..cubicTo(12.8, 19.1, 13.9, 18, 14.5, 16.9)
-  ..cubicTo(15, 17.7, 15.5, 18, 15.9, 18)
-  ..cubicTo(15.7, 17, 15.9, 15.8, 16, 14.8)
+Path _vaultHouse() => Path()
+  ..moveTo(9.5, 16.4)
+  ..lineTo(16, 10.6)
+  ..lineTo(22.5, 16.4)
+  ..lineTo(22.5, 22.2)
+  ..arcToPoint(const Offset(20.7, 24), radius: const Radius.circular(1.8))
+  ..lineTo(11.3, 24)
+  ..arcToPoint(const Offset(9.5, 22.2), radius: const Radius.circular(1.8))
   ..close();
 
 class HearthMark extends StatefulWidget {
@@ -93,30 +85,51 @@ class _MarkPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 32, size.height / 32);
+    final bgRect = RRect.fromRectAndRadius(const Rect.fromLTWH(2, 2, 28, 28), const Radius.circular(9));
     final gradient = Paint()
       ..shader = LinearGradient(
-        begin: Alignment.bottomCenter,
-        end: Alignment.topCenter,
-        colors: [palette.accent, palette.accent2],
-      ).createShader(const Rect.fromLTWH(0, 2, 32, 28));
-    canvas.drawPath(_outerFlame(), gradient);
+        begin: Alignment.bottomLeft,
+        end: Alignment.topRight,
+        colors: [const Color(0xFF1D4ED8), palette.accent, palette.accent2],
+      ).createShader(const Rect.fromLTWH(2, 2, 28, 28));
+    canvas.drawRRect(bgRect, gradient);
 
-    final wave = math.sin(t.value * math.pi * 2);
+    // Subtle top sheen border
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(2.75, 2.75, 26.5, 26.5), const Radius.circular(8.25)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.center,
+          colors: [Colors.white.withValues(alpha: 0.34), Colors.white.withValues(alpha: 0)],
+        ).createShader(const Rect.fromLTWH(2, 2, 28, 16)),
+    );
+
+    final house = _vaultHouse();
+    canvas.drawPath(house, Paint()..color = Colors.white.withValues(alpha: 0.18));
+    canvas.drawPath(
+      house,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.65
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    final wave = 0.5 + 0.5 * math.sin(t.value * math.pi * 2);
     canvas.save();
-    canvas.translate(16, 26);
-    canvas.scale(1 + 0.04 * wave, 1 - 0.05 * wave);
-    canvas.translate(-16, -26);
-    canvas.drawPath(_innerFlame(), Paint()..color = palette.bg.withValues(alpha: 0.88));
+    canvas.translate(16, 20.2);
+    canvas.scale(1 + 0.06 * wave, 1 + 0.04 * wave);
+    canvas.translate(-16, -20.2);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(13.5, 16.4, 5, 7.6), const Radius.circular(2.5)),
+      Paint()..color = Colors.white.withValues(alpha: 0.90 + 0.10 * wave),
+    );
     canvas.restore();
 
-    canvas.drawLine(
-      const Offset(7, 28.5),
-      const Offset(25, 28.5),
-      Paint()
-        ..color = palette.muted.withValues(alpha: 0.6)
-        ..strokeWidth = 1.75
-        ..strokeCap = StrokeCap.round,
-    );
+    canvas.drawCircle(const Offset(16, 7.3), 1.45, Paint()..color = Colors.white.withValues(alpha: 0.9));
   }
 
   @override

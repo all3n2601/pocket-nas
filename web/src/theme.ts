@@ -1,7 +1,7 @@
 export type ThemeName = "light" | "dark";
 
 const KEY = "hearth-theme";
-const META_COLOR: Record<ThemeName, string> = { light: "#FAF6F1", dark: "#14110F" };
+const META_COLOR: Record<ThemeName, string> = { light: "#F6F7F9", dark: "#090A0D" };
 
 export function readTheme(): ThemeName {
   try {
