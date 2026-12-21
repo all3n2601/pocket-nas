@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" role="img" aria-labelledby="t d">
+<title id="t">Architecture</title><desc id="d">Browsers, the phone app and the Mac app talk over the local network to one Rust server, which serves only the folders the owner chose.</desc>
+<style>
+:root{--bg:#F6F7F9;--surface:#FFFFFF;--raised:#ECEEF2;--text:#111318;--muted:#525966;--line:#D5DAE3;--accent:#2563EB;--accent2:#38BDF8;--soft:#E3ECFD;--ok:#16A34A;--bad:#E11D48;--warn:#D97706}
+@media (prefers-color-scheme:dark){:root{--bg:#090A0D;--surface:#111318;--raised:#1A1D24;--text:#F5F7FA;--muted:#9AA2B2;--line:#2B303B;--accent:#3B82F6;--accent2:#60A5FA;--soft:#16233F;--ok:#34D399;--bad:#FB7185;--warn:#FBBF24}}
+text{font-family:Inter,"Segoe UI",-apple-system,"SF Pro Text",Roboto,"Helvetica Neue",Arial,sans-serif;fill:var(--text)}
+.mono{font-family:"JetBrains Mono","Cascadia Code",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.m{fill:var(--muted)} .b{font-weight:650} .acc{fill:var(--accent)}
+.card{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.soft{fill:var(--soft)} .raised{fill:var(--raised)}
+.flow{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:3 9;animation:dash 1.2s linear infinite}
+.line{fill:none;stroke:var(--line);stroke-width:2}
+@keyframes dash{to{stroke-dashoffset:-24}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes rise{0%{transform:translateY(0);opacity:0}15%{opacity:.95}100%{transform:translateY(-170px);opacity:0}}
+@keyframes flick{0%,100%{opacity:1}30%{opacity:.7}55%{opacity:.95}80%{opacity:.78}}
+@keyframes pulse{0%,100%{opacity:.35;transform:scale(1)}50%{opacity:1;transform:scale(1.25)}}
+@keyframes pop{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes blink{50%{opacity:0}}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes loopfade{0%,8%{opacity:0;transform:translateY(8px)}16%,86%{opacity:1;transform:none}96%,100%{opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.float{animation:float 5.5s ease-in-out infinite}
+.ember{animation:rise 4.5s ease-out infinite;opacity:0}
+.flickr{animation:flick 2.6s ease-in-out infinite}
+.pulse{animation:pulse 2.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.pop{animation:pop .7s var(--e,cubic-bezier(.22,1,.36,1)) both}
+.blink{animation:blink 1s steps(1) infinite}
+.lf{animation:loopfade 8s ease-in-out infinite;transform-box:fill-box}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.ember{opacity:0!important}.lf,.pop{opacity:1!important}}
+</style>
+<defs>
+<linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#1D4ED8"/><stop offset=".55" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#2563EB" stop-opacity=".35"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
+<linearGradient id="bar" x1="0" x2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient>
+
+</defs>
+<rect width="1200" height="520" rx="28" fill="var(--bg)"/>
+<text x="40" y="52" class="b" font-size="24">How the pieces fit</text>
+<text x="40" y="78" class="m" font-size="15">Everything runs on your home network. There is no cloud account and no router port to open.</text>
+<g transform="translate(40 118)"><rect class="card" width="270" height="96" rx="18"/><rect class="soft" x="16" y="17" width="62" height="62" rx="14"/><g transform="translate(16 17)"><rect x="14" y="16" width="34" height="26" rx="5" fill="none" stroke="var(--accent)" stroke-width="3"/><path d="M14 24h34" stroke="var(--accent)" stroke-width="3"/></g><text x="94" y="48" class="b" font-size="19">Web browser</text><text x="94" y="72" class="m" font-size="14">Any computer on Wi-Fi</text></g>
+<g transform="translate(40 238)"><rect class="card" width="270" height="96" rx="18"/><rect class="soft" x="16" y="17" width="62" height="62" rx="14"/><g transform="translate(16 17)"><rect x="21" y="10" width="20" height="38" rx="5" fill="none" stroke="var(--accent)" stroke-width="3"/><path d="M28 42h6" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/></g><text x="94" y="48" class="b" font-size="19">Phone app</text><text x="94" y="72" class="m" font-size="14">iPhone and Android</text></g>
+<g transform="translate(40 358)"><rect class="card" width="270" height="96" rx="18"/><rect class="soft" x="16" y="17" width="62" height="62" rx="14"/><g transform="translate(16 17)"><rect x="11" y="14" width="40" height="26" rx="4" fill="none" stroke="var(--accent)" stroke-width="3"/><path d="M22 47h18" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/></g><text x="94" y="48" class="b" font-size="19">Mac app</text><text x="94" y="72" class="m" font-size="14">Flutter desktop</text></g>
+<rect x="350" y="106" width="150" height="330" rx="22" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="6 7"/>
+<text x="425" y="136" text-anchor="middle" class="m b" font-size="14" letter-spacing="2">YOUR LAN</text>
+<text x="425" y="424" text-anchor="middle" class="m mono" font-size="13">:8787</text>
+<path class="flow" d="M310 166H530L560 270"/><path class="flow" d="M310 286H560"/><path class="flow" d="M310 406H530L560 270"/>
+<g fill="var(--accent)">
+<circle r="5"><animateMotion dur="2.6s" repeatCount="indefinite" path="M310 166H540L560 270"/></circle>
+<circle r="5"><animateMotion dur="2.6s" begin="-.9s" repeatCount="indefinite" path="M310 286H560"/></circle>
+<circle r="5"><animateMotion dur="2.6s" begin="-1.7s" repeatCount="indefinite" path="M310 406H540L560 270"/></circle></g>
+<g transform="translate(560 106)"><rect class="card" width="330" height="330" rx="22"/>
+<rect fill="url(#g)" width="330" height="62" rx="22"/><rect fill="url(#g)" y="30" width="330" height="32"/>
+<text x="24" y="39" font-size="20" font-weight="700" style="fill:#fff">Hearth server</text>
+<text x="306" y="39" text-anchor="end" font-size="13" style="fill:#fff;fill-opacity:.85">Rust · axum</text>
+<g font-size="15">
+<g transform="translate(20 84)"><rect class="soft" width="290" height="48" rx="12"/><text x="16" y="21" class="b">Sign-in &amp; sessions</text><text x="16" y="38" class="m" font-size="12.5">Argon2 passwords · lockout after 5 tries</text></g>
+<g transform="translate(20 142)"><rect class="soft" width="290" height="48" rx="12"/><text x="16" y="21" class="b">Path jail</text><text x="16" y="38" class="m" font-size="12.5">Every path is checked against the share root</text></g>
+<g transform="translate(20 200)"><rect class="soft" width="290" height="48" rx="12"/><text x="16" y="21" class="b">Search index</text><text x="16" y="38" class="m" font-size="12.5">SQLite FTS5 · refreshes every 10 minutes</text></g>
+<g transform="translate(20 258)"><rect class="soft" width="290" height="48" rx="12"/><text x="16" y="21" class="b">Trash · sharing · assistant</text><text x="16" y="38" class="m" font-size="12.5">Bulk actions · links · zip download</text></g></g></g>
+<path class="flow" d="M890 270H930"/>
+<path class="flow" d="M890 270H910V162H930"/><path class="flow" d="M910 270V378H930"/>
+<g fill="var(--accent2)"><circle r="5"><animateMotion dur="2.2s" repeatCount="indefinite" path="M890 270H910V162H930"/></circle>
+<circle r="5"><animateMotion dur="2.2s" begin="-.7s" repeatCount="indefinite" path="M890 270H930"/></circle>
+<circle r="5"><animateMotion dur="2.2s" begin="-1.4s" repeatCount="indefinite" path="M890 270H910V378H930"/></circle></g>
+<text x="1050" y="104" text-anchor="middle" class="m b" font-size="14" letter-spacing="2">FOLDERS YOU PICK</text>
+<g transform="translate(930 226)"><rect class="card" width="240" height="88" rx="16"/><g transform="translate(18 26) scale(1.5)"><path d="M2 7a3 3 0 0 1 3-3h5l3 3h8a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3Z" class="acc"/></g><text x="78" y="43" class="b" font-size="18">Documents</text><text x="78" y="66" class="m mono" font-size="12.5">D:\Documents</text></g>
+<g transform="translate(930 118)"><rect class="card" width="240" height="88" rx="16"/><g transform="translate(18 26) scale(1.5)"><path d="M2 7a3 3 0 0 1 3-3h5l3 3h8a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3Z" class="acc"/></g><text x="78" y="43" class="b" font-size="18">Photos</text><text x="78" y="66" class="m mono" font-size="12.5">D:\Photos</text></g>
+<g transform="translate(930 334)"><rect class="card" width="240" height="88" rx="16"/><g transform="translate(18 26) scale(1.5)"><path d="M2 7a3 3 0 0 1 3-3h5l3 3h8a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3Z" class="acc"/></g><text x="78" y="43" class="b" font-size="18">Movies</text><text x="78" y="66" class="m mono" font-size="12.5">E:\Movies</text></g>
+<text x="600" y="486" text-anchor="middle" class="m" font-size="14">Only the folders you publish are visible. Everything else on the machine stays private.</text>
+</svg>

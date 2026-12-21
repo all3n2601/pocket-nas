@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="t d">
+<title id="t">Phone photo backup</title><desc id="d">Photos from the phone camera roll travel across the local network into the chosen folder on the server.</desc>
+<style>
+:root{--bg:#F6F7F9;--surface:#FFFFFF;--raised:#ECEEF2;--text:#111318;--muted:#525966;--line:#D5DAE3;--accent:#2563EB;--accent2:#38BDF8;--soft:#E3ECFD;--ok:#16A34A;--bad:#E11D48;--warn:#D97706}
+@media (prefers-color-scheme:dark){:root{--bg:#090A0D;--surface:#111318;--raised:#1A1D24;--text:#F5F7FA;--muted:#9AA2B2;--line:#2B303B;--accent:#3B82F6;--accent2:#60A5FA;--soft:#16233F;--ok:#34D399;--bad:#FB7185;--warn:#FBBF24}}
+text{font-family:Inter,"Segoe UI",-apple-system,"SF Pro Text",Roboto,"Helvetica Neue",Arial,sans-serif;fill:var(--text)}
+.mono{font-family:"JetBrains Mono","Cascadia Code",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.m{fill:var(--muted)} .b{font-weight:650} .acc{fill:var(--accent)}
+.card{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.soft{fill:var(--soft)} .raised{fill:var(--raised)}
+.flow{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:3 9;animation:dash 1.2s linear infinite}
+.line{fill:none;stroke:var(--line);stroke-width:2}
+@keyframes dash{to{stroke-dashoffset:-24}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes rise{0%{transform:translateY(0);opacity:0}15%{opacity:.95}100%{transform:translateY(-170px);opacity:0}}
+@keyframes flick{0%,100%{opacity:1}30%{opacity:.7}55%{opacity:.95}80%{opacity:.78}}
+@keyframes pulse{0%,100%{opacity:.35;transform:scale(1)}50%{opacity:1;transform:scale(1.25)}}
+@keyframes pop{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes blink{50%{opacity:0}}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes loopfade{0%,8%{opacity:0;transform:translateY(8px)}16%,86%{opacity:1;transform:none}96%,100%{opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.float{animation:float 5.5s ease-in-out infinite}
+.ember{animation:rise 4.5s ease-out infinite;opacity:0}
+.flickr{animation:flick 2.6s ease-in-out infinite}
+.pulse{animation:pulse 2.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.pop{animation:pop .7s var(--e,cubic-bezier(.22,1,.36,1)) both}
+.blink{animation:blink 1s steps(1) infinite}
+.lf{animation:loopfade 8s ease-in-out infinite;transform-box:fill-box}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.ember{opacity:0!important}.lf,.pop{opacity:1!important}}
+</style>
+<defs>
+<linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#1D4ED8"/><stop offset=".55" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#2563EB" stop-opacity=".35"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
+<linearGradient id="bar" x1="0" x2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient>
+
+</defs>
+<style>@keyframes tile{0%{transform:translate(262px,142px) scale(.6);opacity:0}6%{opacity:1;transform:translate(262px,142px) scale(1)}62%{opacity:1;transform:translate(790px,142px) scale(1)}70%{opacity:0;transform:translate(820px,142px) scale(.6)}100%{opacity:0}}
+@keyframes land{0%,60%{opacity:0;transform:scale(.5)}66%{opacity:1;transform:scale(1.15)}74%,100%{opacity:1;transform:scale(1)}}</style>
+<rect width="1200" height="360" rx="28" fill="var(--bg)"/>
+<text x="40" y="52" class="b" font-size="24">Phone photo backup</text>
+<text x="40" y="78" class="m" font-size="15">The app sends new camera-roll photos to the folder you chose. It skips ones the server already has.</text>
+<g transform="translate(60 110)"><rect class="card" width="170" height="210" rx="26"/><rect class="raised" x="14" y="26" width="142" height="158" rx="12"/>
+<rect x="22" y="34" width="38" height="38" rx="7" fill="url(#g)"/><rect x="66" y="34" width="38" height="38" rx="7" fill="url(#g)" opacity=".8"/><rect x="110" y="34" width="38" height="38" rx="7" fill="url(#g)" opacity=".6"/>
+<rect x="22" y="78" width="38" height="38" rx="7" fill="url(#g)" opacity=".7"/><rect x="66" y="78" width="38" height="38" rx="7" fill="url(#g)" opacity=".5"/><rect x="110" y="78" width="38" height="38" rx="7" fill="url(#g)" opacity=".4"/>
+<rect x="64" y="10" width="42" height="6" rx="3" class="raised" style="fill:var(--line)"/><text x="85" y="206" text-anchor="middle" class="m" font-size="13" transform="translate(0 -10)">Camera roll</text></g>
+<path class="line" d="M240 164H850"/><path class="flow" d="M240 164H850"/>
+<g style="animation:tile 6s linear infinite;animation-delay:0.0s;opacity:0"><rect width="44" height="44" rx="9" fill="url(#g)"/><circle cx="14" cy="14" r="5" fill="#fff" fill-opacity=".85"/><path d="m4 38 12-12 8 8 6-6 10 10" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="3" stroke-linejoin="round"/></g><g style="animation:tile 6s linear infinite;animation-delay:1.5s;opacity:0"><rect width="44" height="44" rx="9" fill="url(#g)"/><circle cx="14" cy="14" r="5" fill="#fff" fill-opacity=".85"/><path d="m4 38 12-12 8 8 6-6 10 10" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="3" stroke-linejoin="round"/></g><g style="animation:tile 6s linear infinite;animation-delay:3.0s;opacity:0"><rect width="44" height="44" rx="9" fill="url(#g)"/><circle cx="14" cy="14" r="5" fill="#fff" fill-opacity=".85"/><path d="m4 38 12-12 8 8 6-6 10 10" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="3" stroke-linejoin="round"/></g><g style="animation:tile 6s linear infinite;animation-delay:4.5s;opacity:0"><rect width="44" height="44" rx="9" fill="url(#g)"/><circle cx="14" cy="14" r="5" fill="#fff" fill-opacity=".85"/><path d="m4 38 12-12 8 8 6-6 10 10" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="3" stroke-linejoin="round"/></g>
+<g transform="translate(870 110)"><rect class="card" width="290" height="210" rx="22"/>
+<text x="24" y="42" class="b" font-size="18">Photos</text><text x="24" y="64" class="m mono" font-size="13">/Camera</text>
+<g transform="translate(222 24) scale(1.5)"><path d="M2 7a3 3 0 0 1 3-3h5l3 3h8a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3Z" class="acc"/></g>
+<g class="pulse" style="animation-delay:0s"><rect x="24" y="86" width="52" height="52" rx="10" fill="url(#g)"/></g>
+<g style="animation:land 6s ease-out infinite;transform-box:fill-box;transform-origin:center"><rect x="84" y="86" width="52" height="52" rx="10" fill="url(#g)" opacity=".85"/></g>
+<rect x="144" y="86" width="52" height="52" rx="10" fill="url(#g)" opacity=".65"/><rect x="204" y="86" width="52" height="52" rx="10" fill="url(#g)" opacity=".45"/>
+<g transform="translate(24 164)"><circle cx="11" cy="11" r="11" fill="var(--ok)"/><path d="m6 11 4 4 7-8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="56" y="181" class="b" font-size="15">Backed up</text><text x="56" y="199" class="m" font-size="12.5" style="display:none"></text></g>
+<text x="600" y="346" text-anchor="middle" class="m" font-size="14">Set the destination in Settings → Phone backup. Each phone is listed under Settings → Devices.</text>
+</svg>
