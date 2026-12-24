@@ -819,3 +819,129 @@ class ShareLink {
 
   String get target => path.isEmpty ? '$shareName/(root)' : '$shareName/$path';
 }
+
+class Album {
+  const Album(
+      {required this.id,
+      required this.name,
+      required this.description,
+      required this.count,
+      required this.createdAt});
+
+  factory Album.fromJson(Map<String, dynamic> json) => Album(
+        id: (json['id'] as num).toInt(),
+        name: json['name'] as String,
+        description: json['description'] as String? ?? '',
+        count: (json['count'] as num?)?.toInt() ?? 0,
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final int id;
+  final String name;
+  final String description;
+  final int count;
+  final String createdAt;
+
+  Album withCount(int value) => Album(
+      id: id,
+      name: name,
+      description: description,
+      count: value,
+      createdAt: createdAt);
+}
+
+class AlbumItem {
+  const AlbumItem(
+      {required this.shareId,
+      required this.shareName,
+      required this.path,
+      required this.name,
+      required this.addedAt});
+
+  factory AlbumItem.fromJson(Map<String, dynamic> json) => AlbumItem(
+        shareId: (json['share_id'] as num).toInt(),
+        shareName: json['share_name'] as String? ?? '',
+        path: json['path'] as String,
+        name: json['name'] as String? ?? '',
+        addedAt: json['added_at'] as String? ?? '',
+      );
+
+  final int shareId;
+  final String shareName;
+  final String path;
+  final String name;
+  final String addedAt;
+}
+
+class Playlist {
+  const Playlist(
+      {required this.id,
+      required this.name,
+      required this.count,
+      required this.createdAt});
+
+  factory Playlist.fromJson(Map<String, dynamic> json) => Playlist(
+        id: (json['id'] as num).toInt(),
+        name: json['name'] as String,
+        count: (json['count'] as num?)?.toInt() ?? 0,
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final int id;
+  final String name;
+  final int count;
+  final String createdAt;
+
+  Playlist withCount(int value) =>
+      Playlist(id: id, name: name, count: value, createdAt: createdAt);
+}
+
+class PlaylistItem {
+  const PlaylistItem({
+    required this.id,
+    required this.shareId,
+    required this.shareName,
+    required this.path,
+    required this.name,
+    required this.position,
+  });
+
+  factory PlaylistItem.fromJson(Map<String, dynamic> json) => PlaylistItem(
+        id: (json['id'] as num).toInt(),
+        shareId: (json['share_id'] as num).toInt(),
+        shareName: json['share_name'] as String? ?? '',
+        path: json['path'] as String,
+        name: json['name'] as String? ?? '',
+        position: (json['position'] as num?)?.toInt() ?? 0,
+      );
+
+  final int id;
+  final int shareId;
+  final String shareName;
+  final String path;
+  final String name;
+  final int position;
+}
+
+class TextPreview {
+  const TextPreview(
+      {required this.name,
+      required this.path,
+      required this.size,
+      required this.truncated,
+      required this.content});
+
+  factory TextPreview.fromJson(Map<String, dynamic> json) => TextPreview(
+        name: json['name'] as String? ?? '',
+        path: json['path'] as String? ?? '',
+        size: (json['size'] as num?)?.toInt() ?? 0,
+        truncated: json['truncated'] as bool? ?? false,
+        content: json['content'] as String? ?? '',
+      );
+
+  final String name;
+  final String path;
+  final int size;
+  final bool truncated;
+  final String content;
+}

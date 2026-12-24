@@ -629,6 +629,133 @@ class PocketNasApi {
   String publicLinkUrl(ShareLink link) =>
       '$baseUrl/api/v1/public/links/${link.token}/${link.isUpload ? 'upload' : 'download'}';
 
+  Future<List<Album>> listAlbums() async {
+    try {
+      final response =
+          await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/albums');
+      return (response.data!['albums'] as List<dynamic>)
+          .map((e) => Album.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<Album> createAlbum(String name, {String description = ''}) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/albums',
+        data: {'name': name, 'description': description},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return Album.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> deleteAlbum(int id) async {
+    try {
+      await _dio.delete<void>('$baseUrl/api/v1/albums/$id');
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<List<AlbumItem>> listAlbumItems(int id) async {
+    try {
+      final response = await _dio
+          .get<Map<String, dynamic>>('$baseUrl/api/v1/albums/$id/items');
+      return (response.data!['items'] as List<dynamic>)
+          .map((e) => AlbumItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> addAlbumItem(int albumId, int shareId, String path) async {
+    try {
+      await _dio.post<void>(
+        '$baseUrl/api/v1/albums/$albumId/items',
+        data: {'share_id': shareId, 'path': path},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<List<Playlist>> listPlaylists() async {
+    try {
+      final response =
+          await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/playlists');
+      return (response.data!['playlists'] as List<dynamic>)
+          .map((e) => Playlist.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<Playlist> createPlaylist(String name) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/playlists',
+        data: {'name': name},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return Playlist.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> deletePlaylist(int id) async {
+    try {
+      await _dio.delete<void>('$baseUrl/api/v1/playlists/$id');
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<List<PlaylistItem>> listPlaylistItems(int id) async {
+    try {
+      final response = await _dio
+          .get<Map<String, dynamic>>('$baseUrl/api/v1/playlists/$id/items');
+      return (response.data!['items'] as List<dynamic>)
+          .map((e) => PlaylistItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> addPlaylistItem(int playlistId, int shareId, String path) async {
+    try {
+      await _dio.post<void>(
+        '$baseUrl/api/v1/playlists/$playlistId/items',
+        data: {'share_id': shareId, 'path': path},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<TextPreview> previewText(
+      {required int shareId, required String path}) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/preview/text',
+        queryParameters: {'share_id': shareId, 'path': path},
+      );
+      return TextPreview.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
   Future<List<SessionInfo>> listSessions() async {
     try {
       final response =

@@ -16,11 +16,26 @@ bool isImageName(String name) {
       lower.endsWith('.webp');
 }
 
+/// Audio types the in-app player handles.
+bool isAudioName(String name) {
+  return RegExp(r'\.(mp3|m4a|wav|flac|ogg|aac)$', caseSensitive: false)
+      .hasMatch(name);
+}
+
+/// Text and code types shown in the text preview screen.
+bool isTextPreviewName(String name) {
+  return RegExp(
+          r'\.(txt|md|json|csv|log|rs|ts|tsx|js|jsx|py|toml|ya?ml|css|html|xml|sh|ini|cfg)$',
+          caseSensitive: false)
+      .hasMatch(name);
+}
+
 /// Video types the in-app player handles; other video kinds (mkv, avi) still download.
 bool isStreamableVideo(String name) {
   final dot = name.lastIndexOf('.');
   if (dot <= 0) return false;
-  return const {'mp4', 'mov', 'm4v', 'webm'}.contains(name.substring(dot + 1).toLowerCase());
+  return const {'mp4', 'mov', 'm4v', 'webm'}
+      .contains(name.substring(dot + 1).toLowerCase());
 }
 
 enum FileKind { folder, image, video, audio, doc, sheet, archive, code, other }
@@ -30,14 +45,49 @@ FileKind fileKindOf(String name, {bool isDir = false}) {
   final dot = name.lastIndexOf('.');
   if (dot <= 0) return FileKind.other;
   const byExt = {
-    'jpg': FileKind.image, 'jpeg': FileKind.image, 'png': FileKind.image, 'gif': FileKind.image, 'webp': FileKind.image, 'heic': FileKind.image,
-    'mp4': FileKind.video, 'mov': FileKind.video, 'm4v': FileKind.video, 'webm': FileKind.video, 'mkv': FileKind.video,
-    'mp3': FileKind.audio, 'wav': FileKind.audio, 'flac': FileKind.audio, 'm4a': FileKind.audio, 'ogg': FileKind.audio,
-    'pdf': FileKind.doc, 'doc': FileKind.doc, 'docx': FileKind.doc, 'txt': FileKind.doc, 'md': FileKind.doc, 'rtf': FileKind.doc,
-    'xls': FileKind.sheet, 'xlsx': FileKind.sheet, 'csv': FileKind.sheet, 'numbers': FileKind.sheet,
-    'zip': FileKind.archive, 'rar': FileKind.archive, '7z': FileKind.archive, 'tar': FileKind.archive, 'gz': FileKind.archive,
-    'rs': FileKind.code, 'ts': FileKind.code, 'js': FileKind.code, 'py': FileKind.code, 'dart': FileKind.code, 'json': FileKind.code,
-    'html': FileKind.code, 'css': FileKind.code, 'sh': FileKind.code, 'yml': FileKind.code, 'yaml': FileKind.code, 'toml': FileKind.code,
+    'jpg': FileKind.image,
+    'jpeg': FileKind.image,
+    'png': FileKind.image,
+    'gif': FileKind.image,
+    'webp': FileKind.image,
+    'heic': FileKind.image,
+    'mp4': FileKind.video,
+    'mov': FileKind.video,
+    'm4v': FileKind.video,
+    'webm': FileKind.video,
+    'mkv': FileKind.video,
+    'mp3': FileKind.audio,
+    'wav': FileKind.audio,
+    'flac': FileKind.audio,
+    'm4a': FileKind.audio,
+    'ogg': FileKind.audio,
+    'pdf': FileKind.doc,
+    'doc': FileKind.doc,
+    'docx': FileKind.doc,
+    'txt': FileKind.doc,
+    'md': FileKind.doc,
+    'rtf': FileKind.doc,
+    'xls': FileKind.sheet,
+    'xlsx': FileKind.sheet,
+    'csv': FileKind.sheet,
+    'numbers': FileKind.sheet,
+    'zip': FileKind.archive,
+    'rar': FileKind.archive,
+    '7z': FileKind.archive,
+    'tar': FileKind.archive,
+    'gz': FileKind.archive,
+    'rs': FileKind.code,
+    'ts': FileKind.code,
+    'js': FileKind.code,
+    'py': FileKind.code,
+    'dart': FileKind.code,
+    'json': FileKind.code,
+    'html': FileKind.code,
+    'css': FileKind.code,
+    'sh': FileKind.code,
+    'yml': FileKind.code,
+    'yaml': FileKind.code,
+    'toml': FileKind.code,
   };
   return byExt[name.substring(dot + 1).toLowerCase()] ?? FileKind.other;
 }
@@ -122,7 +172,9 @@ class _FileThumbState extends State<FileThumb> {
     final kind = fileKindOf(widget.entry.name, isDir: widget.entry.isDir);
     return ColoredBox(
       color: palette.raised,
-      child: Center(child: Icon(kindIcon(kind), color: kindColor(kind), size: kind == FileKind.folder ? 52 : 44)),
+      child: Center(
+          child: Icon(kindIcon(kind),
+              color: kindColor(kind), size: kind == FileKind.folder ? 52 : 44)),
     );
   }
 
@@ -132,7 +184,9 @@ class _FileThumbState extends State<FileThumb> {
     if (_bytes != null) {
       return TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1),
-        duration: PocketNasMotion.reduced(context) ? Duration.zero : PocketNasMotion.medium,
+        duration: PocketNasMotion.reduced(context)
+            ? Duration.zero
+            : PocketNasMotion.medium,
         builder: (context, t, child) => Opacity(opacity: t, child: child),
         // Bytes that arrive but cannot be decoded (corrupt or unsupported) get the icon too.
         child: Image.memory(
@@ -143,9 +197,13 @@ class _FileThumbState extends State<FileThumb> {
         ),
       );
     }
-    final loading = !_failed && fileKindOf(widget.entry.name, isDir: widget.entry.isDir) == FileKind.image;
+    final loading = !_failed &&
+        fileKindOf(widget.entry.name, isDir: widget.entry.isDir) ==
+            FileKind.image;
     if (loading) {
-      return ColoredBox(color: palette.raised, child: const Skeleton(height: double.infinity, radius: 0));
+      return ColoredBox(
+          color: palette.raised,
+          child: const Skeleton(height: double.infinity, radius: 0));
     }
     return _iconBox(palette);
   }

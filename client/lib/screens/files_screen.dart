@@ -17,11 +17,14 @@ import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
 import '../widgets/tag_dot.dart';
+import 'audio_player_screen.dart';
+import 'collections_screen.dart';
 import 'favorites_screen.dart';
 import 'folder_picker_screen.dart';
 import 'housekeeping_screen.dart';
 import 'search_screen.dart';
 import 'share_links_screen.dart';
+import 'text_preview_screen.dart';
 import 'trash_screen.dart';
 import 'video_player_screen.dart';
 
@@ -197,6 +200,34 @@ class _FilesScreenState extends State<FilesScreen> {
       );
       return;
     }
+    if (isAudioName(entry.name)) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => AudioPlayerScreen(
+            api: widget.api,
+            shareId: _share!.id,
+            path: entry.path,
+            name: entry.name,
+            backendFactory: widget.videoBackendFactory,
+            onDownload: () => _download(entry),
+          ),
+        ),
+      );
+      return;
+    }
+    if (isTextPreviewName(entry.name)) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TextPreviewScreen(
+            api: widget.api,
+            shareId: _share!.id,
+            path: entry.path,
+            name: entry.name,
+          ),
+        ),
+      );
+      return;
+    }
     await _download(entry);
   }
 
@@ -351,6 +382,16 @@ class _FilesScreenState extends State<FilesScreen> {
                       Text('Delete', style: TextStyle(color: palette.danger)),
                   onTap: () => Navigator.pop(ctx, 'delete'),
                 ),
+              if (!entry.isDir)
+                ListTile(
+                    leading: const Icon(Icons.photo_library_outlined),
+                    title: const Text('Add to album'),
+                    onTap: () => Navigator.pop(ctx, 'album')),
+              if (!entry.isDir)
+                ListTile(
+                    leading: const Icon(Icons.queue_music_rounded),
+                    title: const Text('Add to playlist'),
+                    onTap: () => Navigator.pop(ctx, 'playlist')),
             ],
           ),
         ),
@@ -377,6 +418,10 @@ class _FilesScreenState extends State<FilesScreen> {
         await _rename(entry);
       case 'delete':
         await _delete(entry);
+      case 'album':
+        await _addToCollection(paths: [entry.path], album: true);
+      case 'playlist':
+        await _addToCollection(paths: [entry.path], album: false);
     }
   }
 
@@ -589,6 +634,127 @@ class _FilesScreenState extends State<FilesScreen> {
       }
     }
     await _loadFiles();
+  }
+
+  Future<void> _openCollections() async {
+    final result = await Navigator.of(context).push<CollectionTarget>(
+      MaterialPageRoute<CollectionTarget>(
+          builder: (_) => CollectionsScreen(api: widget.api)),
+    );
+    if (!mounted) return;
+    if (result != null) {
+      final share = _shares.where((s) => s.id == result.shareId).firstOrNull;
+      if (share != null) {
+        final slash = result.path.lastIndexOf('/');
+        setState(() {
+          _share = share;
+          _path = slash < 0 ? '' : result.path.substring(0, slash);
+        });
+      }
+    }
+    await _loadFiles();
+  }
+
+  Future<void> _addToCollection(
+      {required List<String> paths, required bool album}) async {
+    final share = _share;
+    if (share == null || paths.isEmpty) return;
+    final palette = PocketNasScope.of(context);
+    List<({int id, String name})> choices;
+    try {
+      if (album) {
+        choices = (await widget.api.listAlbums())
+            .map((a) => (id: a.id, name: a.name))
+            .toList();
+      } else {
+        choices = (await widget.api.listPlaylists())
+            .map((p) => (id: p.id, name: p.name))
+            .toList();
+      }
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final chosen = await showModalBottomSheet<({int id, String name})>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  album ? 'Add to album' : 'Add to playlist',
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: palette.text),
+                ),
+              ),
+              if (choices.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  child: Text(
+                    album
+                        ? 'No albums yet. Create one in Collections.'
+                        : 'No playlists yet. Create one in Collections.',
+                    style: TextStyle(color: palette.muted),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final choice in choices)
+                        ListTile(
+                          leading: Icon(album
+                              ? Icons.photo_library_outlined
+                              : Icons.queue_music_rounded),
+                          title: Text(choice.name),
+                          onTap: () => Navigator.pop(ctx, choice),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      for (final path in paths) {
+        if (album) {
+          await widget.api.addAlbumItem(chosen.id, share.id, path);
+        } else {
+          await widget.api.addPlaylistItem(chosen.id, share.id, path);
+        }
+      }
+      if (!mounted) return;
+      final count = paths.length;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(
+                'Added $count ${count == 1 ? 'item' : 'items'} to “${chosen.name}”.')),
+      );
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _setFavorite(List<String> paths, {required bool star}) async {
@@ -935,20 +1101,29 @@ class _FilesScreenState extends State<FilesScreen> {
               const Spacer(),
               IconButton(
                   tooltip: 'Favorites',
+                  visualDensity: VisualDensity.compact,
                   onPressed: _openFavorites,
                   icon: const Icon(Icons.star_border_rounded)),
               IconButton(
+                  tooltip: 'Collections',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _openCollections,
+                  icon: const Icon(Icons.collections_bookmark_outlined)),
+              IconButton(
                   tooltip: 'Share links',
+                  visualDensity: VisualDensity.compact,
                   onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                           builder: (_) => ShareLinksScreen(api: widget.api))),
                   icon: const Icon(Icons.link_rounded)),
               IconButton(
                   tooltip: 'Search',
+                  visualDensity: VisualDensity.compact,
                   onPressed: _openSearch,
                   icon: const Icon(Icons.search_rounded)),
               IconButton(
                 tooltip: 'Tidy up',
+                visualDensity: VisualDensity.compact,
                 onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                         builder: (_) => HousekeepingScreen(api: widget.api))),
@@ -956,6 +1131,7 @@ class _FilesScreenState extends State<FilesScreen> {
               ),
               IconButton(
                 tooltip: 'Trash',
+                visualDensity: VisualDensity.compact,
                 onPressed: () async {
                   await Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => TrashScreen(api: widget.api)));
@@ -966,10 +1142,12 @@ class _FilesScreenState extends State<FilesScreen> {
               if (_canMutate) ...[
                 IconButton(
                     tooltip: 'Upload',
+                    visualDensity: VisualDensity.compact,
                     onPressed: _upload,
                     icon: const Icon(Icons.upload_file)),
                 IconButton(
                     tooltip: 'New folder',
+                    visualDensity: VisualDensity.compact,
                     onPressed: _mkdir,
                     icon: const Icon(Icons.create_new_folder_outlined)),
               ],
@@ -1060,6 +1238,7 @@ class _FilesScreenState extends State<FilesScreen> {
                   children: [
                     IconButton(
                       tooltip: 'Download ZIP',
+                      visualDensity: VisualDensity.compact,
                       onPressed: _busy
                           ? null
                           : () => _zipPaths(paths,
@@ -1070,6 +1249,7 @@ class _FilesScreenState extends State<FilesScreen> {
                       tooltip: paths.every(_favoritePaths.contains)
                           ? 'Unstar selected'
                           : 'Star selected',
+                      visualDensity: VisualDensity.compact,
                       onPressed: _busy
                           ? null
                           : () => _setFavorite(paths,
@@ -1080,12 +1260,14 @@ class _FilesScreenState extends State<FilesScreen> {
                     ),
                     IconButton(
                       tooltip: 'Tag selected',
+                      visualDensity: VisualDensity.compact,
                       onPressed: _busy ? null : () => _showTagPicker(paths),
                       icon: const Icon(Icons.sell_outlined),
                     ),
                     if (_canMutate)
                       IconButton(
                         tooltip: 'Move',
+                        visualDensity: VisualDensity.compact,
                         onPressed: _busy
                             ? null
                             : () => _moveOrCopy(copy: false, paths: paths),
@@ -1094,6 +1276,7 @@ class _FilesScreenState extends State<FilesScreen> {
                     if (_share?.online ?? false)
                       IconButton(
                         tooltip: 'Copy',
+                        visualDensity: VisualDensity.compact,
                         onPressed: _busy
                             ? null
                             : () => _moveOrCopy(copy: true, paths: paths),
@@ -1102,10 +1285,27 @@ class _FilesScreenState extends State<FilesScreen> {
                     if (_canMutate)
                       IconButton(
                         tooltip: 'Delete selected',
+                        visualDensity: VisualDensity.compact,
                         onPressed: _busy ? null : _bulkDelete,
                         color: palette.danger,
                         icon: const Icon(Icons.delete_outline),
                       ),
+                    IconButton(
+                      tooltip: 'Add to album',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy
+                          ? null
+                          : () => _addToCollection(paths: paths, album: true),
+                      icon: const Icon(Icons.photo_library_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Add to playlist',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy
+                          ? null
+                          : () => _addToCollection(paths: paths, album: false),
+                      icon: const Icon(Icons.queue_music_rounded),
+                    ),
                   ],
                 ),
               ),

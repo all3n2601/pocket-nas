@@ -2,12 +2,15 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pocket_nas/screens/audio_player_screen.dart';
+import 'package:pocket_nas/screens/collections_screen.dart';
 import 'package:pocket_nas/screens/favorites_screen.dart';
 import 'package:pocket_nas/screens/files_screen.dart';
 import 'package:pocket_nas/screens/folder_picker_screen.dart';
 import 'package:pocket_nas/screens/share_links_screen.dart';
 import 'package:pocket_nas/screens/housekeeping_screen.dart';
 import 'package:pocket_nas/screens/search_screen.dart';
+import 'package:pocket_nas/screens/text_preview_screen.dart';
 import 'package:pocket_nas/screens/video_player_screen.dart';
 import 'package:pocket_nas/services/video_backend.dart';
 import 'package:pocket_nas/widgets/empty_state.dart';
@@ -716,5 +719,209 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ShareLinksScreen), findsOneWidget);
     expect(find.textContaining('No share links yet'), findsOneWidget);
+  });
+
+  test('isAudioName and isTextPreviewName match the web patterns', () {
+    for (final name in [
+      'a.mp3',
+      'a.M4A',
+      'a.wav',
+      'a.flac',
+      'a.ogg',
+      'a.aac'
+    ]) {
+      expect(isAudioName(name), isTrue, reason: name);
+    }
+    for (final name in ['a.mp4', 'a.txt', 'mp3']) {
+      expect(isAudioName(name), isFalse, reason: name);
+    }
+    for (final name in [
+      'a.txt',
+      'a.MD',
+      'a.json',
+      'a.tsx',
+      'a.yml',
+      'a.yaml'
+    ]) {
+      expect(isTextPreviewName(name), isTrue, reason: name);
+    }
+    for (final name in ['a.jpg', 'a.pdf', 'a.zip', 'txt']) {
+      expect(isTextPreviewName(name), isFalse, reason: name);
+    }
+  });
+
+  testWidgets('tapping an audio file opens the audio player', (tester) async {
+    final h = harness(entries: [entry('song.mp3')]);
+    phoneSize(tester);
+    reduceMotion(tester);
+    await tester.pumpWidget(app(Scaffold(
+        body: FilesScreen(
+            api: h.api, videoBackendFactory: (_, __) => _StubBackend()))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('song.mp3'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(AudioPlayerScreen), findsOneWidget);
+  });
+
+  testWidgets('tapping a text file opens the text preview', (tester) async {
+    Map<String, dynamic>? query;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('notes.md')]
+      }),
+      'GET /api/v1/preview/text': (o) {
+        query = o.queryParameters;
+        return const FakeResponse(200, {
+          'name': 'notes.md',
+          'path': 'notes.md',
+          'size': 5,
+          'truncated': false,
+          'content': 'hello text',
+        });
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.text('notes.md'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextPreviewScreen), findsOneWidget);
+    expect(query, {'share_id': 1, 'path': 'notes.md'});
+    expect(
+        find.textContaining('hello text', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('the action sheet adds a file to a chosen album', (tester) async {
+    Object? body;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.jpg')]
+      }),
+      'GET /api/v1/albums': json({
+        'albums': [
+          {
+            'id': 3,
+            'name': 'Trip',
+            'description': '',
+            'created_at': '',
+            'count': 0
+          },
+        ],
+      }),
+      'POST /api/v1/albums/3/items': (o) {
+        body = o.data;
+        return const FakeResponse(200, {'ok': true});
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Actions for a.jpg'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to album'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    expect(body, {'share_id': 1, 'path': 'a.jpg'});
+    expect(find.text('Added 1 item to “Trip”.'), findsOneWidget);
+  });
+
+  testWidgets('multi-select adds every selected file to a playlist',
+      (tester) async {
+    final bodies = <Object?>[];
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.mp3'), entry('b.mp3')]
+      }),
+      'GET /api/v1/playlists': json({
+        'playlists': [
+          {'id': 4, 'name': 'Mix', 'created_at': '', 'count': 0},
+        ],
+      }),
+      'POST /api/v1/playlists/4/items': (o) {
+        bodies.add(o.data);
+        return const FakeResponse(200, {'ok': true});
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Select a.mp3'));
+    await tester.tap(find.byTooltip('Select b.mp3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add to playlist'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mix'));
+    await tester.pumpAndSettle();
+    expect(bodies, [
+      {'share_id': 1, 'path': 'a.mp3'},
+      {'share_id': 1, 'path': 'b.mp3'},
+    ]);
+    expect(find.text('Added 2 items to “Mix”.'), findsOneWidget);
+  });
+
+  testWidgets('with no albums the picker points at Collections',
+      (tester) async {
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.jpg')]
+      }),
+      'GET /api/v1/albums': json({'albums': <Object>[]}),
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Actions for a.jpg'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to album'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text('No albums yet. Create one in Collections.'), findsOneWidget);
+  });
+
+  testWidgets('Collections opens, and choosing an item jumps to its folder',
+      (tester) async {
+    final paths = <String>[];
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': (o) {
+        paths.add('${o.queryParameters['path']}');
+        return const FakeResponse(200, {'path': '', 'entries': []});
+      },
+      'GET /api/v1/albums': json({
+        'albums': [
+          {
+            'id': 3,
+            'name': 'Trip',
+            'description': '',
+            'created_at': '',
+            'count': 1
+          },
+        ],
+      }),
+      'GET /api/v1/playlists': json({'playlists': <Object>[]}),
+      'GET /api/v1/albums/3/items': json({
+        'items': [
+          {
+            'share_id': 1,
+            'share_name': 'Media',
+            'path': 'Trips/a.jpg',
+            'name': 'a.jpg',
+            'added_at': '',
+          },
+        ],
+      }),
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Collections'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CollectionsScreen), findsOneWidget);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('a.jpg'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CollectionsScreen), findsNothing);
+    expect(paths.last, 'Trips');
   });
 }

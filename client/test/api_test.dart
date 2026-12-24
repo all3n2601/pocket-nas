@@ -14,6 +14,7 @@ void main() {
   bulkTests();
   organizeTests();
   shareLinkTests();
+  collectionTests();
   group('lockoutMessage', () {
     test('matches the web wording', () {
       expect(lockoutMessage(0), 'Too many attempts. Try again in a minute.');
@@ -915,6 +916,168 @@ void housekeepingTests() {
           .cleanItems([]).then<Object?>((_) => null, onError: (Object e) => e);
       expect((error as PocketNasApiException).message,
           'send between 1 and 500 items');
+    });
+  });
+}
+
+void collectionTests() {
+  group('albums, playlists and text preview', () {
+    test('listAlbums parses albums and the count', () async {
+      final h = Harness({
+        'GET /api/v1/albums': json({
+          'albums': [
+            {
+              'id': 3,
+              'name': 'Trip',
+              'description': 'Summer',
+              'created_at': '2026-03-06T10:00:00Z',
+              'count': 4,
+            },
+          ],
+        }),
+      });
+      final album = (await h.api.listAlbums()).single;
+      expect((album.id, album.name, album.description, album.count),
+          (3, 'Trip', 'Summer', 4));
+      expect(album.withCount(5).count, 5);
+    });
+
+    test('createAlbum and createPlaylist post their names', () async {
+      final bodies = <Object?>[];
+      final h = Harness({
+        'POST /api/v1/albums': (o) {
+          bodies.add(o.data);
+          return const FakeResponse(200, {
+            'id': 1,
+            'name': 'Trip',
+            'description': 'Summer',
+            'created_at': '',
+            'count': 0,
+          });
+        },
+        'POST /api/v1/playlists': (o) {
+          bodies.add(o.data);
+          return const FakeResponse(
+              200, {'id': 2, 'name': 'Mix', 'created_at': '', 'count': 0});
+        },
+      });
+      final album = await h.api.createAlbum('Trip', description: 'Summer');
+      final playlist = await h.api.createPlaylist('Mix');
+      expect(bodies, [
+        {'name': 'Trip', 'description': 'Summer'},
+        {'name': 'Mix'},
+      ]);
+      expect((album.id, playlist.id, playlist.count), (1, 2, 0));
+    });
+
+    test('album items parse and deleting calls the id path', () async {
+      final h = Harness({
+        'GET /api/v1/albums/3/items': json({
+          'items': [
+            {
+              'share_id': 1,
+              'share_name': 'Media',
+              'path': 'Trips/a.jpg',
+              'name': 'a.jpg',
+              'added_at': '2026-03-06T10:00:00Z',
+            },
+          ],
+        }),
+        'DELETE /api/v1/albums/3': json({'ok': true}),
+      });
+      final item = (await h.api.listAlbumItems(3)).single;
+      expect((item.shareId, item.shareName, item.path, item.name),
+          (1, 'Media', 'Trips/a.jpg', 'a.jpg'));
+      await h.api.deleteAlbum(3);
+      expect(h.adapter.requests, contains('DELETE /api/v1/albums/3'));
+    });
+
+    test('adding items posts share id and path', () async {
+      final bodies = <Object?>[];
+      final h = Harness({
+        'POST /api/v1/albums/3/items': (o) {
+          bodies.add(o.data);
+          return const FakeResponse(200, {'ok': true});
+        },
+        'POST /api/v1/playlists/4/items': (o) {
+          bodies.add(o.data);
+          return const FakeResponse(200, {'ok': true});
+        },
+      });
+      await h.api.addAlbumItem(3, 1, 'a.jpg');
+      await h.api.addPlaylistItem(4, 2, 'Music/b.mp3');
+      expect(bodies, [
+        {'share_id': 1, 'path': 'a.jpg'},
+        {'share_id': 2, 'path': 'Music/b.mp3'},
+      ]);
+    });
+
+    test('playlists list, show tracks in order and delete', () async {
+      final h = Harness({
+        'GET /api/v1/playlists': json({
+          'playlists': [
+            {'id': 4, 'name': 'Mix', 'created_at': '', 'count': 2},
+          ],
+        }),
+        'GET /api/v1/playlists/4/items': json({
+          'items': [
+            {
+              'id': 9,
+              'share_id': 2,
+              'share_name': 'Music',
+              'path': 'b.mp3',
+              'name': 'b.mp3',
+              'position': 1,
+            },
+          ],
+        }),
+        'DELETE /api/v1/playlists/4': json({'ok': true}),
+      });
+      final playlist = (await h.api.listPlaylists()).single;
+      expect((playlist.id, playlist.name, playlist.count), (4, 'Mix', 2));
+      expect(playlist.withCount(0).count, 0);
+      final track = (await h.api.listPlaylistItems(4)).single;
+      expect((track.id, track.shareId, track.path, track.position),
+          (9, 2, 'b.mp3', 1));
+      await h.api.deletePlaylist(4);
+      expect(h.adapter.requests, contains('DELETE /api/v1/playlists/4'));
+    });
+
+    test('previewText sends share and path and parses the preview', () async {
+      Map<String, dynamic>? query;
+      final h = Harness({
+        'GET /api/v1/preview/text': (o) {
+          query = o.queryParameters;
+          return const FakeResponse(200, {
+            'name': 'a.md',
+            'path': 'Docs/a.md',
+            'size': 300000,
+            'truncated': true,
+            'content': '# Hi',
+          });
+        },
+      });
+      final preview = await h.api.previewText(shareId: 1, path: 'Docs/a.md');
+      expect(query, {'share_id': 1, 'path': 'Docs/a.md'});
+      expect((preview.name, preview.size, preview.truncated, preview.content),
+          ('a.md', 300000, true, '# Hi'));
+    });
+
+    test('a failed collection call becomes PocketNasApiException', () async {
+      final h = Harness({
+        'POST /api/v1/albums': json({'error': 'album name is required'}, 400),
+        'GET /api/v1/preview/text':
+            json({'error': 'binary file cannot be previewed as text'}, 400),
+      });
+      final e1 = await h.api
+          .createAlbum('')
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      final e2 = await h.api
+          .previewText(shareId: 1, path: 'x')
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      expect((e1 as PocketNasApiException).message, 'album name is required');
+      expect((e2 as PocketNasApiException).message,
+          'binary file cannot be previewed as text');
     });
   });
 }
