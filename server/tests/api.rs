@@ -1557,6 +1557,33 @@ async fn stream_enforces_login_path_jail_and_trash_rules() {
 }
 
 #[tokio::test]
+async fn ffmpeg_refuses_playlists_disguised_as_video_files() {
+    let Some(ffmpeg) = find_test_ffmpeg() else {
+        eprintln!("skipping video conversion test: ffmpeg not found");
+        return;
+    };
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    let share = share_dir(&dir);
+    // A text file that ffmpeg would treat as an HLS playlist pointing at another local file.
+    let secret = dir.path().join("secret.txt");
+    std::fs::write(&secret, "do not leak").unwrap();
+    std::fs::write(
+        share.join("evil.mkv"),
+        format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nfile:{}\n#EXT-X-ENDLIST\n", secret.display()),
+    )
+    .unwrap();
+    let response = server
+        .client
+        .get(format!("{}/api/v1/shares/1/stream", server.base))
+        .query(&[("path", "evil.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 422);
+    assert!(mp4_files(&dir.path().join("data").join("transcode")).is_empty());
+}
+
+#[tokio::test]
 async fn ffmpeg_remuxes_mkv_and_transcodes_avi_in_cached_mp4() {
     let Some(ffmpeg) = find_test_ffmpeg() else {
         eprintln!("skipping video conversion test: ffmpeg not found");

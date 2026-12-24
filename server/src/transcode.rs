@@ -260,10 +260,21 @@ fn codec_token(rest: &str) -> Option<String> {
     }
 }
 
+/// Input hardening for ffmpeg. A user-supplied file is untrusted: without these, a text
+/// file named `.mkv` could be read as a playlist (HLS, concat) that makes ffmpeg open other
+/// local files or network URLs. Only plain local files and real container demuxers are allowed.
+const INPUT_HARDENING: [&str; 4] = [
+    "-protocol_whitelist",
+    "file",
+    "-format_whitelist",
+    "matroska,webm,avi,mov,mp4,m4a,3gp,3g2,mj2,mpegts,flv,asf,ogg",
+];
+
 async fn probe_codecs(ffmpeg: &Path, input: &Path) -> Option<(String, Option<String>)> {
     let mut cmd = tokio::process::Command::new(ffmpeg);
     cmd.arg("-hide_banner")
         .arg("-nostdin")
+        .args(INPUT_HARDENING)
         .arg("-i")
         .arg(input)
         .stdin(Stdio::null())
@@ -318,9 +329,10 @@ async fn run_conversion(ffmpeg: &Path, input: &Path, output: &Path) -> Result<()
         "-hide_banner",
         "-loglevel",
         "error",
-        "-i",
     ]
     .into_iter()
+    .chain(INPUT_HARDENING)
+    .chain(["-i"])
     .map(OsString::from)
     .collect();
     args.push(input.as_os_str().to_os_string());
