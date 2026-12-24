@@ -59,11 +59,13 @@ The web UI does everything. The phone and Mac app is catching up.
 | Settings, devices, theme | ✅ | ✅ |
 | Favorites, tags, bulk actions | ✅ | ✅ |
 | Share links (create, list, revoke) | ✅ | ✅ |
-| Upload links, users, activity log | ✅ | 🔜 |
-| Albums, playlists, text and audio preview | ✅ | 🔜 |
+| Upload links (create, revoke) | ✅ | ✅ |
+| Text and audio preview | ✅ | ✅ |
+| Albums and playlists | ⚙️ server API | ✅ |
+| Users, activity log | ✅ | 🔜 |
 | File versions, disk health, Connect page, assistant | ✅ | 🔜 |
 
-✅ available · 🔜 not yet
+✅ available · 🔜 not yet · ⚙️ no screen yet, or a setting
 
 The server and web UI cover every phase of the roadmap in [`docs/superpowers/specs/2026-12-16-roadmap-v2.md`](docs/superpowers/specs/2026-12-16-roadmap-v2.md).
 
