@@ -70,6 +70,11 @@ Future<FakeVideoBackend> pumpPlayer(
   Object? playError,
   Completer<void>? seekGate,
   Opened? opened,
+  List<Uri>? openedUrls,
+  List<FakeVideoBackend>? backends,
+  String path = 'Trips/clip.mp4',
+  String name = 'clip.mp4',
+  bool transcodingAvailable = false,
   Future<void> Function()? onDownload,
   bool settle = true,
 }) async {
@@ -79,6 +84,8 @@ Future<FakeVideoBackend> pumpPlayer(
     ..initializeError = initializeError
     ..playError = playError
     ..seekGate = seekGate;
+  final fakes = backends == null || backends.isEmpty ? [fake] : backends;
+  var attempt = 0;
   final h = Harness({});
   await tester.pumpWidget(
     app(
@@ -91,13 +98,17 @@ Future<FakeVideoBackend> pumpPlayer(
                   builder: (_) => VideoPlayerScreen(
                     api: h.api,
                     shareId: 3,
-                    path: 'Trips/clip.mp4',
-                    name: 'clip.mp4',
+                    path: path,
+                    name: name,
+                    transcodingAvailable: transcodingAvailable,
                     onDownload: onDownload ?? () async {},
                     backendFactory: (url, headers) {
                       opened?.url = url;
                       opened?.headers = headers;
-                      return fake;
+                      openedUrls?.add(url);
+                      final picked = attempt < fakes.length ? attempt : fakes.length - 1;
+                      attempt++;
+                      return fakes[picked];
                     },
                   ),
                 ),
@@ -115,7 +126,7 @@ Future<FakeVideoBackend> pumpPlayer(
   } else {
     await tester.pump();
   }
-  return fake;
+  return fakes.first;
 }
 
 void main() {
@@ -228,5 +239,110 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text("This video can't be played here."), findsOneWidget);
     expect(find.text('Download instead'), findsOneWidget);
+  });
+
+  testWidgets('falls back to the converted stream when direct playback fails', (tester) async {
+    final first = FakeVideoBackend()..initializeError = Exception('unsupported codec');
+    final second = FakeVideoBackend();
+    final urls = <Uri>[];
+    await pumpPlayer(
+      tester,
+      path: 'Trips/clip.mp4',
+      name: 'clip.mp4',
+      transcodingAvailable: true,
+      backends: [first, second],
+      openedUrls: urls,
+    );
+    expect(urls, hasLength(2));
+    expect(urls[0].path, '/api/v1/shares/3/download');
+    expect(urls[0].queryParameters, {'path': 'Trips/clip.mp4', 'inline': 'true'});
+    expect(urls[1].path, '/api/v1/shares/3/stream');
+    expect(urls[1].queryParameters, {'path': 'Trips/clip.mp4'});
+    expect(first.disposed, isTrue);
+    expect(second.calls, ['initialize', 'play']);
+    expect(find.byKey(const Key('fake-video')), findsOneWidget);
+    expect(find.text("This video can't be played here."), findsNothing);
+  });
+
+  testWidgets('falls back when the direct stream errors after playback starts', (tester) async {
+    final first = FakeVideoBackend();
+    final second = FakeVideoBackend();
+    final urls = <Uri>[];
+    await pumpPlayer(
+      tester,
+      path: 'Trips/clip.mov',
+      name: 'clip.mov',
+      transcodingAvailable: true,
+      backends: [first, second],
+      openedUrls: urls,
+    );
+    first.value = first.value.copyWith(error: 'HTTP 415');
+    await tester.pumpAndSettle();
+    expect(urls.map((u) => u.path), ['/api/v1/shares/3/download', '/api/v1/shares/3/stream']);
+    expect(first.disposed, isTrue);
+    expect(second.calls, ['initialize', 'play']);
+    expect(find.text("This video can't be played here."), findsNothing);
+  });
+
+  testWidgets('opens MKV straight from the converted stream when transcoding is available', (tester) async {
+    final fake = FakeVideoBackend();
+    final urls = <Uri>[];
+    await pumpPlayer(
+      tester,
+      path: 'Movies/film.mkv',
+      name: 'film.mkv',
+      transcodingAvailable: true,
+      backends: [fake],
+      openedUrls: urls,
+    );
+    expect(urls.single.path, '/api/v1/shares/3/stream');
+    expect(urls.single.queryParameters, {'path': 'Movies/film.mkv'});
+    expect(fake.calls, ['initialize', 'play']);
+    expect(find.byKey(const Key('fake-video')), findsOneWidget);
+  });
+
+  testWidgets('shows the download fallback when direct and converted playback both fail', (tester) async {
+    final first = FakeVideoBackend()..initializeError = Exception('direct failed');
+    final second = FakeVideoBackend()..initializeError = Exception('converted failed');
+    final urls = <Uri>[];
+    await pumpPlayer(
+      tester,
+      path: 'Movies/clip.mp4',
+      name: 'clip.mp4',
+      transcodingAvailable: true,
+      backends: [first, second],
+      openedUrls: urls,
+    );
+    expect(urls, hasLength(2));
+    expect(urls[0].path, '/api/v1/shares/3/download');
+    expect(urls[1].path, '/api/v1/shares/3/stream');
+    expect(first.disposed, isTrue);
+    expect(second.calls, ['initialize']);
+    expect(find.text("This video can't be played here."), findsOneWidget);
+    expect(find.text('Download instead'), findsOneWidget);
+  });
+
+  testWidgets('AVI goes straight to the converted stream and fails without retrying direct', (tester) async {
+    final first = FakeVideoBackend()..initializeError = Exception('converted failed');
+    final urls = <Uri>[];
+    await pumpPlayer(
+      tester,
+      path: 'Movies/film.avi',
+      name: 'film.avi',
+      transcodingAvailable: true,
+      backends: [first],
+      openedUrls: urls,
+    );
+    expect(urls.single.path, '/api/v1/shares/3/stream');
+    expect(find.text("This video can't be played here."), findsOneWidget);
+  });
+
+  testWidgets('without transcoding a direct video never calls the converted stream', (tester) async {
+    final fake = FakeVideoBackend()..initializeError = Exception('no');
+    final urls = <Uri>[];
+    await pumpPlayer(tester, backends: [fake], openedUrls: urls);
+    expect(urls, hasLength(1));
+    expect(urls.single.path, '/api/v1/shares/3/download');
+    expect(find.text("This video can't be played here."), findsOneWidget);
   });
 }

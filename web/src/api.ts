@@ -25,6 +25,7 @@ import type {
   BackupLibrary,
   BackupSettings,
   BackupDevice,
+  Capabilities,
   Disk,
   FileList,
   SessionInfo,
@@ -139,6 +140,10 @@ export function getDisks(): Promise<Disk[]> {
   return request<Disk[]>("/disks").then((r) => r.data);
 }
 
+export function getCapabilities(): Promise<Capabilities> {
+  return request<Capabilities>("/system/capabilities").then((r) => r.data);
+}
+
 export function getShares(): Promise<Share[]> {
   return request<Share[]>("/shares").then((r) => r.data);
 }
@@ -224,6 +229,11 @@ export async function uploadFile(
 export function downloadUrl(shareId: number, path: string): string {
   const q = new URLSearchParams({ path });
   return `${API}/shares/${shareId}/download?${q}`;
+}
+
+export function convertedStreamUrl(shareId: number, path: string): string {
+  const q = new URLSearchParams({ path });
+  return `${API}/shares/${shareId}/stream?${q}`;
 }
 
 export function getBackupSettings(): Promise<BackupSettings> {

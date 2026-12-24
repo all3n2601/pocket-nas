@@ -28,6 +28,7 @@ mod search;
 mod sessions;
 mod sharing;
 mod trash;
+mod transcode;
 mod uploads;
 mod web;
 
@@ -46,6 +47,7 @@ pub struct AppState {
     proxy_warned: Arc<std::sync::atomic::AtomicBool>,
     index: Arc<index::IndexRuntime>,
     dupes: Arc<dupes::DupesRuntime>,
+    transcode: Arc<transcode::TranscodeRuntime>,
 }
 
 impl AppState {
@@ -66,14 +68,25 @@ impl AppState {
 /// The app as the real server runs it: also starts the background task that
 /// permanently deletes trash older than 30 days. Needs a Tokio runtime.
 pub fn build_server_app(data_dir: PathBuf) -> Router {
-    let state = new_state(data_dir);
+    let state = new_state_with_ffmpeg(data_dir, transcode::resolve_ffmpeg());
     trash::spawn_retention_task(state.clone());
     index::spawn_index_task(state.clone());
     router_for(state)
 }
 
 pub fn build_app(data_dir: PathBuf) -> Router {
-    router_for(new_state(data_dir))
+    new_router_with_ffmpeg(data_dir, transcode::resolve_ffmpeg())
+}
+
+/// Like [`build_app`] with an explicit ffmpeg choice, for tests that need conversion
+/// unavailable without touching the process environment.
+#[doc(hidden)]
+pub fn build_app_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> Router {
+    new_router_with_ffmpeg(data_dir, ffmpeg)
+}
+
+fn new_router_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> Router {
+    router_for(new_state_with_ffmpeg(data_dir, ffmpeg))
 }
 
 fn router_for(state: AppState) -> Router {
@@ -84,7 +97,12 @@ fn router_for(state: AppState) -> Router {
         .with_state(state)
 }
 
+#[allow(dead_code)]
 pub(crate) fn new_state(data_dir: PathBuf) -> AppState {
+    new_state_with_ffmpeg(data_dir, transcode::resolve_ffmpeg())
+}
+
+fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState {
     std::fs::create_dir_all(data_dir.join("uploads")).unwrap_or_else(|err| {
         panic!("create data directory {}: {err}", data_dir.display());
     });
@@ -100,6 +118,7 @@ pub(crate) fn new_state(data_dir: PathBuf) -> AppState {
         proxy_warned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         index: Arc::new(index::IndexRuntime::new()),
         dupes: Arc::new(dupes::DupesRuntime::new()),
+        transcode: Arc::new(transcode::TranscodeRuntime::new(ffmpeg)),
         trust_proxy: ["POCKET_NAS_TRUST_PROXY", "HEARTH_TRUST_PROXY"]
             .into_iter()
             .any(|key| std::env::var(key).map(|v| v == "1").unwrap_or(false)),
@@ -205,6 +224,8 @@ fn json_router() -> Router<AppState> {
         )
         .route("/api/v1/shares/{id}/files", get(files::list_files).delete(files::delete_files))
         .route("/api/v1/shares/{id}/download", get(files::download))
+        .route("/api/v1/shares/{id}/stream", get(transcode::stream))
+        .route("/api/v1/system/capabilities", get(transcode::capabilities))
         .route("/api/v1/shares/{id}/mkdir", post(files::mkdir))
         .route("/api/v1/shares/{id}/rename", post(files::rename))
         .route("/api/v1/shares/{id}/bulk-delete", post(bulk::bulk_delete))

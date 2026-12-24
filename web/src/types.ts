@@ -19,6 +19,10 @@ export interface Share {
   online: boolean;
 }
 
+export interface Capabilities {
+  video_transcoding: boolean;
+}
+
 export interface Disk {
   name: string;
   path: string;

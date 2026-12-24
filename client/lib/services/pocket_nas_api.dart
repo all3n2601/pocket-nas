@@ -280,6 +280,22 @@ class PocketNasApi {
   Uri streamUri(int shareId, String path) =>
       Uri.parse('$baseUrl/api/v1/shares/$shareId/download').replace(queryParameters: {'path': path, 'inline': 'true'});
 
+  /// Address of the server-converted MP4 stream for formats the player can't decode.
+  Uri convertedStreamUri(int shareId, String path) =>
+      Uri.parse('$baseUrl/api/v1/shares/$shareId/stream').replace(queryParameters: {'path': path});
+
+  /// What optional features this server offers (such as video conversion).
+  Future<Capabilities> capabilities() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/system/capabilities',
+      );
+      return Capabilities.fromJson(response.data ?? const {});
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
   /// Headers a native player must send, since it does not share this client's interceptors.
   Map<String, String> get streamHeaders {
     final t = _token;

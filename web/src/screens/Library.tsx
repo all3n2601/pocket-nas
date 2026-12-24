@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ApiException, downloadUrl, getBackupLibrary, getBackupSettings, getShares, postLogout } from "../api";
+import { ApiException, downloadUrl, getBackupLibrary, getBackupSettings, getCapabilities, getShares, postLogout } from "../api";
 import { FileIcon } from "../art/FileIcon";
 import { EmptyPhotos } from "../art/Illustrations";
 import { AppShell } from "../components/AppShell";
@@ -8,7 +8,13 @@ import { Skeleton } from "../ui/Skeleton";
 import type { BackupAsset, FileEntry, Share } from "../types";
 import { calendarKey, formatBytes, formatCalendarDate, isImageFilename, navigate } from "../utils";
 import { FileThumb } from "./files/FileThumb";
-import { isVideoFilename, mediaUrl } from "./files/helpers";
+import {
+  isConvertibleVideoFilename,
+  isDirectVideoFilename,
+  isVideoFilename,
+  mediaUrl,
+  videoPlaybackUrls,
+} from "./files/helpers";
 import { Lightbox } from "./files/Lightbox";
 import "./library.css";
 
@@ -33,20 +39,23 @@ export function Library({ onLogout }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<BackupAsset | null>(null);
+  const [videoTranscoding, setVideoTranscoding] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [shareList, library, backup] = await Promise.all([
+        const [shareList, library, backup, caps] = await Promise.all([
           getShares(),
           getBackupLibrary(),
           getBackupSettings().catch(() => null),
+          getCapabilities().catch(() => null),
         ]);
         if (cancelled) return;
         setShares(shareList);
         setItems(library.items);
         setBackupShareId(backup?.share_id ?? null);
+        setVideoTranscoding(caps?.video_transcoding === true);
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof ApiException ? err.message : "Could not load library.");
@@ -82,7 +91,11 @@ export function Library({ onLogout }: Props) {
   }
 
   function tile(item: BackupAsset) {
-    const viewable = isImageFilename(item.filename) || isVideoFilename(item.filename);
+    const video = isVideoFilename(item.filename);
+    const playableVideo =
+      isDirectVideoFilename(item.filename) ||
+      (isConvertibleVideoFilename(item.filename) && videoTranscoding);
+    const viewable = isImageFilename(item.filename) || (video && playableVideo);
     const face =
       backupShareId !== null ? (
         <FileThumb shareId={backupShareId} entry={toEntry(item)} size={48} />
@@ -159,15 +172,23 @@ export function Library({ onLogout }: Props) {
         ))
       )}
 
-      {open && backupShareId !== null && (
-        <Lightbox
-          name={open.filename}
-          src={mediaUrl(backupShareId, open.relative_path)}
-          downloadHref={downloadUrl(backupShareId, open.relative_path)}
-          kind={isVideoFilename(open.filename) ? "video" : "image"}
-          onClose={() => setOpen(null)}
-        />
-      )}
+      {open && backupShareId !== null && (() => {
+        const video = isVideoFilename(open.filename);
+        const urls = video
+          ? videoPlaybackUrls(backupShareId, open.relative_path, open.filename, videoTranscoding)
+          : null;
+        return (
+          <Lightbox
+            name={open.filename}
+            src={urls?.src ?? mediaUrl(backupShareId, open.relative_path)}
+            fallbackSrc={urls?.fallbackSrc}
+            startsConverting={video && videoTranscoding && isConvertibleVideoFilename(open.filename)}
+            downloadHref={downloadUrl(backupShareId, open.relative_path)}
+            kind={video ? "video" : "image"}
+            onClose={() => setOpen(null)}
+          />
+        );
+      })()}
     </AppShell>
   );
 }

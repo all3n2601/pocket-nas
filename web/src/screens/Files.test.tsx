@@ -9,6 +9,7 @@ vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()),
   getShares: vi.fn(),
   getShareFiles: vi.fn(),
+  getCapabilities: vi.fn(),
   deleteFile: vi.fn(),
   renameFile: vi.fn(),
   mkdir: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("../api", async (orig) => ({
 
 const getShares = vi.mocked(api.getShares);
 const getShareFiles = vi.mocked(api.getShareFiles);
+const getCapabilities = vi.mocked(api.getCapabilities);
 const deleteFile = vi.mocked(api.deleteFile);
 const renameFile = vi.mocked(api.renameFile);
 const mkdir = vi.mocked(api.mkdir);
@@ -49,6 +51,7 @@ describe("Files", () => {
     localStorage.clear();
     window.history.replaceState(null, "", "/files");
     getShares.mockResolvedValue([share]);
+    getCapabilities.mockResolvedValue({ video_transcoding: false });
   });
 
   it("shows skeleton rows while loading, then the entries", async () => {
@@ -193,6 +196,63 @@ describe("Files", () => {
     expect(within(dialog).getByRole("img", { name: "pic.png" })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps MKV download-only when transcoding is unavailable", async () => {
+    list([entry("movie.mkv")]);
+    await renderFiles();
+    await waitFor(() => expect(getCapabilities).toHaveBeenCalled());
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { ...original, assign } });
+    try {
+      await userEvent.click(await screen.findByRole("button", { name: "movie.mkv" }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith(api.downloadUrl(1, "movie.mkv")));
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: original });
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens MKV from the converted stream when transcoding is available", async () => {
+    getCapabilities.mockResolvedValue({ video_transcoding: true });
+    list([entry("movie.mkv")]);
+    await renderFiles();
+    await waitFor(() => expect(getCapabilities).toHaveBeenCalled());
+    await userEvent.click(await screen.findByRole("button", { name: "movie.mkv" }));
+    const dialog = await screen.findByRole("dialog", { name: "movie.mkv" });
+    const video = dialog.querySelector("video");
+    expect(video).not.toBeNull();
+    expect(video!.getAttribute("src")).toBe(api.convertedStreamUrl(1, "movie.mkv"));
+    expect(screen.getByRole("status")).toHaveTextContent("Converting video…");
+  });
+
+  it("falls back from direct playback to the converted stream, then shows a download link", async () => {
+    getCapabilities.mockResolvedValue({ video_transcoding: true });
+    list([entry("clip.mp4")]);
+    await renderFiles();
+    await waitFor(() => expect(getCapabilities).toHaveBeenCalled());
+    await userEvent.click(await screen.findByRole("button", { name: "clip.mp4" }));
+    const dialog = await screen.findByRole("dialog", { name: "clip.mp4" });
+    const direct = dialog.querySelector("video") as HTMLVideoElement;
+    expect(direct.getAttribute("src")).toBe(api.downloadUrl(1, "clip.mp4") + "&inline=true");
+    fireEvent.error(direct);
+    const converted = dialog.querySelector("video") as HTMLVideoElement;
+    expect(converted.getAttribute("src")).toBe(api.convertedStreamUrl(1, "clip.mp4"));
+    fireEvent.error(converted);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("This video can't be played in your browser.");
+    expect(within(dialog).getByRole("link", { name: "Download instead" })).toHaveAttribute(
+      "href",
+      api.downloadUrl(1, "clip.mp4"),
+    );
+  });
+
+  it("still browses when capabilities cannot be loaded", async () => {
+    getCapabilities.mockRejectedValue(new api.ApiException(500, "nope"));
+    list([entry("a.txt")]);
+    await renderFiles();
+    expect(await screen.findByText("a.txt")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("opens folders and reloads the listing", async () => {

@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocket_nas/screens/files_screen.dart';
 import 'package:pocket_nas/screens/housekeeping_screen.dart';
@@ -43,6 +46,15 @@ void main() {
     }
     for (final name in ['a.mkv', 'a.jpg', 'a.txt', 'mp4', '.mp4']) {
       expect(isStreamableVideo(name), isFalse, reason: name);
+    }
+  });
+
+  test('isConvertibleVideo accepts mkv and avi only', () {
+    for (final name in ['a.mkv', 'a.MKV', 'a.avi', 'a.AVI']) {
+      expect(isConvertibleVideo(name), isTrue, reason: name);
+    }
+    for (final name in ['a.mp4', 'a.jpg', 'mkv', '.avi']) {
+      expect(isConvertibleVideo(name), isFalse, reason: name);
     }
   });
 
@@ -129,6 +141,57 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(VideoPlayerScreen), findsOneWidget);
+  });
+
+  testWidgets('opens MKV from the converted stream when transcoding is available', (tester) async {
+    Uri? called;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('film.mkv')]}),
+      'GET /api/v1/system/capabilities': json({'video_transcoding': true}),
+    });
+    phoneSize(tester);
+    reduceMotion(tester);
+    await tester.pumpWidget(app(Scaffold(body: FilesScreen(api: h.api, videoBackendFactory: (url, __) {
+      called = url;
+      return _StubBackend();
+    }))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('film.mkv'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(VideoPlayerScreen), findsOneWidget);
+    expect(called!.path, '/api/v1/shares/1/stream');
+    expect(called!.queryParameters, {'path': 'film.mkv'});
+  });
+
+  testWidgets('keeps MKV download-only when transcoding is unavailable', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('pocket_nas_test_');
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async => dir.path);
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      dir.deleteSync(recursive: true);
+    });
+    var players = 0;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('film.mkv')]}),
+      'GET /api/v1/system/capabilities': json({'video_transcoding': false}),
+      'GET /api/v1/shares/1/download': json('video-bytes'),
+    });
+    phoneSize(tester);
+    reduceMotion(tester);
+    await tester.pumpWidget(app(Scaffold(body: FilesScreen(api: h.api, videoBackendFactory: (_, __) {
+      players++;
+      return _StubBackend();
+    }))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('film.mkv'));
+    await tester.pumpAndSettle();
+    expect(players, 0);
+    expect(find.byType(VideoPlayerScreen), findsNothing);
+    expect(h.adapter.requests.where((r) => r == 'GET /api/v1/shares/1/download'), isNotEmpty);
   });
 
   testWidgets('an empty folder shows the illustration and message', (tester) async {

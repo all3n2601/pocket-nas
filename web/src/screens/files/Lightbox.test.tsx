@@ -68,4 +68,28 @@ describe("Lightbox video errors", () => {
     fireEvent.error(screen.getByRole("img", { name: "a.png" }));
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("retries with the converted stream before showing an error", () => {
+    render(<Lightbox name="v.mov" src="/direct" fallbackSrc="/stream" kind="video" downloadHref="/d" onClose={() => {}} />);
+    const direct = document.querySelector("video") as HTMLVideoElement;
+    expect(direct).toHaveAttribute("src", "/direct");
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.error(direct);
+    expect(screen.queryByRole("alert")).toBeNull();
+    const converted = document.querySelector("video") as HTMLVideoElement;
+    expect(converted).toHaveAttribute("src", "/stream");
+    expect(screen.getByRole("status")).toHaveTextContent("Converting video…");
+    fireEvent(converted, new Event("canplay"));
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.error(converted);
+    expect(screen.getByRole("alert")).toHaveTextContent("This video can't be played in your browser.");
+    expect(screen.getByRole("link", { name: "Download instead" })).toHaveAttribute("href", "/d");
+  });
+
+  it("shows the converting status while a converted-only source loads", () => {
+    render(<Lightbox name="v.mkv" src="/stream" startsConverting kind="video" onClose={() => {}} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Converting video…");
+    fireEvent(document.querySelector("video") as HTMLVideoElement, new Event("canplay"));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });

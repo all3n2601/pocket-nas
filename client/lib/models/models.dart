@@ -26,6 +26,18 @@ class AuthResult {
   final PocketNasUser user;
 }
 
+class Capabilities {
+  const Capabilities({required this.videoTranscoding});
+
+  factory Capabilities.fromJson(Map<String, dynamic> json) {
+    return Capabilities(
+      videoTranscoding: json['video_transcoding'] as bool? ?? false,
+    );
+  }
+
+  final bool videoTranscoding;
+}
+
 class PocketNasShare {
   const PocketNasShare({
     required this.id,

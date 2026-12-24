@@ -1,17 +1,34 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../art/Icon";
 
-type Props = { name: string; src: string; kind: "image" | "video" | "audio" | "text"; textContent?: string; downloadHref?: string; onClose: () => void };
+type Props = {
+  name: string;
+  src: string;
+  fallbackSrc?: string;
+  startsConverting?: boolean;
+  kind: "image" | "video" | "audio" | "text";
+  textContent?: string;
+  downloadHref?: string;
+  onClose: () => void;
+};
 
 const FOCUSABLE = 'button, [href], input, select, textarea, video[controls], audio[controls], [tabindex]:not([tabindex="-1"])';
 
-export function Lightbox({ name, src, kind, textContent, downloadHref, onClose }: Props) {
+export function Lightbox({ name, src, fallbackSrc, startsConverting, kind, textContent, downloadHref, onClose }: Props) {
   const [videoFailed, setVideoFailed] = useState(false);
+  const [activeSrc, setActiveSrc] = useState(src);
+  const [converting, setConverting] = useState(kind === "video" && startsConverting === true);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   // Callers pass inline arrows; keep the latest in a ref so the effect below runs once.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  useEffect(() => {
+    setVideoFailed(false);
+    setActiveSrc(src);
+    setConverting(kind === "video" && startsConverting === true);
+  }, [src, fallbackSrc, kind, startsConverting]);
 
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -46,6 +63,16 @@ export function Lightbox({ name, src, kind, textContent, downloadHref, onClose }
     };
   }, []);
 
+  function onVideoError() {
+    if (fallbackSrc && activeSrc !== fallbackSrc) {
+      setActiveSrc(fallbackSrc);
+      setConverting(true);
+      return;
+    }
+    setConverting(false);
+    setVideoFailed(true);
+  }
+
   return (
     <div ref={dialogRef} className="lightbox" role="dialog" aria-modal="true" aria-label={name} onClick={onClose}>
       <button ref={closeRef} type="button" className="lightbox-close" onClick={onClose} aria-label="Close">
@@ -63,7 +90,22 @@ export function Lightbox({ name, src, kind, textContent, downloadHref, onClose }
               )}
             </div>
           ) : (
-            <video src={src} controls autoPlay muted playsInline onError={() => setVideoFailed(true)} />
+            <>
+              {converting && (
+                <p className="lightbox-status" role="status">
+                  Converting video…
+                </p>
+              )}
+              <video
+                src={activeSrc}
+                controls
+                autoPlay
+                muted
+                playsInline
+                onCanPlay={() => setConverting(false)}
+                onError={onVideoError}
+              />
+            </>
           )
         ) : kind === "audio" ? (
           <audio src={src} controls autoPlay style={{ width: "min(88vw, 480px)" }} />

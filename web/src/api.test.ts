@@ -5,6 +5,7 @@ import {
   deleteTrashItem,
   emptyTrash,
   getBackupDevices,
+  getCapabilities,
   getSessions,
   getTrash,
   postLogin,
@@ -66,6 +67,12 @@ describe("api", () => {
     fetchMock.mockResolvedValue(reply(200, { devices: [{ device_id: "p1" }] }));
     expect(await getBackupDevices()).toEqual([{ device_id: "p1" }]);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/backup/devices");
+  });
+
+  it("reads video conversion capabilities", async () => {
+    fetchMock.mockResolvedValue(reply(200, { video_transcoding: true }));
+    expect(await getCapabilities()).toEqual({ video_transcoding: true });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/system/capabilities");
   });
 
   it("reads the trash", async () => {
