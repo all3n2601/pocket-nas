@@ -14,8 +14,8 @@ dependencies:
   flutter_secure_storage: ^9.2.2
   shared_preferences: ^2.3.3
   photo_manager: ^3.5.0
-  workmanager: ^0.5.2
-  file_picker: ^8.1.4
+  workmanager: ^0.10.11
+  file_picker: ^11.0.3
   path_provider: ^2.1.5
   connectivity_plus: ^6.1.0
   path: ^1.9.0

@@ -283,7 +283,7 @@ class _FilesScreenState extends State<FilesScreen> {
     if (!_canMutate) {
       return;
     }
-    final result = await FilePicker.platform.pickFiles(withReadStream: false);
+    final result = await FilePicker.pickFiles(withReadStream: false);
     if (result == null || result.files.isEmpty) {
       return;
     }
