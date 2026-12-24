@@ -105,10 +105,12 @@ Whatever you pick moves to the trash and can be restored for 30 days. For duplic
 ## Video
 
 <p align="center">
-  <img src="docs/assets/video.svg" alt="A video player with a seek bar, and the formats that play right away or need converting" width="100%">
+  <img src="docs/assets/video.svg" alt="A video player with a seek bar, and the formats that play right away or convert when ffmpeg is available" width="100%">
 </p>
 
-Videos play straight from the server and can be seeked, on the web and in the app, without downloading first. MP4, MOV, M4V and WebM work. MKV, AVI and many HEVC files need converting first, which is not built in yet, so they still download.
+Videos play straight from the server and can be seeked, on the web and in the app, without downloading first. MP4, MOV, M4V and WebM play directly.
+
+If `ffmpeg` is installed (or `POCKET_NAS_FFMPEG` points to it), the server can also convert MKV, AVI and HEVC files (and other videos the client can't play) into a browser-friendly MP4. Compatible streams are remuxed without re-encoding; the rest are transcoded to H.264/AAC. Converted files are kept in the data folder, capped at 4 GiB with the least recently used removed first, and served with the same sign-in and path checks as downloads. Without ffmpeg, those formats still just download, as before.
 
 ## Assistant (web)
 
@@ -149,6 +151,9 @@ You are sending file names and snippets to the provider you choose, so pick one 
 | `POCKET_NAS_BIND` | Address the server listens on | `0.0.0.0:8787` |
 | `POCKET_NAS_DATA_DIR` | Where the database is kept | `data` next to the install |
 | `POCKET_NAS_TRUST_PROXY` | Set to `1` behind a trusted proxy | off |
+| `POCKET_NAS_FFMPEG` | Path to the optional `ffmpeg` binary used to convert videos | `ffmpeg` on `PATH` |
+
+Video conversion is optional: if neither `POCKET_NAS_FFMPEG` nor `ffmpeg` on `PATH` is found, playback of MKV, AVI and HEVC stays download-only.
 
 The older `HEARTH_*` and `NAS_*` names of these variables still work. During development, `npm run dev` in `web` proxies `/api` to `127.0.0.1:8787`.
 

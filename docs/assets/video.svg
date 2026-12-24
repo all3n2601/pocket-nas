@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 384" width="1200" height="384" role="img" aria-labelledby="t d">
-<title id="t">Video</title><desc id="d">A video player with a seek bar, the formats that stream (MP4, MOV, M4V, WebM) and the ones that need converting first.</desc>
+<title id="t">Video</title><desc id="d">A video player with a seek bar. MP4, MOV, M4V and WebM play right away; MKV, AVI and HEVC play when optional ffmpeg conversion is available, otherwise they download.</desc>
 <style>
 :root{--bg:#F6F7F9;--surface:#FFFFFF;--raised:#ECEEF2;--text:#111318;--muted:#525966;--line:#D5DAE3;--accent:#2563EB;--accent2:#38BDF8;--soft:#E3ECFD;--ok:#16A34A;--bad:#E11D48;--warn:#D97706}
 @media (prefers-color-scheme:dark){:root{--bg:#090A0D;--surface:#111318;--raised:#1A1D24;--text:#F5F7FA;--muted:#9AA2B2;--line:#2B303B;--accent:#3B82F6;--accent2:#60A5FA;--soft:#16233F;--ok:#34D399;--bad:#FB7185;--warn:#FBBF24}}
@@ -50,7 +50,8 @@ text{font-family:Inter,"Segoe UI",-apple-system,"SF Pro Text",Roboto,"Helvetica 
 <g transform="translate(780 110)"><rect class="card" width="380" height="250" rx="22"/>
 <text x="24" y="44" class="b" font-size="16">Plays right away</text>
 <rect class="soft" x="24" y="62" width="64" height="30" rx="15"/><text x="56.0" y="82" text-anchor="middle" class="acc b" font-size="13">MP4</text><rect class="soft" x="98" y="62" width="64" height="30" rx="15"/><text x="130.0" y="82" text-anchor="middle" class="acc b" font-size="13">MOV</text><rect class="soft" x="172" y="62" width="64" height="30" rx="15"/><text x="204.0" y="82" text-anchor="middle" class="acc b" font-size="13">M4V</text><rect class="soft" x="246" y="62" width="78" height="30" rx="15"/><text x="285.0" y="82" text-anchor="middle" class="acc b" font-size="13">WebM</text>
-<text x="24" y="136" class="b" font-size="16">Convert first</text>
+<text x="24" y="136" class="b" font-size="16">Converted on the fly</text>
 <rect class="raised" x="24" y="154" width="64" height="30" rx="15"/><text x="56.0" y="174" text-anchor="middle" class="m" font-size="13">MKV</text><rect class="raised" x="98" y="154" width="64" height="30" rx="15"/><text x="130.0" y="174" text-anchor="middle" class="m" font-size="13">AVI</text><rect class="raised" x="172" y="154" width="72" height="30" rx="15"/><text x="208.0" y="174" text-anchor="middle" class="m" font-size="13">HEVC</text>
-<text x="24" y="218" class="m" font-size="12.5">Converting is not built in yet, so these still download.</text></g>
+<text x="24" y="212" class="m" font-size="12.5">With ffmpeg they convert and cache for seeking.</text>
+<text x="24" y="232" class="m" font-size="12.5">Without ffmpeg they still download.</text></g>
 </svg>
