@@ -8,6 +8,7 @@ import {
   downloadUrl,
   downloadZipSelection,
   folderZipUrl,
+  getCapabilities,
   getFolderMeta,
   getShareFiles,
   getShares,
@@ -28,7 +29,15 @@ import type { FileEntry, Share, Tag, TagSummary } from "../types";
 import { isImageFilename, formatBytes, formatDate, navigate } from "../utils";
 import { Skeleton } from "../ui/Skeleton";
 import { FileThumb } from "./files/FileThumb";
-import { isVideoFilename, mediaUrl, readView, saveView, type ViewMode } from "./files/helpers";
+import {
+  isConvertibleVideoFilename,
+  isVideoFilename,
+  mediaUrl,
+  readView,
+  saveView,
+  videoPlaybackUrls,
+  type ViewMode,
+} from "./files/helpers";
 import { Lightbox } from "./files/Lightbox";
 import { UploadTray, type UploadItem } from "./files/UploadTray";
 import "./files/files.css";
@@ -64,6 +73,7 @@ export function Files({ onLogout }: Props) {
   const [openFile, setOpenFile] = useState<FileEntry | null>(null);
   const [openKind, setOpenKind] = useState<"image" | "video" | "audio" | "text">("image");
   const [openText, setOpenText] = useState("");
+  const [videoTranscoding, setVideoTranscoding] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState("");
   const [menuPath, setMenuPath] = useState<string | null>(null);
@@ -124,6 +134,13 @@ export function Files({ onLogout }: Props) {
 
   useEffect(() => {
     let cancelled = false;
+    void getCapabilities()
+      .then((caps) => {
+        if (!cancelled) setVideoTranscoding(caps?.video_transcoding === true);
+      })
+      .catch(() => {
+        if (!cancelled) setVideoTranscoding(false);
+      });
     (async () => {
       try {
         const list = await getShares();
@@ -193,6 +210,10 @@ export function Files({ onLogout }: Props) {
         return;
       }
       if (isVideoFilename(entry.name)) {
+        if (isConvertibleVideoFilename(entry.name) && !videoTranscoding) {
+          if (activeShareId != null) window.location.assign(downloadUrl(activeShareId, entry.path));
+          return;
+        }
         setOpenKind("video");
         setOpenFile(entry);
         return;
@@ -218,7 +239,7 @@ export function Files({ onLogout }: Props) {
         window.location.assign(downloadUrl(activeShareId, entry.path));
       }
     },
-    [activeShareId, openDir],
+    [activeShareId, openDir, videoTranscoding],
   );
 
   function toggleSelect(path: string) {
@@ -593,6 +614,10 @@ export function Files({ onLogout }: Props) {
 
   const offline = activeShare !== null && !activeShare.online;
   const crumbs = breadcrumbParts;
+  const openVideo =
+    openFile && openKind === "video" && activeShareId != null
+      ? videoPlaybackUrls(activeShareId, openFile.path, openFile.name, videoTranscoding)
+      : null;
 
   function nameBlock(entry: FileEntry) {
     const isFav = favorites.has(entry.path);
@@ -917,7 +942,13 @@ export function Files({ onLogout }: Props) {
       {openFile && activeShareId != null && (
         <Lightbox
           name={openFile.name}
-          src={mediaUrl(activeShareId, openFile.path)}
+          src={openVideo?.src ?? mediaUrl(activeShareId, openFile.path)}
+          fallbackSrc={openVideo?.fallbackSrc}
+          startsConverting={
+            openKind === "video" &&
+            videoTranscoding &&
+            isConvertibleVideoFilename(openFile.name)
+          }
           downloadHref={downloadUrl(activeShareId, openFile.path)}
           kind={openKind}
           textContent={openText}

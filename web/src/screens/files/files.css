@@ -192,5 +192,6 @@
 .lightbox-error a { display: inline-flex; align-items: center; padding: 0.62rem 1.2rem; border-radius: 999px; font-weight: 600; text-decoration: none; color: var(--accent-ink); background: var(--btn-grad); box-shadow: var(--shadow-accent); }
 .lightbox-error a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .lightbox-name { color: #F5F7FA; max-width: min(92vw, 640px); text-align: center; font-weight: 560; }
+.lightbox-status { color: #F5F7FA; font-size: 0.9rem; font-weight: 540; text-align: center; }
 .lightbox-close { position: absolute; top: 1rem; right: 1rem; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; border-color: rgba(255, 255, 255, 0.16); box-shadow: none; }
 .lightbox-close:hover:not(:disabled) { background: rgba(255, 255, 255, 0.24); border-color: rgba(255, 255, 255, 0.3); box-shadow: none; }
