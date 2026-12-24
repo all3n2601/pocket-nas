@@ -46,7 +46,7 @@ On Windows, allow the program on private networks if the OS asks, so phones on y
   <img src="docs/assets/features.svg" alt="Browse and transfer, stream video, search, tidy up, favorites and tags, share links, albums and playlists, protect, connect" width="100%">
 </p>
 
-The web UI does everything. The phone and Mac app is catching up.
+The web UI does everything. The phone and Mac app now covers most of it; users, activity log, file versions, disk health, the Connect page and the assistant are still web only.
 
 | | Web | Phone / Mac app |
 |---|:---:|:---:|
