@@ -51,7 +51,7 @@ The web UI does everything. The phone and Mac app is catching up.
 | | Web | Phone / Mac app |
 |---|:---:|:---:|
 | Browse, upload and download files | ✅ | ✅ |
-| Rename, move, copy, zip | ✅ | 🔜 |
+| Rename, move, copy, zip | ✅ | ✅ |
 | Video streaming with seek | ✅ | ✅ |
 | Search and Recent | ✅ | ✅ |
 | Tidy up (duplicates, large, old, junk) | ✅ | ✅ |

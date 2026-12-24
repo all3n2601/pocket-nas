@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocket_nas/screens/files_screen.dart';
+import 'package:pocket_nas/screens/folder_picker_screen.dart';
 import 'package:pocket_nas/screens/housekeeping_screen.dart';
 import 'package:pocket_nas/screens/search_screen.dart';
 import 'package:pocket_nas/screens/video_player_screen.dart';
@@ -15,10 +18,17 @@ Harness harness({List<Object> entries = const [], Map<String, Object?>? theShare
       'GET /api/v1/shares/1/files': json({'path': '', 'entries': entries}),
     });
 
-Future<void> pumpFiles(WidgetTester tester, Harness h) async {
+Future<void> pumpFiles(
+  WidgetTester tester,
+  Harness h, {
+  Future<Directory> Function()? saveDirectory,
+  Future<void> Function(String path, List<int> bytes)? writeBytes,
+}) async {
   phoneSize(tester);
   reduceMotion(tester);
-  await tester.pumpWidget(app(Scaffold(body: FilesScreen(api: h.api))));
+  await tester.pumpWidget(
+    app(Scaffold(body: FilesScreen(api: h.api, saveDirectory: saveDirectory, writeBytes: writeBytes))),
+  );
   await tester.pumpAndSettle();
 }
 
@@ -209,5 +219,190 @@ void main() {
     });
     await pumpFiles(tester, h);
     expect(find.text('disk unavailable'), findsOneWidget);
+  });
+
+  testWidgets('a file action sheet zips a single item into the save folder', (tester) async {
+    final dir = Directory('/tmp/pocket-nas-files-zip');
+    Object? body;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt')]}),
+      'POST /api/v1/shares/1/zip': (o) {
+        body = o.data;
+        return const FakeResponse(200, [1, 2, 3]);
+      },
+    });
+    String? savedPath;
+    List<int>? savedBytes;
+    await pumpFiles(
+      tester,
+      h,
+      saveDirectory: () async => dir,
+      writeBytes: (path, bytes) async {
+        savedPath = path;
+        savedBytes = bytes;
+      },
+    );
+    await tester.tap(find.byTooltip('Actions for a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download ZIP'));
+    await tester.pumpAndSettle();
+    expect(body, {'paths': ['a.txt'], 'name': 'a.txt'});
+    expect(savedPath, '${dir.path}/a.txt.zip');
+    expect(savedBytes, [1, 2, 3]);
+    expect(find.textContaining('Saved zip to'), findsOneWidget);
+  });
+
+  testWidgets('multi-select zips all chosen paths under the share name', (tester) async {
+    final dir = Directory('/tmp/pocket-nas-files-zip2');
+    Object? body;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('Docs', dir: true)]}),
+      'POST /api/v1/shares/1/zip': (o) {
+        body = o.data;
+        return const FakeResponse(200, [4, 5]);
+      },
+    });
+    String? savedPath;
+    List<int>? savedBytes;
+    await pumpFiles(
+      tester,
+      h,
+      saveDirectory: () async => dir,
+      writeBytes: (path, bytes) async {
+        savedPath = path;
+        savedBytes = bytes;
+      },
+    );
+    await tester.tap(find.byTooltip('Select a.txt'));
+    await tester.tap(find.byTooltip('Select Docs'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 selected'), findsOneWidget);
+    await tester.tap(find.byTooltip('Download ZIP'));
+    await tester.pumpAndSettle();
+    expect(body, {
+      'paths': ['a.txt', 'Docs'],
+      'name': 'Media',
+    });
+    expect(savedPath, '${dir.path}/Media.zip');
+    expect(savedBytes, [4, 5]);
+  });
+
+  testWidgets('Move picks a destination folder and posts the transfer', (tester) async {
+    Object? moveBody;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('Dest', dir: true)]}),
+      'POST /api/v1/shares/1/move': (o) {
+        moveBody = o.data;
+        return const FakeResponse(200, {
+          'succeeded': [
+            {'from': 'a.txt', 'to': 'Dest/a.txt'},
+          ],
+          'failed': <Object>[],
+        });
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Actions for a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FolderPickerScreen), findsOneWidget);
+    await tester.tap(find.text('Dest'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use this folder'));
+    await tester.pumpAndSettle();
+    expect(moveBody, {
+      'paths': ['a.txt'],
+      'dest_share_id': 1,
+      'dest_dir': 'Dest',
+    });
+    expect(find.text('Moved 1 item.'), findsOneWidget);
+  });
+
+  testWidgets('multi-select copies to the chosen share root', (tester) async {
+    Object? copyBody;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media'), share(2, 'Docs')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('b.txt')]}),
+      'GET /api/v1/shares/2/files': json({'path': '', 'entries': <Object>[]}),
+      'POST /api/v1/shares/1/copy': (o) {
+        copyBody = o.data;
+        return const FakeResponse(200, {
+          'succeeded': [
+            {'from': 'a.txt', 'to': 'a.txt'},
+            {'from': 'b.txt', 'to': 'b.txt'},
+          ],
+          'failed': <Object>[],
+        });
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Select a.txt'));
+    await tester.tap(find.byTooltip('Select b.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Copy'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Docs'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use this folder'));
+    await tester.pumpAndSettle();
+    expect(copyBody, {
+      'paths': ['a.txt', 'b.txt'],
+      'dest_share_id': 2,
+      'dest_dir': '',
+    });
+    expect(find.text('Copied 2 items.'), findsOneWidget);
+  });
+
+  testWidgets('multi-select deletes through bulk-delete after confirming', (tester) async {
+    Object? deleteBody;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('b.txt')]}),
+      'POST /api/v1/shares/1/bulk-delete': (o) {
+        deleteBody = o.data;
+        return const FakeResponse(200, {
+          'trashed': 2,
+          'failed': <Object>[],
+        });
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Select a.txt'));
+    await tester.tap(find.byTooltip('Select b.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete selected'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete 2 items?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(deleteBody, {
+      'paths': ['a.txt', 'b.txt'],
+    });
+    expect(find.text('Moved 2 items to trash.'), findsOneWidget);
+  });
+
+  testWidgets('rename posts from and to paths', (tester) async {
+    Object? renameBody;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt')]}),
+      'POST /api/v1/shares/1/rename': (o) {
+        renameBody = o.data;
+        return const FakeResponse(200, {'from': 'a.txt', 'to': 'b.txt'});
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Actions for a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'b.txt');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(renameBody, {'from': 'a.txt', 'to': 'b.txt'});
   });
 }

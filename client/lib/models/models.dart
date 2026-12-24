@@ -554,3 +554,47 @@ class CleanResult {
   final int trashed;
   final List<CleanFailure> failed;
 }
+
+class PathFailure {
+  const PathFailure({required this.path, required this.error});
+
+  factory PathFailure.fromJson(Map<String, dynamic> json) =>
+      PathFailure(path: json['path'] as String, error: json['error'] as String);
+
+  final String path;
+  final String error;
+}
+
+class BulkDeleteResult {
+  const BulkDeleteResult({required this.trashed, required this.failed});
+
+  factory BulkDeleteResult.fromJson(Map<String, dynamic> json) => BulkDeleteResult(
+        trashed: (json['trashed'] as num).toInt(),
+        failed: (json['failed'] as List<dynamic>).map((e) => PathFailure.fromJson(e as Map<String, dynamic>)).toList(),
+      );
+
+  final int trashed;
+  final List<PathFailure> failed;
+}
+
+class TransferSuccess {
+  const TransferSuccess({required this.from, required this.to});
+
+  factory TransferSuccess.fromJson(Map<String, dynamic> json) =>
+      TransferSuccess(from: json['from'] as String, to: json['to'] as String);
+
+  final String from;
+  final String to;
+}
+
+class BulkTransferResult {
+  const BulkTransferResult({required this.succeeded, required this.failed});
+
+  factory BulkTransferResult.fromJson(Map<String, dynamic> json) => BulkTransferResult(
+        succeeded: (json['succeeded'] as List<dynamic>).map((e) => TransferSuccess.fromJson(e as Map<String, dynamic>)).toList(),
+        failed: (json['failed'] as List<dynamic>).map((e) => PathFailure.fromJson(e as Map<String, dynamic>)).toList(),
+      );
+
+  final List<TransferSuccess> succeeded;
+  final List<PathFailure> failed;
+}

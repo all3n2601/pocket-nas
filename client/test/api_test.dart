@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocket_nas/services/pocket_nas_api_error.dart';
@@ -8,6 +10,7 @@ void main() {
   streamingTests();
   searchTests();
   housekeepingTests();
+  bulkTests();
   group('lockoutMessage', () {
     test('matches the web wording', () {
       expect(lockoutMessage(0), 'Too many attempts. Try again in a minute.');
@@ -223,6 +226,87 @@ void searchTests() {
       final b = await h.api.rescanIndex();
       expect((b.files, b.scannedAt), (15, null));
       expect(h.adapter.requests, contains('POST /api/v1/index/rescan'));
+    });
+  });
+}
+
+void bulkTests() {
+  group('bulk and zip', () {
+    test('bulkDelete sends paths and parses failures', () async {
+      Object? body;
+      final h = Harness({
+        'POST /api/v1/shares/2/bulk-delete': (RequestOptions o) {
+          body = o.data;
+          return const FakeResponse(200, {
+            'trashed': 1,
+            'failed': [
+              {'path': 'b.txt', 'error': 'share is read-only'},
+            ],
+          });
+        },
+      });
+      final result = await h.api.bulkDelete(2, ['a.txt', 'b.txt']);
+      expect(body, {'paths': ['a.txt', 'b.txt']});
+      expect((result.trashed, result.failed.single.path, result.failed.single.error), (1, 'b.txt', 'share is read-only'));
+    });
+
+    test('bulk move and copy send dest_share_id and dest_dir', () async {
+      final bodies = <Object?>[];
+      FakeResponse ok(RequestOptions o) {
+        bodies.add(o.data);
+        return const FakeResponse(200, {
+          'succeeded': [
+            {'from': 'a.txt', 'to': 'Dest/a.txt'},
+          ],
+          'failed': <Object>[],
+        });
+      }
+
+      final h = Harness({
+        'POST /api/v1/shares/1/move': ok,
+        'POST /api/v1/shares/1/copy': ok,
+      });
+      final moved = await h.api.bulkMove(1, ['a.txt'], destShareId: 2, destDir: 'Dest');
+      final copied = await h.api.bulkCopy(1, ['a.txt'], destShareId: 2, destDir: 'Dest');
+      expect(bodies, [
+        {'paths': ['a.txt'], 'dest_share_id': 2, 'dest_dir': 'Dest'},
+        {'paths': ['a.txt'], 'dest_share_id': 2, 'dest_dir': 'Dest'},
+      ]);
+      expect((moved.succeeded.single.from, moved.succeeded.single.to), ('a.txt', 'Dest/a.txt'));
+      expect(moved.failed, isEmpty);
+      expect(copied.succeeded.single.to, 'Dest/a.txt');
+    });
+
+    test('zipPayload posts paths and name and returns bytes', () async {
+      Object? body;
+      final h = Harness({
+        'POST /api/v1/shares/1/zip': (o) {
+          body = o.data;
+          return const FakeResponse(200, [80, 75, 3, 4]);
+        },
+      });
+      final bytes = await h.api.zipPayload(shareId: 1, paths: ['a.txt', 'Docs'], name: 'Media');
+      expect(body, {'paths': ['a.txt', 'Docs'], 'name': 'Media'});
+      expect(bytes, [80, 75, 3, 4]);
+    });
+
+    test('downloadZip writes the archive to disk', () async {
+      final dir = await Directory.systemTemp.createTemp('pocket-nas-zip-test');
+      addTearDown(() => dir.delete(recursive: true));
+      final h = Harness({
+        'POST /api/v1/shares/1/zip': (_) => const FakeResponse(200, [1, 2, 3]),
+      });
+      final path = '${dir.path}/out.zip';
+      await h.api.downloadZip(shareId: 1, paths: ['Docs'], savePath: path);
+      expect(await File(path).readAsBytes(), [1, 2, 3]);
+    });
+
+    test('a zip error body becomes its server message', () async {
+      final h = Harness({
+        'POST /api/v1/shares/1/zip': json({'error': 'selection exceeds 1 GB zip limit'}, 400),
+      });
+      final error = await h.api.zipPayload(shareId: 1, paths: ['big.iso']).then<Object?>((_) => null, onError: (Object e) => e);
+      expect((error as PocketNasApiException).message, 'selection exceeds 1 GB zip limit');
     });
   });
 }

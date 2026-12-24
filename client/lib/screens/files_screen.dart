@@ -16,18 +16,31 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
+import 'folder_picker_screen.dart';
 import 'housekeeping_screen.dart';
 import 'search_screen.dart';
 import 'trash_screen.dart';
 import 'video_player_screen.dart';
 
 class FilesScreen extends StatefulWidget {
-  const FilesScreen({super.key, required this.api, this.videoBackendFactory});
+  const FilesScreen({
+    super.key,
+    required this.api,
+    this.videoBackendFactory,
+    this.saveDirectory,
+    this.writeBytes,
+  });
 
   final PocketNasApi api;
 
   /// Replaces the real video player in tests.
   final VideoBackendFactory? videoBackendFactory;
+
+  /// Where downloads and zip archives are saved; defaults to the app documents folder.
+  final Future<Directory> Function()? saveDirectory;
+
+  /// Writes a zip archive to disk; replaced in tests so file IO runs with the test binding.
+  final Future<void> Function(String path, List<int> bytes)? writeBytes;
 
   @override
   State<FilesScreen> createState() => _FilesScreenState();
@@ -38,6 +51,8 @@ class _FilesScreenState extends State<FilesScreen> {
   PocketNasShare? _share;
   String _path = '';
   List<FileEntry> _entries = [];
+  Set<String> _selected = {};
+  bool _busy = false;
   bool _loading = true;
   String? _error;
   // Cards fade in once per listing; tiles scrolled in later must not replay it.
@@ -95,6 +110,7 @@ class _FilesScreenState extends State<FilesScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _selected = {};
     });
     try {
       final result = await widget.api.listFiles(share.id, path: _path);
@@ -257,6 +273,11 @@ class _FilesScreenState extends State<FilesScreen> {
             ),
             if (!entry.isDir)
               ListTile(leading: const Icon(Icons.download_rounded), title: const Text('Download'), onTap: () => Navigator.pop(ctx, 'download')),
+            ListTile(leading: const Icon(Icons.folder_zip_outlined), title: const Text('Download ZIP'), onTap: () => Navigator.pop(ctx, 'zip')),
+            if (_canMutate)
+              ListTile(leading: const Icon(Icons.drive_file_move_outline), title: const Text('Move'), onTap: () => Navigator.pop(ctx, 'move')),
+            if (_share?.online ?? false)
+              ListTile(leading: const Icon(Icons.copy_outlined), title: const Text('Copy'), onTap: () => Navigator.pop(ctx, 'copy')),
             if (_canMutate)
               ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename'), onTap: () => Navigator.pop(ctx, 'rename')),
             if (_canMutate)
@@ -272,6 +293,12 @@ class _FilesScreenState extends State<FilesScreen> {
     switch (action) {
       case 'download':
         await _download(entry);
+      case 'zip':
+        await _zipPaths([entry.path], baseName: entry.name);
+      case 'move':
+        await _moveOrCopy(copy: false, paths: [entry.path]);
+      case 'copy':
+        await _moveOrCopy(copy: true, paths: [entry.path]);
       case 'rename':
         await _rename(entry);
       case 'delete':
@@ -329,12 +356,17 @@ class _FilesScreenState extends State<FilesScreen> {
     }
   }
 
+  Future<Directory> _saveDirectory() async {
+    final custom = widget.saveDirectory;
+    return custom != null ? custom() : getApplicationDocumentsDirectory();
+  }
+
   Future<void> _download(FileEntry entry) async {
     if (entry.isDir) {
       return;
     }
-    final dir = await getApplicationDocumentsDirectory();
-  final savePath = p.join(dir.path, entry.name);
+    final dir = await _saveDirectory();
+    final savePath = p.join(dir.path, entry.name);
     try {
       await widget.api.downloadFile(
         shareId: _share!.id,
@@ -355,6 +387,101 @@ class _FilesScreenState extends State<FilesScreen> {
         SnackBar(content: Text(e.message)),
       );
     }
+  }
+
+  Future<void> _zipPaths(List<String> paths, {required String baseName}) async {
+    if (paths.isEmpty || _share == null) return;
+    setState(() => _busy = true);
+    try {
+      final dir = await _saveDirectory();
+      final cleaned = baseName.trim().isEmpty ? 'pocket-nas-files' : baseName.trim();
+      final filename = cleaned.toLowerCase().endsWith('.zip') ? cleaned : '$cleaned.zip';
+      final savePath = p.join(dir.path, filename);
+      final bytes = await widget.api.zipPayload(shareId: _share!.id, paths: paths, name: cleaned);
+      final writer = widget.writeBytes ?? (String path, List<int> data) => File(path).writeAsBytes(data, flush: true);
+      await writer(savePath, bytes);
+      if (!mounted) return;
+      setState(() => _selected = {});
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved zip to $savePath')));
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _moveOrCopy({required bool copy, required List<String> paths}) async {
+    final share = _share;
+    if (share == null || paths.isEmpty) return;
+    if (!copy && !_canMutate) return;
+    final picked = await Navigator.of(context).push<PickedFolder>(
+      MaterialPageRoute<PickedFolder>(
+        builder: (_) => FolderPickerScreen(
+          api: widget.api,
+          title: copy ? 'Copy to' : 'Move to',
+          initialShareId: share.id,
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final result = copy
+          ? await widget.api.bulkCopy(share.id, paths, destShareId: picked.shareId, destDir: picked.path)
+          : await widget.api.bulkMove(share.id, paths, destShareId: picked.shareId, destDir: picked.path);
+      if (!mounted) return;
+      final verb = copy ? 'Copied' : 'Moved';
+      final count = result.succeeded.length;
+      final failed = result.failed;
+      final message = failed.isEmpty
+          ? '$verb $count ${count == 1 ? 'item' : 'items'}.'
+          : '$verb $count ${count == 1 ? 'item' : 'items'}; ${failed.length} failed: ${failed.first.error}';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      await _loadFiles();
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _bulkDelete() async {
+    if (!_canMutate || _selected.isEmpty) return;
+    final paths = _selected.toList();
+    final ok = await confirmAction(
+      context,
+      title: 'Delete',
+      message: 'Delete ${paths.length == 1 ? '“${paths.first}”' : '${paths.length} items'}?',
+      confirmLabel: 'Delete',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.api.bulkDelete(_share!.id, paths);
+      if (!mounted) return;
+      final message = result.failed.isEmpty
+          ? 'Moved ${result.trashed} ${result.trashed == 1 ? 'item' : 'items'} to trash.'
+          : 'Moved ${result.trashed} to trash; ${result.failed.length} failed: ${result.failed.first.error}';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      await _loadFiles();
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _toggleSelected(String path) {
+    setState(() {
+      _selected = {..._selected};
+      if (!_selected.remove(path)) _selected.add(path);
+    });
   }
 
   Future<void> _mkdir() async {
@@ -392,9 +519,8 @@ class _FilesScreenState extends State<FilesScreen> {
     if (newName == null || newName.trim().isEmpty) {
       return;
     }
-    final parent = entry.isDir
-        ? (_path.isEmpty ? '' : p.dirname(entry.path))
-        : p.dirname(entry.path);
+    final slash = entry.path.lastIndexOf('/');
+    final parent = slash < 0 ? '' : entry.path.substring(0, slash);
     final to = parent.isEmpty
         ? newName.trim()
         : '$parent/${newName.trim()}';
@@ -532,7 +658,72 @@ class _FilesScreenState extends State<FilesScreen> {
                           itemBuilder: (context, i) => StaggerIn(index: math.min(i, 8), enabled: _stagger, child: _card(_entries[i])),
                         ),
         ),
+        if (_selected.isNotEmpty) _selectionBar(palette),
       ],
+    );
+  }
+
+  Widget _selectionBar(PocketNasPalette palette) {
+    final count = _selected.length;
+    final paths = _selected.toList();
+    return Material(
+      color: palette.surface,
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '$count selected',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Download ZIP',
+                        onPressed: _busy ? null : () => _zipPaths(paths, baseName: _share?.name ?? 'pocket-nas-files'),
+                        icon: const Icon(Icons.folder_zip_outlined),
+                      ),
+                      if (_canMutate)
+                        IconButton(
+                          tooltip: 'Move',
+                          onPressed: _busy ? null : () => _moveOrCopy(copy: false, paths: paths),
+                          icon: const Icon(Icons.drive_file_move_outline),
+                        ),
+                      if (_share?.online ?? false)
+                        IconButton(
+                          tooltip: 'Copy',
+                          onPressed: _busy ? null : () => _moveOrCopy(copy: true, paths: paths),
+                          icon: const Icon(Icons.copy_outlined),
+                        ),
+                      if (_canMutate)
+                        IconButton(
+                          tooltip: 'Delete selected',
+                          onPressed: _busy ? null : _bulkDelete,
+                          color: palette.danger,
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                      TextButton(
+                        onPressed: _busy ? null : () => setState(() => _selected = {}),
+                        child: const Text('Clear'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -552,40 +743,60 @@ class _FilesScreenState extends State<FilesScreen> {
 
   Widget _card(FileEntry entry) {
     final palette = PocketNasScope.of(context);
-    return Pressable(
-      onTap: () => _openEntry(entry),
-      child: Container(
-        decoration: BoxDecoration(
-          color: palette.surface,
-          borderRadius: BorderRadius.circular(PocketNasRadius.md),
-          border: Border.all(color: palette.line),
-          boxShadow: palette.shadow,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: FileThumb(key: ValueKey(entry.path), api: widget.api, shareId: _share!.id, entry: entry),
+    final selected = _selected.contains(entry.path);
+    return Stack(
+      children: [
+        Pressable(
+          onTap: () => _openEntry(entry),
+          child: Container(
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(PocketNasRadius.md),
+              border: Border.all(color: selected ? palette.accent : palette.line, width: selected ? 1.5 : 1),
+              boxShadow: palette.shadow,
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 0, 8),
-              child: Row(
-                children: [
-                  Expanded(child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
-                  if (!entry.isDir || _canMutate)
-                    IconButton(
-                      tooltip: 'Actions for ${entry.name}',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.more_horiz, color: palette.muted),
-                      onPressed: () => _showActions(entry),
-                    ),
-                ],
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: FileThumb(key: ValueKey(entry.path), api: widget.api, shareId: _share!.id, entry: entry),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 0, 8),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+                      IconButton(
+                        tooltip: 'Actions for ${entry.name}',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.more_horiz, color: palette.muted),
+                        onPressed: () => _showActions(entry),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          left: 2,
+          top: 2,
+          child: Tooltip(
+            message: 'Select ${entry.name}',
+            child: Container(
+              decoration: BoxDecoration(color: palette.surface, shape: BoxShape.circle),
+              child: Checkbox(
+                value: selected,
+                onChanged: (_) => _toggleSelected(entry.path),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

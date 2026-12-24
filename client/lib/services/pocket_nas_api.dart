@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -339,6 +340,108 @@ class PocketNasApi {
     } on DioException catch (e) {
       throw PocketNasApiException.fromDio(e);
     }
+  }
+
+  Future<BulkDeleteResult> bulkDelete(int shareId, List<String> paths) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/shares/$shareId/bulk-delete',
+        data: {'paths': paths},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return BulkDeleteResult.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<BulkTransferResult> bulkMove(
+    int shareId,
+    List<String> paths, {
+    required int destShareId,
+    required String destDir,
+  }) =>
+      _bulkTransfer('move', shareId, paths, destShareId, destDir);
+
+  Future<BulkTransferResult> bulkCopy(
+    int shareId,
+    List<String> paths, {
+    required int destShareId,
+    required String destDir,
+  }) =>
+      _bulkTransfer('copy', shareId, paths, destShareId, destDir);
+
+  Future<BulkTransferResult> _bulkTransfer(
+    String mode,
+    int shareId,
+    List<String> paths,
+    int destShareId,
+    String destDir,
+  ) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/shares/$shareId/$mode',
+        data: {
+          'paths': paths,
+          'dest_share_id': destShareId,
+          'dest_dir': destDir,
+        },
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return BulkTransferResult.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  /// The zip archive bytes for a selection of paths (or a single folder).
+  Future<Uint8List> zipPayload({
+    required int shareId,
+    required List<String> paths,
+    String? name,
+  }) async {
+    try {
+      final response = await _dio.post<List<int>>(
+        '$baseUrl/api/v1/shares/$shareId/zip',
+        data: {
+          'paths': paths,
+          if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+        },
+        options: Options(
+          contentType: Headers.jsonContentType,
+          responseType: ResponseType.bytes,
+        ),
+      );
+      return Uint8List.fromList(response.data ?? const []);
+    } on DioException catch (e) {
+      throw _bytesError(e);
+    }
+  }
+
+  /// Saves the zip archive of [paths] to [savePath] and returns that path.
+  Future<String> downloadZip({
+    required int shareId,
+    required List<String> paths,
+    required String savePath,
+    String? name,
+  }) async {
+    final bytes = await zipPayload(shareId: shareId, paths: paths, name: name);
+    await File(savePath).writeAsBytes(bytes, flush: true);
+    return savePath;
+  }
+
+  /// A bytes response hides the JSON error body from Dio, so read it back.
+  PocketNasApiException _bytesError(DioException e) {
+    final data = e.response?.data;
+    if (data is List<int>) {
+      try {
+        final decoded = jsonDecode(utf8.decode(data));
+        if (decoded is Map && decoded['error'] != null) {
+          return PocketNasApiException(decoded['error'].toString(), statusCode: e.response?.statusCode);
+        }
+      } catch (_) {}
+    }
+    return PocketNasApiException.fromDio(e);
   }
 
   Future<List<SessionInfo>> listSessions() async {
