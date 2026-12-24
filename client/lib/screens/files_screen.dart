@@ -197,8 +197,7 @@ class _FilesScreenState extends State<FilesScreen> {
       }
       return;
     }
-    final canPlay =
-        isStreamableVideo(entry.name) ||
+    final canPlay = isStreamableVideo(entry.name) ||
         (isConvertibleVideo(entry.name) && _videoTranscoding);
     if (canPlay) {
       await Navigator.of(context).push(
@@ -501,7 +500,8 @@ class _FilesScreenState extends State<FilesScreen> {
       return;
     }
     final dir = await _saveDirectory();
-    final savePath = p.join(dir.path, entry.name);
+    final savePath =
+        p.join(dir.path, safeLocalFileName(entry.name, fallback: 'download'));
     try {
       await widget.api.downloadFile(
         shareId: _share!.id,
@@ -529,11 +529,13 @@ class _FilesScreenState extends State<FilesScreen> {
     setState(() => _busy = true);
     try {
       final dir = await _saveDirectory();
-      final cleaned =
-          baseName.trim().isEmpty ? 'pocket-nas-files' : baseName.trim();
+      final cleaned = safeLocalFileName(baseName, fallback: 'pocket-nas-files');
       final filename =
           cleaned.toLowerCase().endsWith('.zip') ? cleaned : '$cleaned.zip';
       final savePath = p.join(dir.path, filename);
+      if (!p.isWithin(dir.path, p.normalize(savePath))) {
+        throw PocketNasApiException('Unsafe file name.');
+      }
       final bytes = await widget.api
           .zipPayload(shareId: _share!.id, paths: paths, name: cleaned);
       final writer = widget.writeBytes ??
@@ -910,12 +912,12 @@ class _FilesScreenState extends State<FilesScreen> {
     final initialMode = entry.isDir ? 'upload' : 'download';
     final password = TextEditingController();
     final hours = TextEditingController();
+    var mode = initialMode;
     final result =
         await showDialog<({String mode, String password, String hours})>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          var mode = initialMode;
           return AlertDialog(
             title: const Text('Share link'),
             content: Column(
@@ -970,18 +972,34 @@ class _FilesScreenState extends State<FilesScreen> {
       ),
     );
     if (result == null || !mounted) return;
+    final hoursText = result.hours.trim();
+    int? expiresInHours;
+    if (hoursText.isNotEmpty) {
+      expiresInHours = int.tryParse(hoursText);
+      if (expiresInHours == null || expiresInHours <= 0) {
+        // Never fall back to a link that does not expire when the field was filled in wrongly.
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Expiry must be a whole number of hours, like 24. No link was created.')));
+        return;
+      }
+    }
     try {
       final link = await widget.api.createShareLink(
         shareId: share.id,
         path: entry.path,
         mode: result.mode,
         password: result.password,
-        expiresInHours: int.tryParse(result.hours.trim()),
+        expiresInHours: expiresInHours,
       );
       if (!mounted) return;
+      final expiry = expiresInHours == null
+          ? 'does not expire'
+          : 'expires in $expiresInHours ${expiresInHours == 1 ? 'hour' : 'hours'}';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text('Created ${link.mode} link for “${entry.name}”.')),
+            content: Text(
+                'Created ${link.mode} link for “${entry.name}” ($expiry).')),
       );
     } on PocketNasApiException catch (e) {
       if (!mounted) return;
@@ -1477,4 +1495,13 @@ Future<String?> _promptText(
       ],
     ),
   );
+}
+
+/// A single, safe file name for saving on this device. The name can come from the server
+/// (a share or file name), so path separators, control characters and `.`/`..` are removed
+/// and it can never escape the folder it is joined to.
+String safeLocalFileName(String name, {required String fallback}) {
+  var cleaned = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();
+  cleaned = cleaned.replaceAll(RegExp(r'^\.+'), '').trim();
+  return cleaned.isEmpty ? fallback : cleaned;
 }

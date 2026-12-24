@@ -728,7 +728,8 @@ void main() {
       'password': 'pw',
       'expires_in_hours': 48,
     });
-    expect(find.text('Created download link for “a.txt”.'), findsOneWidget);
+    expect(find.textContaining('Created download link for “a.txt”'), findsOneWidget);
+    expect(find.textContaining('expires in 48 hours'), findsOneWidget);
   });
 
   testWidgets('a folder share link defaults to upload mode', (tester) async {
@@ -763,7 +764,82 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'Create link'));
     await tester.pumpAndSettle();
     expect(body, {'share_id': 1, 'path': 'Docs', 'mode': 'upload'});
-    expect(find.text('Created upload link for “Docs”.'), findsOneWidget);
+    expect(find.textContaining('Created upload link for “Docs”'), findsOneWidget);
+    expect(find.textContaining('does not expire'), findsOneWidget);
+  });
+
+  testWidgets('changing the share link type in the dialog is the type that is sent', (tester) async {
+    Object? body;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt')]
+      }),
+      'POST /api/v1/share-links': (o) {
+        body = o.data;
+        return const FakeResponse(201, {
+          'token': 'tok3',
+          'share_id': 1,
+          'share_name': 'Media',
+          'path': 'a.txt',
+          'mode': 'upload',
+          'has_password': false,
+          'expires_at': null,
+          'downloads': 0,
+          'created_at': '2026-03-06T10:00:00Z',
+        });
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Actions for a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download link'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload drop link').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Create link'));
+    await tester.pumpAndSettle();
+    expect((body as Map)['mode'], 'upload');
+  });
+
+  for (final bad in ['abc', '0', '-5', '1.5']) {
+    testWidgets('an invalid expiry "$bad" creates no link instead of a link that never expires', (tester) async {
+      var posts = 0;
+      final h = Harness({
+        'GET /api/v1/shares': json([share(1, 'Media')]),
+        'GET /api/v1/shares/1/files': json({
+          'path': '',
+          'entries': [entry('a.txt')]
+        }),
+        'POST /api/v1/share-links': (o) {
+          posts++;
+          return const FakeResponse(500, {'error': 'unexpected'});
+        },
+      });
+      await pumpFiles(tester, h);
+      await tester.tap(find.byTooltip('Actions for a.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Share link'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).at(1), bad);
+      await tester.tap(find.widgetWithText(TextButton, 'Create link'));
+      await tester.pumpAndSettle();
+      expect(posts, 0);
+      expect(find.textContaining('No link was created'), findsOneWidget);
+    });
+  }
+
+  test('safeLocalFileName keeps a name inside its folder', () {
+    expect(safeLocalFileName('../../etc/passwd', fallback: 'x'), '.._.._etc_passwd'.replaceFirst(RegExp(r'^\.+'), ''));
+    expect(safeLocalFileName('..', fallback: 'x'), 'x');
+    expect(safeLocalFileName('.', fallback: 'x'), 'x');
+    expect(safeLocalFileName('  ', fallback: 'x'), 'x');
+    expect(safeLocalFileName(r'C:\Windows\a.txt', fallback: 'x'), 'C__Windows_a.txt');
+    expect(safeLocalFileName('Holiday photos', fallback: 'x'), 'Holiday photos');
+    expect(safeLocalFileName('a\x00b', fallback: 'x'), 'a_b');
   });
 
   testWidgets('the Share links button opens the link list', (tester) async {

@@ -499,8 +499,13 @@ void shareLinkTests() {
           shareId: 1,
           path: 'Docs',
           mode: 'upload',
-          password: '   ',
-          expiresInHours: 0);
+          password: '   ');
+      expect(
+          () => h.api.createShareLink(shareId: 1, path: 'Docs', expiresInHours: 0),
+          throwsArgumentError);
+      expect(
+          () => h.api.createShareLink(shareId: 1, path: 'Docs', expiresInHours: -3),
+          throwsArgumentError);
       expect(bodies, [
         {
           'share_id': 1,

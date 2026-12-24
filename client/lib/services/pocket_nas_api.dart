@@ -613,6 +613,9 @@ class PocketNasApi {
     String? password,
     int? expiresInHours,
   }) async {
+    if (expiresInHours != null && expiresInHours <= 0) {
+      throw ArgumentError.value(expiresInHours, 'expiresInHours', 'must be positive');
+    }
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '$baseUrl/api/v1/share-links',
@@ -622,8 +625,7 @@ class PocketNasApi {
           'mode': mode,
           if (password != null && password.trim().isNotEmpty)
             'password': password.trim(),
-          if (expiresInHours != null && expiresInHours > 0)
-            'expires_in_hours': expiresInHours,
+          if (expiresInHours != null) 'expires_in_hours': expiresInHours,
         },
         options: Options(contentType: Headers.jsonContentType),
       );
