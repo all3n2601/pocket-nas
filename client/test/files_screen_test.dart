@@ -924,4 +924,76 @@ void main() {
     expect(find.byType(CollectionsScreen), findsNothing);
     expect(paths.last, 'Trips');
   });
+
+  testWidgets('renaming a folder inside a subfolder keeps its parent path',
+      (tester) async {
+    Object? renameBody;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': (o) {
+        final path = o.queryParameters['path'];
+        if (path == 'Docs') {
+          return FakeResponse(200, {
+            'path': 'Docs',
+            'entries': [
+              {...entry('Old', dir: true), 'path': 'Docs/Old'}
+            ],
+          });
+        }
+        return FakeResponse(200, {
+          'path': '',
+          'entries': [
+            {...entry('Docs', dir: true), 'path': 'Docs'}
+          ],
+        });
+      },
+      'POST /api/v1/shares/1/rename': (o) {
+        renameBody = o.data;
+        return const FakeResponse(200, {'from': 'Docs/Old', 'to': 'Docs/New'});
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.text('Docs'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Actions for Old'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), ' New ');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(renameBody, {'from': 'Docs/Old', 'to': 'Docs/New'});
+  });
+
+  testWidgets('a rename conflict shows the server message', (tester) async {
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt')]
+      }),
+      'POST /api/v1/shares/1/rename':
+          json({'error': 'destination already exists'}, 409),
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Actions for a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'b.txt');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('destination already exists'), findsOneWidget);
+  });
+
+  testWidgets('read-only shares do not offer Rename', (tester) async {
+    final h = harness(
+        entries: [entry('a.txt')],
+        theShare: share(1, 'Media', writable: false));
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Actions for a.txt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rename'), findsNothing);
+    expect(find.text('Copy'), findsOneWidget);
+  });
 }
