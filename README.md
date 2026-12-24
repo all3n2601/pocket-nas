@@ -189,3 +189,7 @@ flutter test
 Tests create their own temporary directories. They do not write to your media disks.
 
 </details>
+
+## Releasing
+
+See [RELEASING.md](RELEASING.md) for building the server binary with the web UI embedded, creating the signed Android app bundle, and shipping iOS (TestFlight) and notarized macOS builds.
