@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/pocket_nas_api.dart';
 import '../services/video_backend.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/file_thumb.dart';
 
 /// "2:05", or "1:02:03" past an hour.
 String formatClock(Duration d) {
@@ -22,6 +25,7 @@ class VideoPlayerScreen extends StatefulWidget {
     required this.path,
     required this.name,
     required this.onDownload,
+    this.transcodingAvailable = false,
     this.backendFactory,
   });
 
@@ -30,6 +34,9 @@ class VideoPlayerScreen extends StatefulWidget {
   final String path;
   final String name;
   final Future<void> Function() onDownload;
+
+  /// Whether the server can convert formats the native player can't decode.
+  final bool transcodingAvailable;
   final VideoBackendFactory? backendFactory;
 
   @override
@@ -37,7 +44,10 @@ class VideoPlayerScreen extends StatefulWidget {
 }
 
 class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
-  late final VideoBackend _backend;
+  late final List<Uri> _candidates;
+  late VideoBackend _backend;
+  int _attempt = 0;
+  int _generation = 0;
   bool _initFailed = false;
   bool _controlsVisible = true;
   double? _dragMs;
@@ -45,24 +55,68 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    final factory = widget.backendFactory ?? videoPlayerBackend;
-    _backend = factory(widget.api.streamUri(widget.shareId, widget.path), widget.api.streamHeaders);
-    _start();
+    final direct = widget.api.streamUri(widget.shareId, widget.path);
+    final converted = widget.api.convertedStreamUri(widget.shareId, widget.path);
+    if (isConvertibleVideo(widget.name)) {
+      // MKV/AVI only play through the converted stream; FilesScreen only opens
+      // them when the capability is on.
+      _candidates = widget.transcodingAvailable ? [converted] : [direct];
+    } else {
+      _candidates = widget.transcodingAvailable ? [direct, converted] : [direct];
+    }
+    _openAttempt(0);
   }
 
-  /// Loads the video and starts it; any failure on the way ends in the error state.
-  Future<void> _start() async {
+  void _openAttempt(int index) {
+    final generation = ++_generation;
+    _attempt = index;
+    _initFailed = false;
+    final factory = widget.backendFactory ?? videoPlayerBackend;
+    final backend = factory(_candidates[index], widget.api.streamHeaders);
+    _backend = backend;
+    backend.addListener(() => _onBackendValue(generation));
+    _start(generation, backend);
+  }
+
+  void _onBackendValue(int generation) {
+    if (!mounted || generation != _generation) return;
+    if (_backend.value.error == null) return;
+    // Let the notification finish before disposing and replacing the backend.
+    scheduleMicrotask(() {
+      if (!mounted || generation != _generation) return;
+      if (_backend.value.error != null) _fallback(generation);
+    });
+  }
+
+  /// Loads the video and starts it; failures try the next candidate URL, then
+  /// end in the error state.
+  Future<void> _start(int generation, VideoBackend backend) async {
     try {
-      await _backend.initialize();
-      if (!mounted) return;
-      await _backend.play();
+      await backend.initialize();
+      if (!mounted || generation != _generation) return;
+      await backend.play();
     } catch (_) {
-      if (mounted) setState(() => _initFailed = true);
+      if (!mounted || generation != _generation) return;
+      _fallback(generation);
     }
+  }
+
+  void _fallback(int generation) {
+    if (!mounted || generation != _generation) return;
+    final next = _attempt + 1;
+    if (next >= _candidates.length) {
+      setState(() => _initFailed = true);
+      return;
+    }
+    setState(() {
+      _backend.dispose();
+      _openAttempt(next);
+    });
   }
 
   @override
   void dispose() {
+    _generation++;
     _backend.dispose();
     super.dispose();
   }

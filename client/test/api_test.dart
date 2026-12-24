@@ -154,6 +154,31 @@ void streamingTests() {
       final h = Harness({});
       expect(h.apiFor('http://pocket-nas.test').streamHeaders, isEmpty);
     });
+
+    test('convertedStreamUri points at the stream route with just the path', () {
+      final uri = Harness({}).api.convertedStreamUri(3, 'Movies/film mkv');
+      expect(uri.path, '/api/v1/shares/3/stream');
+      expect(uri.queryParameters, {'path': 'Movies/film mkv'});
+    });
+
+    test('capabilities parses the video transcoding flag', () async {
+      final h = Harness({
+        'GET /api/v1/system/capabilities': json({'video_transcoding': true}),
+      });
+      final caps = await h.api.capabilities();
+      expect(caps.videoTranscoding, isTrue);
+    });
+
+    test('capabilities defaults to false when the field is missing', () async {
+      final h = Harness({'GET /api/v1/system/capabilities': json({})});
+      expect((await h.api.capabilities()).videoTranscoding, isFalse);
+    });
+
+    test('capabilities errors become PocketNasApiException', () async {
+      final h = Harness({'GET /api/v1/system/capabilities': json({'error': 'nope'}, 500)});
+      final error = await h.api.capabilities().then<Object?>((_) => null, onError: (Object e) => e);
+      expect((error as PocketNasApiException).message, 'nope');
+    });
   });
 }
 

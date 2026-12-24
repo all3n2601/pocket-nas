@@ -42,12 +42,24 @@ class _FilesScreenState extends State<FilesScreen> {
   String? _error;
   // Cards fade in once per listing; tiles scrolled in later must not replay it.
   bool _stagger = true;
+  bool _videoTranscoding = false;
   Timer? _staggerTimer;
 
   @override
   void initState() {
     super.initState();
+    _loadCapabilities();
     _loadShares();
+  }
+
+  Future<void> _loadCapabilities() async {
+    try {
+      final caps = await widget.api.capabilities();
+      if (!mounted) return;
+      setState(() => _videoTranscoding = caps.videoTranscoding);
+    } catch (_) {
+      // Older server or network trouble: keep the download-only behavior.
+    }
   }
 
   @override
@@ -149,7 +161,10 @@ class _FilesScreenState extends State<FilesScreen> {
       }
       return;
     }
-    if (isStreamableVideo(entry.name)) {
+    final canPlay =
+        isStreamableVideo(entry.name) ||
+        (isConvertibleVideo(entry.name) && _videoTranscoding);
+    if (canPlay) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => VideoPlayerScreen(
@@ -157,6 +172,7 @@ class _FilesScreenState extends State<FilesScreen> {
             shareId: _share!.id,
             path: entry.path,
             name: entry.name,
+            transcodingAvailable: _videoTranscoding,
             backendFactory: widget.videoBackendFactory,
             onDownload: () => _download(entry),
           ),
