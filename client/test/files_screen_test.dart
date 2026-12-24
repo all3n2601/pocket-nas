@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pocket_nas/screens/favorites_screen.dart';
 import 'package:pocket_nas/screens/files_screen.dart';
 import 'package:pocket_nas/screens/folder_picker_screen.dart';
+import 'package:pocket_nas/screens/share_links_screen.dart';
 import 'package:pocket_nas/screens/housekeeping_screen.dart';
 import 'package:pocket_nas/screens/search_screen.dart';
 import 'package:pocket_nas/screens/video_player_screen.dart';
@@ -14,7 +15,9 @@ import 'package:pocket_nas/widgets/file_thumb.dart';
 
 import 'support/fakes.dart';
 
-Harness harness({List<Object> entries = const [], Map<String, Object?>? theShare}) => Harness({
+Harness harness(
+        {List<Object> entries = const [], Map<String, Object?>? theShare}) =>
+    Harness({
       'GET /api/v1/shares': json([theShare ?? share(1, 'Media')]),
       'GET /api/v1/shares/1/files': json({'path': '', 'entries': entries}),
     });
@@ -28,7 +31,9 @@ Future<void> pumpFiles(
   phoneSize(tester);
   reduceMotion(tester);
   await tester.pumpWidget(
-    app(Scaffold(body: FilesScreen(api: h.api, saveDirectory: saveDirectory, writeBytes: writeBytes))),
+    app(Scaffold(
+        body: FilesScreen(
+            api: h.api, saveDirectory: saveDirectory, writeBytes: writeBytes))),
   );
   await tester.pumpAndSettle();
 }
@@ -48,7 +53,9 @@ class _StubBackend extends ValueNotifier<VideoState> implements VideoBackend {
 }
 
 void main() {
-  test('isStreamableVideo accepts mp4 mov m4v webm in any case and rejects the rest', () {
+  test(
+      'isStreamableVideo accepts mp4 mov m4v webm in any case and rejects the rest',
+      () {
     for (final name in ['a.mp4', 'a.MOV', 'a.m4v', 'a.WebM']) {
       expect(isStreamableVideo(name), isTrue, reason: name);
     }
@@ -57,7 +64,9 @@ void main() {
     }
   });
 
-  testWidgets('the Search icon opens search, and a folder result opens that folder', (tester) async {
+  testWidgets(
+      'the Search icon opens search, and a folder result opens that folder',
+      (tester) async {
     final paths = <String>[];
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media'), share(2, 'Backups')]),
@@ -68,11 +77,22 @@ void main() {
       'GET /api/v1/shares/1/files': json({'path': '', 'entries': []}),
       'GET /api/v1/search': json({
         'results': [
-          {'share_id': 2, 'share_name': 'Backups', 'path': 'Reports', 'name': 'Reports', 'is_dir': true, 'size': 0, 'modified_at': '2026-03-05T10:00:00Z', 'kind': 'folder', 'snippet': null},
+          {
+            'share_id': 2,
+            'share_name': 'Backups',
+            'path': 'Reports',
+            'name': 'Reports',
+            'is_dir': true,
+            'size': 0,
+            'modified_at': '2026-03-05T10:00:00Z',
+            'kind': 'folder',
+            'snippet': null
+          },
         ],
         'has_more': false,
       }),
-      'GET /api/v1/index/status': json({'files': 1, 'scanned_at': null, 'scanning': false}),
+      'GET /api/v1/index/status':
+          json({'files': 1, 'scanned_at': null, 'scanning': false}),
     });
     phoneSize(tester);
     reduceMotion(tester);
@@ -91,7 +111,8 @@ void main() {
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
       'GET /api/v1/shares/1/files': json({'path': '', 'entries': []}),
-      'GET /api/v1/housekeeping/summary': json({'files': 0, 'bytes': 0, 'by_kind': [], 'shares': []}),
+      'GET /api/v1/housekeeping/summary':
+          json({'files': 0, 'bytes': 0, 'by_kind': [], 'shares': []}),
     });
     phoneSize(tester);
     reduceMotion(tester);
@@ -112,11 +133,22 @@ void main() {
       },
       'GET /api/v1/search': json({
         'results': [
-          {'share_id': 1, 'share_name': 'Media', 'path': 'Reports/2023/budget.csv', 'name': 'budget.csv', 'is_dir': false, 'size': 10, 'modified_at': '2026-03-05T10:00:00Z', 'kind': 'sheet', 'snippet': null},
+          {
+            'share_id': 1,
+            'share_name': 'Media',
+            'path': 'Reports/2023/budget.csv',
+            'name': 'budget.csv',
+            'is_dir': false,
+            'size': 10,
+            'modified_at': '2026-03-05T10:00:00Z',
+            'kind': 'sheet',
+            'snippet': null
+          },
         ],
         'has_more': false,
       }),
-      'GET /api/v1/index/status': json({'files': 1, 'scanned_at': null, 'scanning': false}),
+      'GET /api/v1/index/status':
+          json({'files': 1, 'scanned_at': null, 'scanning': false}),
     });
     phoneSize(tester);
     reduceMotion(tester);
@@ -133,7 +165,9 @@ void main() {
     final h = harness(entries: [entry('clip.mp4')]);
     phoneSize(tester);
     reduceMotion(tester);
-    await tester.pumpWidget(app(Scaffold(body: FilesScreen(api: h.api, videoBackendFactory: (_, __) => _StubBackend()))));
+    await tester.pumpWidget(app(Scaffold(
+        body: FilesScreen(
+            api: h.api, videoBackendFactory: (_, __) => _StubBackend()))));
     await tester.pumpAndSettle();
     await tester.tap(find.text('clip.mp4'));
     // The stub never finishes loading, so its spinner never settles; step the route in instead.
@@ -142,20 +176,28 @@ void main() {
     expect(find.byType(VideoPlayerScreen), findsOneWidget);
   });
 
-  testWidgets('an empty folder shows the illustration and message', (tester) async {
+  testWidgets('an empty folder shows the illustration and message',
+      (tester) async {
     await pumpFiles(tester, harness());
     expect(find.byType(EmptyState), findsOneWidget);
     expect(find.text('This folder is empty.'), findsOneWidget);
   });
 
   testWidgets('lists entries by name', (tester) async {
-    await pumpFiles(tester, harness(entries: [entry('Docs', dir: true), entry('notes.txt'), entry('song.mp3')]));
+    await pumpFiles(
+        tester,
+        harness(entries: [
+          entry('Docs', dir: true),
+          entry('notes.txt'),
+          entry('song.mp3')
+        ]));
     expect(find.text('Docs'), findsOneWidget);
     expect(find.text('notes.txt'), findsOneWidget);
     expect(find.text('song.mp3'), findsOneWidget);
   });
 
-  testWidgets('a 200 character name does not overflow a phone-width card', (tester) async {
+  testWidgets('a 200 character name does not overflow a phone-width card',
+      (tester) async {
     final long = '${'x' * 196}.txt';
     await pumpFiles(tester, harness(entries: [entry(long)]));
     expect(tester.takeException(), isNull);
@@ -163,7 +205,11 @@ void main() {
   });
 
   testWidgets('read-only shares hide upload and new folder', (tester) async {
-    await pumpFiles(tester, harness(entries: [entry('a.txt')], theShare: share(1, 'Media', writable: false)));
+    await pumpFiles(
+        tester,
+        harness(
+            entries: [entry('a.txt')],
+            theShare: share(1, 'Media', writable: false)));
     expect(find.byTooltip('Upload'), findsNothing);
     expect(find.byTooltip('New folder'), findsNothing);
     expect(find.text('This share is read-only.'), findsOneWidget);
@@ -175,16 +221,23 @@ void main() {
     expect(find.byTooltip('New folder'), findsOneWidget);
   });
 
-  testWidgets('offline shares explain themselves and disable changes', (tester) async {
-    await pumpFiles(tester, harness(theShare: share(1, 'Media', online: false)));
+  testWidgets('offline shares explain themselves and disable changes',
+      (tester) async {
+    await pumpFiles(
+        tester, harness(theShare: share(1, 'Media', online: false)));
     expect(find.textContaining('offline'), findsWidgets);
     expect(find.byTooltip('Upload'), findsNothing);
   });
 
-  testWidgets('the actions sheet offers rename and delete and asks before deleting', (tester) async {
+  testWidgets(
+      'the actions sheet offers rename and delete and asks before deleting',
+      (tester) async {
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt')]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt')]
+      }),
       'DELETE /api/v1/shares/1/files': json(null, 204),
     });
     await pumpFiles(tester, h);
@@ -199,10 +252,14 @@ void main() {
     expect(h.adapter.requests.where((r) => r.startsWith('DELETE')), isEmpty);
   });
 
-  testWidgets('the Trash button is always there and opens the trash', (tester) async {
+  testWidgets('the Trash button is always there and opens the trash',
+      (tester) async {
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media', writable: false)]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt')]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt')]
+      }),
       'GET /api/v1/trash': json({'retention_days': 30, 'items': <Object>[]}),
     });
     await pumpFiles(tester, h);
@@ -222,12 +279,16 @@ void main() {
     expect(find.text('disk unavailable'), findsOneWidget);
   });
 
-  testWidgets('a file action sheet zips a single item into the save folder', (tester) async {
+  testWidgets('a file action sheet zips a single item into the save folder',
+      (tester) async {
     final dir = Directory('/tmp/pocket-nas-files-zip');
     Object? body;
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt')]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt')]
+      }),
       'POST /api/v1/shares/1/zip': (o) {
         body = o.data;
         return const FakeResponse(200, [1, 2, 3]);
@@ -248,18 +309,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Download ZIP'));
     await tester.pumpAndSettle();
-    expect(body, {'paths': ['a.txt'], 'name': 'a.txt'});
+    expect(body, {
+      'paths': ['a.txt'],
+      'name': 'a.txt'
+    });
     expect(savedPath, '${dir.path}/a.txt.zip');
     expect(savedBytes, [1, 2, 3]);
     expect(find.textContaining('Saved zip to'), findsOneWidget);
   });
 
-  testWidgets('multi-select zips all chosen paths under the share name', (tester) async {
+  testWidgets('multi-select zips all chosen paths under the share name',
+      (tester) async {
     final dir = Directory('/tmp/pocket-nas-files-zip2');
     Object? body;
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('Docs', dir: true)]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt'), entry('Docs', dir: true)]
+      }),
       'POST /api/v1/shares/1/zip': (o) {
         body = o.data;
         return const FakeResponse(200, [4, 5]);
@@ -290,11 +358,15 @@ void main() {
     expect(savedBytes, [4, 5]);
   });
 
-  testWidgets('Move picks a destination folder and posts the transfer', (tester) async {
+  testWidgets('Move picks a destination folder and posts the transfer',
+      (tester) async {
     Object? moveBody;
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('Dest', dir: true)]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt'), entry('Dest', dir: true)]
+      }),
       'POST /api/v1/shares/1/move': (o) {
         moveBody = o.data;
         return const FakeResponse(200, {
@@ -327,7 +399,10 @@ void main() {
     Object? copyBody;
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media'), share(2, 'Docs')]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('b.txt')]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt'), entry('b.txt')]
+      }),
       'GET /api/v1/shares/2/files': json({'path': '', 'entries': <Object>[]}),
       'POST /api/v1/shares/1/copy': (o) {
         copyBody = o.data;
@@ -358,11 +433,15 @@ void main() {
     expect(find.text('Copied 2 items.'), findsOneWidget);
   });
 
-  testWidgets('multi-select deletes through bulk-delete after confirming', (tester) async {
+  testWidgets('multi-select deletes through bulk-delete after confirming',
+      (tester) async {
     Object? deleteBody;
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('b.txt')]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt'), entry('b.txt')]
+      }),
       'POST /api/v1/shares/1/bulk-delete': (o) {
         deleteBody = o.data;
         return const FakeResponse(200, {
@@ -390,7 +469,10 @@ void main() {
     Object? renameBody;
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt')]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt')]
+      }),
       'POST /api/v1/shares/1/rename': (o) {
         renameBody = o.data;
         return const FakeResponse(200, {'from': 'a.txt', 'to': 'b.txt'});
@@ -407,12 +489,16 @@ void main() {
     expect(renameBody, {'from': 'a.txt', 'to': 'b.txt'});
   });
 
-  testWidgets('the action sheet stars an item and refreshes folder meta', (tester) async {
+  testWidgets('the action sheet stars an item and refreshes folder meta',
+      (tester) async {
     var starred = false;
     Object? favBody;
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt')]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt')]
+      }),
       'GET /api/v1/organize/folder': (o) => FakeResponse(200, {
             'favorites': starred ? ['a.txt'] : <String>[],
             'item_tags': <String, Object>{},
@@ -437,7 +523,10 @@ void main() {
     final bodies = <Object?>[];
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('b.txt')]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt'), entry('b.txt')]
+      }),
       'POST /api/v1/favorites': (o) {
         bodies.add(o.data);
         return const FakeResponse(200, {'ok': true});
@@ -455,11 +544,15 @@ void main() {
     ]);
   });
 
-  testWidgets('multi-select applies a tag to every selected path', (tester) async {
+  testWidgets('multi-select applies a tag to every selected path',
+      (tester) async {
     final tagBodies = <Object?>[];
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
-      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('b.txt')]}),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt'), entry('b.txt')]
+      }),
       'GET /api/v1/tags': json({
         'tags': [
           {'id': 7, 'name': 'Work', 'color': 'emerald', 'count': 0},
@@ -473,9 +566,10 @@ void main() {
       'GET /api/v1/organize/folder': (o) => FakeResponse(200, {
             'favorites': <String>[],
             'item_tags': {
-              for (final body in tagBodies) (body as Map)['path'] as String: [
-                {'id': 7, 'name': 'Work', 'color': 'emerald'},
-              ],
+              for (final body in tagBodies)
+                (body as Map)['path'] as String: [
+                  {'id': 7, 'name': 'Work', 'color': 'emerald'},
+                ],
             },
           }),
     });
@@ -494,7 +588,9 @@ void main() {
     expect(find.byTooltip('Work'), findsNWidgets(2));
   });
 
-  testWidgets('the Favorites button opens starred items and a folder opens there', (tester) async {
+  testWidgets(
+      'the Favorites button opens starred items and a folder opens there',
+      (tester) async {
     final paths = <String>[];
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
@@ -522,9 +618,103 @@ void main() {
     await tester.tap(find.byTooltip('Favorites'));
     await tester.pumpAndSettle();
     expect(find.byType(FavoritesScreen), findsOneWidget);
-    await tester.tap(find.descendant(of: find.byType(FavoritesScreen), matching: find.text('Docs')));
+    await tester.tap(find.descendant(
+        of: find.byType(FavoritesScreen), matching: find.text('Docs')));
     await tester.pumpAndSettle();
     expect(find.byType(FavoritesScreen), findsNothing);
     expect(paths.last, 'Docs');
+  });
+
+  testWidgets(
+      'the action sheet creates a download share link with password and expiry',
+      (tester) async {
+    Object? body;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('a.txt')]
+      }),
+      'POST /api/v1/share-links': (o) {
+        body = o.data;
+        return const FakeResponse(201, {
+          'token': 'tok1',
+          'share_id': 1,
+          'share_name': 'Media',
+          'path': 'a.txt',
+          'mode': 'download',
+          'has_password': true,
+          'expires_at': '2026-03-07T10:00:00Z',
+          'downloads': 0,
+          'created_at': '2026-03-06T10:00:00Z',
+        });
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Actions for a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share link'));
+    await tester.pumpAndSettle();
+    expect(find.text('Download link'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(0), 'pw');
+    await tester.enterText(find.byType(TextField).at(1), '48');
+    await tester.tap(find.widgetWithText(TextButton, 'Create link'));
+    await tester.pumpAndSettle();
+    expect(body, {
+      'share_id': 1,
+      'path': 'a.txt',
+      'mode': 'download',
+      'password': 'pw',
+      'expires_in_hours': 48,
+    });
+    expect(find.text('Created download link for “a.txt”.'), findsOneWidget);
+  });
+
+  testWidgets('a folder share link defaults to upload mode', (tester) async {
+    Object? body;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({
+        'path': '',
+        'entries': [entry('Docs', dir: true, size: 0)],
+      }),
+      'POST /api/v1/share-links': (o) {
+        body = o.data;
+        return const FakeResponse(201, {
+          'token': 'tok2',
+          'share_id': 1,
+          'share_name': 'Media',
+          'path': 'Docs',
+          'mode': 'upload',
+          'has_password': false,
+          'expires_at': null,
+          'downloads': 0,
+          'created_at': '2026-03-06T10:00:00Z',
+        });
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Actions for Docs'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share link'));
+    await tester.pumpAndSettle();
+    expect(find.text('Upload drop link'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Create link'));
+    await tester.pumpAndSettle();
+    expect(body, {'share_id': 1, 'path': 'Docs', 'mode': 'upload'});
+    expect(find.text('Created upload link for “Docs”.'), findsOneWidget);
+  });
+
+  testWidgets('the Share links button opens the link list', (tester) async {
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': <Object>[]}),
+      'GET /api/v1/share-links': json({'links': <Object>[]}),
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Share links'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ShareLinksScreen), findsOneWidget);
+    expect(find.textContaining('No share links yet'), findsOneWidget);
   });
 }

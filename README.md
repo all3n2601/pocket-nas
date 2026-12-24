@@ -58,7 +58,8 @@ The web UI does everything. The phone and Mac app is catching up.
 | Phone photo backup | ⚙️ setting | ✅ |
 | Settings, devices, theme | ✅ | ✅ |
 | Favorites, tags, bulk actions | ✅ | ✅ |
-| Share links, upload links, users, activity log | ✅ | 🔜 |
+| Share links (create, list, revoke) | ✅ | ✅ |
+| Upload links, users, activity log | ✅ | 🔜 |
 | Albums, playlists, text and audio preview | ✅ | 🔜 |
 | File versions, disk health, Connect page, assistant | ✅ | 🔜 |
 

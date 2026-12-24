@@ -21,6 +21,7 @@ import 'favorites_screen.dart';
 import 'folder_picker_screen.dart';
 import 'housekeeping_screen.dart';
 import 'search_screen.dart';
+import 'share_links_screen.dart';
 import 'trash_screen.dart';
 import 'video_player_screen.dart';
 
@@ -323,6 +324,11 @@ class _FilesScreenState extends State<FilesScreen> {
                 title: const Text('Tags'),
                 onTap: () => Navigator.pop(ctx, 'tags'),
               ),
+              ListTile(
+                leading: const Icon(Icons.link_rounded),
+                title: const Text('Share link'),
+                onTap: () => Navigator.pop(ctx, 'link'),
+              ),
               if (_canMutate)
                 ListTile(
                     leading: const Icon(Icons.drive_file_move_outline),
@@ -361,6 +367,8 @@ class _FilesScreenState extends State<FilesScreen> {
         await _setFavorite([entry.path], star: false);
       case 'tags':
         await _showTagPicker([entry.path]);
+      case 'link':
+        await _createShareLink(entry);
       case 'move':
         await _moveOrCopy(copy: false, paths: [entry.path]);
       case 'copy':
@@ -714,6 +722,92 @@ class _FilesScreenState extends State<FilesScreen> {
     }
   }
 
+  Future<void> _createShareLink(FileEntry entry) async {
+    final share = _share;
+    if (share == null) return;
+    final initialMode = entry.isDir ? 'upload' : 'download';
+    final password = TextEditingController();
+    final hours = TextEditingController();
+    final result =
+        await showDialog<({String mode, String password, String hours})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          var mode = initialMode;
+          return AlertDialog(
+            title: const Text('Share link'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(entry.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 12),
+                DropdownButton<String>(
+                  value: mode,
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(
+                        value: 'download', child: Text('Download link')),
+                    DropdownMenuItem(
+                        value: 'upload', child: Text('Upload drop link')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setLocal(() => mode = value);
+                  },
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: password,
+                  decoration:
+                      const InputDecoration(hintText: 'Password (optional)'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: hours,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      hintText: 'Expires in hours (optional)'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx,
+                    (mode: mode, password: password.text, hours: hours.text)),
+                child: const Text('Create link'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (result == null || !mounted) return;
+    try {
+      final link = await widget.api.createShareLink(
+        shareId: share.id,
+        path: entry.path,
+        mode: result.mode,
+        password: result.password,
+        expiresInHours: int.tryParse(result.hours.trim()),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text('Created ${link.mode} link for “${entry.name}”.')),
+      );
+    } on PocketNasApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Future<void> _mkdir() async {
     if (!_canMutate) {
       return;
@@ -843,6 +937,12 @@ class _FilesScreenState extends State<FilesScreen> {
                   tooltip: 'Favorites',
                   onPressed: _openFavorites,
                   icon: const Icon(Icons.star_border_rounded)),
+              IconButton(
+                  tooltip: 'Share links',
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                          builder: (_) => ShareLinksScreen(api: widget.api))),
+                  icon: const Icon(Icons.link_rounded)),
               IconButton(
                   tooltip: 'Search',
                   onPressed: _openSearch,

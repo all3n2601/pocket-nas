@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pocket_nas/models/models.dart';
 import 'package:pocket_nas/services/pocket_nas_api_error.dart';
 
 import 'support/fakes.dart';
@@ -12,31 +13,41 @@ void main() {
   housekeepingTests();
   bulkTests();
   organizeTests();
+  shareLinkTests();
   group('lockoutMessage', () {
     test('matches the web wording', () {
       expect(lockoutMessage(0), 'Too many attempts. Try again in a minute.');
       expect(lockoutMessage(30), 'Too many attempts. Try again in a minute.');
       expect(lockoutMessage(60), 'Too many attempts. Try again in a minute.');
       expect(lockoutMessage(61), 'Too many attempts. Try again in 2 minutes.');
-      expect(lockoutMessage(600), 'Too many attempts. Try again in 10 minutes.');
-      expect(lockoutMessage(900), 'Too many attempts. Try again in 15 minutes.');
+      expect(
+          lockoutMessage(600), 'Too many attempts. Try again in 10 minutes.');
+      expect(
+          lockoutMessage(900), 'Too many attempts. Try again in 15 minutes.');
     });
   });
 
   group('PocketNasApiException', () {
     test('keeps the retry delay of a 429', () async {
       final h = Harness({
-        'POST /api/v1/login': json({'error': 'too many attempts', 'retry_after_seconds': 600}, 429),
+        'POST /api/v1/login': json(
+            {'error': 'too many attempts', 'retry_after_seconds': 600}, 429),
       });
-      final error = await h.api.login('ada', 'x').then<Object?>((_) => null, onError: (Object e) => e);
+      final error = await h.api
+          .login('ada', 'x')
+          .then<Object?>((_) => null, onError: (Object e) => e);
       expect(error, isA<PocketNasApiException>());
       expect((error as PocketNasApiException).statusCode, 429);
       expect(error.retryAfterSeconds, 600);
     });
 
     test('has no retry delay otherwise', () async {
-      final h = Harness({'POST /api/v1/login': json({'error': 'invalid credentials'}, 401)});
-      final error = await h.api.login('ada', 'x').then<Object?>((_) => null, onError: (Object e) => e);
+      final h = Harness({
+        'POST /api/v1/login': json({'error': 'invalid credentials'}, 401)
+      });
+      final error = await h.api
+          .login('ada', 'x')
+          .then<Object?>((_) => null, onError: (Object e) => e);
       expect((error as PocketNasApiException).retryAfterSeconds, isNull);
     });
   });
@@ -47,11 +58,15 @@ void main() {
       final h = Harness({
         'POST /api/v1/login': (RequestOptions o) {
           body = o.data;
-          return const FakeResponse(200, {'token': 't', 'user': {'id': 1, 'username': 'ada'}});
+          return const FakeResponse(200, {
+            'token': 't',
+            'user': {'id': 1, 'username': 'ada'}
+          });
         },
       });
       await h.api.login('ada', 'pw', deviceName: 'My Pixel');
-      expect(body, {'username': 'ada', 'password': 'pw', 'device_name': 'My Pixel'});
+      expect(body,
+          {'username': 'ada', 'password': 'pw', 'device_name': 'My Pixel'});
     });
 
     test('omits a blank device name', () async {
@@ -59,7 +74,10 @@ void main() {
       final h = Harness({
         'POST /api/v1/login': (RequestOptions o) {
           body = o.data;
-          return const FakeResponse(200, {'token': 't', 'user': {'id': 1, 'username': 'ada'}});
+          return const FakeResponse(200, {
+            'token': 't',
+            'user': {'id': 1, 'username': 'ada'}
+          });
         },
       });
       await h.api.login('ada', 'pw', deviceName: '  ');
@@ -72,7 +90,14 @@ void main() {
       final h = Harness({
         'GET /api/v1/sessions': json({
           'sessions': [
-            {'id': 's1', 'device_name': 'Pixel 8', 'ip': '10.0.0.2', 'created_at': '2026-05-01T10:00:00Z', 'last_seen_at': '2026-05-02T10:00:00Z', 'current': true},
+            {
+              'id': 's1',
+              'device_name': 'Pixel 8',
+              'ip': '10.0.0.2',
+              'created_at': '2026-05-01T10:00:00Z',
+              'last_seen_at': '2026-05-02T10:00:00Z',
+              'current': true
+            },
           ],
         }),
       });
@@ -92,14 +117,23 @@ void main() {
       });
       await h.api.revokeSession('s2');
       expect(await h.api.revokeOtherSessions(), 3);
-      expect(h.adapter.requests, ['DELETE /api/v1/sessions/s2', 'POST /api/v1/sessions/revoke-others']);
+      expect(h.adapter.requests, [
+        'DELETE /api/v1/sessions/s2',
+        'POST /api/v1/sessions/revoke-others'
+      ]);
     });
 
     test('lists backup devices', () async {
       final h = Harness({
         'GET /api/v1/backup/devices': json({
           'devices': [
-            {'device_id': 'p1', 'device_name': 'Pixel', 'photos': 2, 'bytes': 20, 'last_backup_at': '2026-05-02T12:00:00Z'},
+            {
+              'device_id': 'p1',
+              'device_name': 'Pixel',
+              'photos': 2,
+              'bytes': 20,
+              'last_backup_at': '2026-05-02T12:00:00Z'
+            },
           ],
         }),
       });
@@ -112,12 +146,24 @@ void main() {
 
   group('trash', () {
     final item = {
-      'id': 't1', 'share_id': 1, 'share_name': 'Media', 'name': 'a.txt', 'original_path': 'docs/a.txt',
-      'is_dir': false, 'size': 5, 'deleted_at': '2026-05-01T12:00:00Z', 'expires_at': '2026-05-31T12:00:00Z',
+      'id': 't1',
+      'share_id': 1,
+      'share_name': 'Media',
+      'name': 'a.txt',
+      'original_path': 'docs/a.txt',
+      'is_dir': false,
+      'size': 5,
+      'deleted_at': '2026-05-01T12:00:00Z',
+      'expires_at': '2026-05-31T12:00:00Z',
     };
 
     test('lists the trash', () async {
-      final h = Harness({'GET /api/v1/trash': json({'retention_days': 30, 'items': [item]})});
+      final h = Harness({
+        'GET /api/v1/trash': json({
+          'retention_days': 30,
+          'items': [item]
+        })
+      });
       final trash = await h.api.listTrash();
       expect(trash.retentionDays, 30);
       expect(trash.items.single.name, 'a.txt');
@@ -161,7 +207,12 @@ void streamingTests() {
   });
 }
 
-Map<String, Object?> hitJson(String name, {String path = '', bool dir = false, String? snippet, int shareId = 1}) => {
+Map<String, Object?> hitJson(String name,
+        {String path = '',
+        bool dir = false,
+        String? snippet,
+        int shareId = 1}) =>
+    {
       'share_id': shareId,
       'share_name': 'Media',
       'path': path.isEmpty ? name : path,
@@ -183,8 +234,19 @@ void searchTests() {
           return const FakeResponse(200, {'results': [], 'has_more': false});
         },
       });
-      await h.api.search(q: 'budg', type: 'image', after: '2026-12-09', shareId: 2, offset: 50);
-      expect(seen, {'q': 'budg', 'type': 'image', 'after': '2026-12-09', 'share_id': 2, 'offset': 50});
+      await h.api.search(
+          q: 'budg',
+          type: 'image',
+          after: '2026-12-09',
+          shareId: 2,
+          offset: 50);
+      expect(seen, {
+        'q': 'budg',
+        'type': 'image',
+        'after': '2026-12-09',
+        'share_id': 2,
+        'offset': 50
+      });
       await h.api.search();
       expect(seen, isEmpty);
     });
@@ -192,38 +254,58 @@ void searchTests() {
     test('parses results and has_more', () async {
       final h = Harness({
         'GET /api/v1/search': json({
-          'results': [hitJson('ideas.md', path: 'Notes/ideas.md', snippet: 'the \u0002budget\u0003')],
+          'results': [
+            hitJson('ideas.md',
+                path: 'Notes/ideas.md', snippet: 'the \u0002budget\u0003')
+          ],
           'has_more': true,
         }),
       });
       final page = await h.api.search(q: 'budget');
       expect(page.hasMore, isTrue);
       final r = page.results.single;
-      expect((r.shareId, r.shareName, r.path, r.name, r.isDir, r.size, r.kind), (1, 'Media', 'Notes/ideas.md', 'ideas.md', false, 2048, 'doc'));
+      expect((r.shareId, r.shareName, r.path, r.name, r.isDir, r.size, r.kind),
+          (1, 'Media', 'Notes/ideas.md', 'ideas.md', false, 2048, 'doc'));
       expect(r.snippet, 'the \u0002budget\u0003');
       expect(r.parentPath, 'Notes');
     });
 
-    test('a null snippet stays null and a top-level file has no parent', () async {
-      final h = Harness({'GET /api/v1/search': json({'results': [hitJson('a.txt')], 'has_more': false})});
+    test('a null snippet stays null and a top-level file has no parent',
+        () async {
+      final h = Harness({
+        'GET /api/v1/search': json({
+          'results': [hitJson('a.txt')],
+          'has_more': false
+        })
+      });
       final r = (await h.api.search()).results.single;
       expect(r.snippet, isNull);
       expect(r.parentPath, '');
     });
 
     test('search errors become PocketNasApiException', () async {
-      final h = Harness({'GET /api/v1/search': json({'error': 'invalid date'}, 400)});
-      final error = await h.api.search(after: 'x').then<Object?>((_) => null, onError: (Object e) => e);
+      final h = Harness({
+        'GET /api/v1/search': json({'error': 'invalid date'}, 400)
+      });
+      final error = await h.api
+          .search(after: 'x')
+          .then<Object?>((_) => null, onError: (Object e) => e);
       expect((error as PocketNasApiException).message, 'invalid date');
     });
 
     test('indexStatus and rescanIndex parse the status', () async {
       final h = Harness({
-        'GET /api/v1/index/status': json({'files': 12, 'scanned_at': '2026-12-16T10:00:00Z', 'scanning': false}),
-        'POST /api/v1/index/rescan': json({'files': 15, 'scanned_at': null, 'scanning': false}),
+        'GET /api/v1/index/status': json({
+          'files': 12,
+          'scanned_at': '2026-12-16T10:00:00Z',
+          'scanning': false
+        }),
+        'POST /api/v1/index/rescan':
+            json({'files': 15, 'scanned_at': null, 'scanning': false}),
       });
       final a = await h.api.indexStatus();
-      expect((a.files, a.scannedAt, a.scanning), (12, '2026-12-16T10:00:00Z', false));
+      expect((a.files, a.scannedAt, a.scanning),
+          (12, '2026-12-16T10:00:00Z', false));
       final b = await h.api.rescanIndex();
       expect((b.files, b.scannedAt), (15, null));
       expect(h.adapter.requests, contains('POST /api/v1/index/rescan'));
@@ -247,8 +329,18 @@ void bulkTests() {
         },
       });
       final result = await h.api.bulkDelete(2, ['a.txt', 'b.txt']);
-      expect(body, {'paths': ['a.txt', 'b.txt']});
-      expect((result.trashed, result.failed.single.path, result.failed.single.error), (1, 'b.txt', 'share is read-only'));
+      expect(body, {
+        'paths': ['a.txt', 'b.txt']
+      });
+      expect((
+        result.trashed,
+        result.failed.single.path,
+        result.failed.single.error
+      ), (
+        1,
+        'b.txt',
+        'share is read-only'
+      ));
     });
 
     test('bulk move and copy send dest_share_id and dest_dir', () async {
@@ -267,13 +359,24 @@ void bulkTests() {
         'POST /api/v1/shares/1/move': ok,
         'POST /api/v1/shares/1/copy': ok,
       });
-      final moved = await h.api.bulkMove(1, ['a.txt'], destShareId: 2, destDir: 'Dest');
-      final copied = await h.api.bulkCopy(1, ['a.txt'], destShareId: 2, destDir: 'Dest');
+      final moved =
+          await h.api.bulkMove(1, ['a.txt'], destShareId: 2, destDir: 'Dest');
+      final copied =
+          await h.api.bulkCopy(1, ['a.txt'], destShareId: 2, destDir: 'Dest');
       expect(bodies, [
-        {'paths': ['a.txt'], 'dest_share_id': 2, 'dest_dir': 'Dest'},
-        {'paths': ['a.txt'], 'dest_share_id': 2, 'dest_dir': 'Dest'},
+        {
+          'paths': ['a.txt'],
+          'dest_share_id': 2,
+          'dest_dir': 'Dest'
+        },
+        {
+          'paths': ['a.txt'],
+          'dest_share_id': 2,
+          'dest_dir': 'Dest'
+        },
       ]);
-      expect((moved.succeeded.single.from, moved.succeeded.single.to), ('a.txt', 'Dest/a.txt'));
+      expect((moved.succeeded.single.from, moved.succeeded.single.to),
+          ('a.txt', 'Dest/a.txt'));
       expect(moved.failed, isEmpty);
       expect(copied.succeeded.single.to, 'Dest/a.txt');
     });
@@ -286,8 +389,12 @@ void bulkTests() {
           return const FakeResponse(200, [80, 75, 3, 4]);
         },
       });
-      final bytes = await h.api.zipPayload(shareId: 1, paths: ['a.txt', 'Docs'], name: 'Media');
-      expect(body, {'paths': ['a.txt', 'Docs'], 'name': 'Media'});
+      final bytes = await h.api
+          .zipPayload(shareId: 1, paths: ['a.txt', 'Docs'], name: 'Media');
+      expect(body, {
+        'paths': ['a.txt', 'Docs'],
+        'name': 'Media'
+      });
       expect(bytes, [80, 75, 3, 4]);
     });
 
@@ -304,10 +411,118 @@ void bulkTests() {
 
     test('a zip error body becomes its server message', () async {
       final h = Harness({
-        'POST /api/v1/shares/1/zip': json({'error': 'selection exceeds 1 GB zip limit'}, 400),
+        'POST /api/v1/shares/1/zip':
+            json({'error': 'selection exceeds 1 GB zip limit'}, 400),
       });
-      final error = await h.api.zipPayload(shareId: 1, paths: ['big.iso']).then<Object?>((_) => null, onError: (Object e) => e);
-      expect((error as PocketNasApiException).message, 'selection exceeds 1 GB zip limit');
+      final error = await h.api
+          .zipPayload(shareId: 1, paths: ['big.iso']).then<Object?>((_) => null,
+              onError: (Object e) => e);
+      expect((error as PocketNasApiException).message,
+          'selection exceeds 1 GB zip limit');
+    });
+  });
+}
+
+void shareLinkTests() {
+  group('share links', () {
+    Map<String, Object?> linkJson(
+            {String token = 'tok1', String mode = 'download'}) =>
+        {
+          'token': token,
+          'share_id': 1,
+          'share_name': 'Media',
+          'path': 'Docs/a.txt',
+          'mode': mode,
+          'has_password': true,
+          'expires_at': '2026-03-07T10:00:00Z',
+          'downloads': 2,
+          'created_at': '2026-03-06T10:00:00Z',
+        };
+
+    test('listShareLinks parses link fields and target', () async {
+      final h = Harness({
+        'GET /api/v1/share-links': json({
+          'links': [linkJson()]
+        }),
+      });
+      final links = await h.api.listShareLinks();
+      final link = links.single;
+      expect((link.token, link.shareId, link.shareName, link.path, link.mode),
+          ('tok1', 1, 'Media', 'Docs/a.txt', 'download'));
+      expect((link.hasPassword, link.expiresAt, link.downloads, link.createdAt),
+          (true, '2026-03-07T10:00:00Z', 2, '2026-03-06T10:00:00Z'));
+      expect(link.target, 'Media/Docs/a.txt');
+      expect(link.isUpload, isFalse);
+    });
+
+    test('createShareLink sends mode, password and expiry only when provided',
+        () async {
+      final bodies = <Object?>[];
+      final h = Harness({
+        'POST /api/v1/share-links': (o) {
+          bodies.add(o.data);
+          return FakeResponse(201, linkJson());
+        },
+      });
+      final created = await h.api.createShareLink(
+          shareId: 1,
+          path: 'Docs/a.txt',
+          password: ' secret ',
+          expiresInHours: 24);
+      await h.api.createShareLink(
+          shareId: 1,
+          path: 'Docs',
+          mode: 'upload',
+          password: '   ',
+          expiresInHours: 0);
+      expect(bodies, [
+        {
+          'share_id': 1,
+          'path': 'Docs/a.txt',
+          'mode': 'download',
+          'password': 'secret',
+          'expires_in_hours': 24
+        },
+        {'share_id': 1, 'path': 'Docs', 'mode': 'upload'},
+      ]);
+      expect(created.token, 'tok1');
+    });
+
+    test(
+        'deleteShareLink calls the token path and publicLinkUrl points at the mode route',
+        () async {
+      final h = Harness({
+        'DELETE /api/v1/share-links/tok1': json({'ok': true}),
+      });
+      await h.api.deleteShareLink('tok1');
+      expect(h.adapter.requests, contains('DELETE /api/v1/share-links/tok1'));
+      const download = ShareLink(
+        token: 'tok1',
+        shareId: 1,
+        shareName: 'Media',
+        path: 'a.txt',
+        mode: 'download',
+        hasPassword: false,
+        expiresAt: null,
+        downloads: 0,
+        createdAt: '',
+      );
+      const upload = ShareLink(
+        token: 'tok2',
+        shareId: 1,
+        shareName: 'Media',
+        path: '',
+        mode: 'upload',
+        hasPassword: false,
+        expiresAt: null,
+        downloads: 0,
+        createdAt: '',
+      );
+      expect(h.api.publicLinkUrl(download),
+          'http://pocket-nas.test/api/v1/public/links/tok1/download');
+      expect(h.api.publicLinkUrl(upload),
+          'http://pocket-nas.test/api/v1/public/links/tok2/upload');
+      expect(upload.target, 'Media/(root)');
     });
   });
 }
@@ -333,7 +548,21 @@ void organizeTests() {
       });
       final items = await h.api.listFavorites();
       final item = items.single;
-      expect((item.shareId, item.shareName, item.path, item.name, item.isDir, item.size), (1, 'Media', 'Docs/budget.csv', 'budget.csv', false, 10));
+      expect((
+        item.shareId,
+        item.shareName,
+        item.path,
+        item.name,
+        item.isDir,
+        item.size
+      ), (
+        1,
+        'Media',
+        'Docs/budget.csv',
+        'budget.csv',
+        false,
+        10
+      ));
       expect(item.parentPath, 'Docs');
     });
 
@@ -366,16 +595,28 @@ void organizeTests() {
         }),
         'POST /api/v1/tags': (o) {
           bodies.add(o.data);
-          return const FakeResponse(201, {'id': 2, 'name': 'Taxes', 'color': 'emerald', 'count': 0});
+          return const FakeResponse(
+              201, {'id': 2, 'name': 'Taxes', 'color': 'emerald', 'count': 0});
         },
         'PATCH /api/v1/tags/2': (o) {
           bodies.add(o.data);
-          return const FakeResponse(200, {'id': 2, 'name': 'Bills', 'color': 'rose', 'count': 3});
+          return const FakeResponse(
+              200, {'id': 2, 'name': 'Bills', 'color': 'rose', 'count': 3});
         },
         'DELETE /api/v1/tags/2': json({'ok': true}),
       });
       final tags = await h.api.listTags();
-      expect((tags.single.id, tags.single.name, tags.single.color, tags.single.count), (1, 'Work', 'sky', 2));
+      expect((
+        tags.single.id,
+        tags.single.name,
+        tags.single.color,
+        tags.single.count
+      ), (
+        1,
+        'Work',
+        'sky',
+        2
+      ));
       final created = await h.api.createTag('Taxes', color: 'emerald');
       final updated = await h.api.updateTag(2, name: 'Bills', color: 'rose');
       await h.api.deleteTag(2);
@@ -383,7 +624,8 @@ void organizeTests() {
         {'name': 'Taxes', 'color': 'emerald'},
         {'name': 'Bills', 'color': 'rose'},
       ]);
-      expect((created.id, updated.name, updated.color, updated.count), (2, 'Bills', 'rose', 3));
+      expect((created.id, updated.name, updated.color, updated.count),
+          (2, 'Bills', 'rose', 3));
       expect(h.adapter.requests, contains('DELETE /api/v1/tags/2'));
     });
 
@@ -441,7 +683,15 @@ void organizeTests() {
       final meta = await h.api.folderMeta(shareId: 1, directory: 'Docs');
       expect(query, {'share_id': 1, 'directory': 'Docs'});
       expect(meta.favorites, {'a.txt', 'Docs'});
-      expect((meta.itemTags['a.txt']!.single.id, meta.itemTags['a.txt']!.single.name, meta.itemTags['a.txt']!.single.color), (7, 'Work', 'emerald'));
+      expect((
+        meta.itemTags['a.txt']!.single.id,
+        meta.itemTags['a.txt']!.single.name,
+        meta.itemTags['a.txt']!.single.color
+      ), (
+        7,
+        'Work',
+        'emerald'
+      ));
     });
   });
 }
@@ -453,14 +703,18 @@ void housekeepingTests() {
         'GET /api/v1/housekeeping/summary': json({
           'files': 8,
           'bytes': 5441,
-          'by_kind': [{'kind': 'video', 'files': 1, 'bytes': 5000}],
+          'by_kind': [
+            {'kind': 'video', 'files': 1, 'bytes': 5000}
+          ],
           'shares': [
             {
               'share_id': 1,
               'share_name': 'Media',
               'files': 8,
               'bytes': 5441,
-              'folders': [{'name': 'Photos', 'files': 1, 'bytes': 300}],
+              'folders': [
+                {'name': 'Photos', 'files': 1, 'bytes': 300}
+              ],
             },
           ],
         }),
@@ -468,7 +722,15 @@ void housekeepingTests() {
       final s = await h.api.storageSummary();
       expect((s.files, s.bytes), (8, 5441));
       expect((s.byKind.single.kind, s.byKind.single.bytes), ('video', 5000));
-      expect((s.shares.single.shareName, s.shares.single.folders.single.name, s.shares.single.folders.single.files), ('Media', 'Photos', 1));
+      expect((
+        s.shares.single.shareName,
+        s.shares.single.folders.single.name,
+        s.shares.single.folders.single.files
+      ), (
+        'Media',
+        'Photos',
+        1
+      ));
     });
 
     test('junk parses groups and items', () async {
@@ -479,7 +741,16 @@ void housekeepingTests() {
               'id': 'os-junk',
               'label': 'System clutter',
               'description': 'Hidden files.',
-              'items': [{'share_id': 1, 'share_name': 'Media', 'path': '.DS_Store', 'name': '.DS_Store', 'is_dir': false, 'size': 7}],
+              'items': [
+                {
+                  'share_id': 1,
+                  'share_name': 'Media',
+                  'path': '.DS_Store',
+                  'name': '.DS_Store',
+                  'is_dir': false,
+                  'size': 7
+                }
+              ],
               'total_bytes': 7,
               'truncated': true,
             },
@@ -487,8 +758,26 @@ void housekeepingTests() {
         }),
       });
       final groups = await h.api.junk();
-      expect((groups.single.id, groups.single.label, groups.single.totalBytes, groups.single.truncated), ('os-junk', 'System clutter', 7, true));
-      expect((groups.single.items.single.path, groups.single.items.single.isDir, groups.single.items.single.size), ('.DS_Store', false, 7));
+      expect((
+        groups.single.id,
+        groups.single.label,
+        groups.single.totalBytes,
+        groups.single.truncated
+      ), (
+        'os-junk',
+        'System clutter',
+        7,
+        true
+      ));
+      expect((
+        groups.single.items.single.path,
+        groups.single.items.single.isDir,
+        groups.single.items.single.size
+      ), (
+        '.DS_Store',
+        false,
+        7
+      ));
     });
 
     test('duplicates parses the report', () async {
@@ -504,22 +793,49 @@ void housekeepingTests() {
               'size': 2048,
               'wasted': 2048,
               'files': [
-                {'share_id': 1, 'share_name': 'Media', 'path': 'a/new.bin', 'name': 'new.bin', 'modified_at': '2026-05-01T00:00:00Z'},
-                {'share_id': 1, 'share_name': 'Media', 'path': 'b/old.bin', 'name': 'old.bin', 'modified_at': '2026-03-01T00:00:00Z'},
+                {
+                  'share_id': 1,
+                  'share_name': 'Media',
+                  'path': 'a/new.bin',
+                  'name': 'new.bin',
+                  'modified_at': '2026-05-01T00:00:00Z'
+                },
+                {
+                  'share_id': 1,
+                  'share_name': 'Media',
+                  'path': 'b/old.bin',
+                  'name': 'old.bin',
+                  'modified_at': '2026-03-01T00:00:00Z'
+                },
               ],
             },
           ],
         }),
       });
       final r = await h.api.duplicates();
-      expect((r.scanning, r.done, r.total, r.scannedAt, r.wastedBytes), (true, 3, 10, null, 2048));
-      expect((r.groups.single.size, r.groups.single.wasted, r.groups.single.files.length, r.groups.single.files.first.name), (2048, 2048, 2, 'new.bin'));
+      expect((r.scanning, r.done, r.total, r.scannedAt, r.wastedBytes),
+          (true, 3, 10, null, 2048));
+      expect((
+        r.groups.single.size,
+        r.groups.single.wasted,
+        r.groups.single.files.length,
+        r.groups.single.files.first.name
+      ), (
+        2048,
+        2048,
+        2,
+        'new.bin'
+      ));
     });
 
     test('startDuplicateScan posts', () async {
-      final h = Harness({'POST /api/v1/housekeeping/duplicates/scan': json({'scanning': true}, 202)});
+      final h = Harness({
+        'POST /api/v1/housekeeping/duplicates/scan':
+            json({'scanning': true}, 202)
+      });
       await h.api.startDuplicateScan();
-      expect(h.adapter.requests, contains('POST /api/v1/housekeeping/duplicates/scan'));
+      expect(h.adapter.requests,
+          contains('POST /api/v1/housekeeping/duplicates/scan'));
     });
 
     test('cleanItems sends the items and parses the result', () async {
@@ -529,18 +845,31 @@ void housekeepingTests() {
           body = o.data;
           return const FakeResponse(200, {
             'trashed': 1,
-            'failed': [{'share_id': 1, 'path': 'x', 'error': 'not found'}],
+            'failed': [
+              {'share_id': 1, 'path': 'x', 'error': 'not found'}
+            ],
           });
         },
       });
-      final r = await h.api.cleanItems([(shareId: 1, path: 'a.jpg'), (shareId: 2, path: 'x')]);
+      final r = await h.api
+          .cleanItems([(shareId: 1, path: 'a.jpg'), (shareId: 2, path: 'x')]);
       expect(body, {
         'items': [
           {'share_id': 1, 'path': 'a.jpg'},
           {'share_id': 2, 'path': 'x'},
         ],
       });
-      expect((r.trashed, r.failed.single.path, r.failed.single.error, r.failed.single.shareId), (1, 'x', 'not found', 1));
+      expect((
+        r.trashed,
+        r.failed.single.path,
+        r.failed.single.error,
+        r.failed.single.shareId
+      ), (
+        1,
+        'x',
+        'not found',
+        1
+      ));
     });
 
     test('search can sort, set a minimum size and a before date', () async {
@@ -557,7 +886,8 @@ void housekeepingTests() {
       expect(seen, isEmpty, reason: 'the default sort is not sent');
     });
 
-    test('cleanItems can allow a non-empty folder for chosen items only', () async {
+    test('cleanItems can allow a non-empty folder for chosen items only',
+        () async {
       Object? body;
       final h = Harness({
         'POST /api/v1/housekeeping/clean': (RequestOptions o) {
@@ -565,7 +895,9 @@ void housekeepingTests() {
           return const FakeResponse(200, {'trashed': 2, 'failed': []});
         },
       });
-      await h.api.cleanItems([(shareId: 1, path: '__MACOSX'), (shareId: 1, path: 'a.jpg')], allowNonEmpty: {'1:__MACOSX'});
+      await h.api.cleanItems(
+          [(shareId: 1, path: '__MACOSX'), (shareId: 1, path: 'a.jpg')],
+          allowNonEmpty: {'1:__MACOSX'});
       expect(body, {
         'items': [
           {'share_id': 1, 'path': '__MACOSX', 'allow_non_empty': true},
@@ -575,9 +907,14 @@ void housekeepingTests() {
     });
 
     test('a failed clean becomes PocketNasApiException', () async {
-      final h = Harness({'POST /api/v1/housekeeping/clean': json({'error': 'send between 1 and 500 items'}, 400)});
-      final error = await h.api.cleanItems([]).then<Object?>((_) => null, onError: (Object e) => e);
-      expect((error as PocketNasApiException).message, 'send between 1 and 500 items');
+      final h = Harness({
+        'POST /api/v1/housekeeping/clean':
+            json({'error': 'send between 1 and 500 items'}, 400)
+      });
+      final error = await h.api
+          .cleanItems([]).then<Object?>((_) => null, onError: (Object e) => e);
+      expect((error as PocketNasApiException).message,
+          'send between 1 and 500 items');
     });
   });
 }
