@@ -16,6 +16,8 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
+import '../widgets/tag_dot.dart';
+import 'favorites_screen.dart';
 import 'folder_picker_screen.dart';
 import 'housekeeping_screen.dart';
 import 'search_screen.dart';
@@ -51,6 +53,8 @@ class _FilesScreenState extends State<FilesScreen> {
   PocketNasShare? _share;
   String _path = '';
   List<FileEntry> _entries = [];
+  Set<String> _favoritePaths = {};
+  Map<String, List<ItemTag>> _itemTags = {};
   Set<String> _selected = {};
   bool _busy = false;
   bool _loading = true;
@@ -71,8 +75,7 @@ class _FilesScreenState extends State<FilesScreen> {
     super.dispose();
   }
 
-  bool get _canMutate =>
-      _share != null && _share!.writable && _share!.online;
+  bool get _canMutate => _share != null && _share!.writable && _share!.online;
 
   Future<void> _loadShares() async {
     setState(() {
@@ -114,8 +117,17 @@ class _FilesScreenState extends State<FilesScreen> {
     });
     try {
       final result = await widget.api.listFiles(share.id, path: _path);
+      FolderMeta? meta;
+      try {
+        meta = await widget.api.folderMeta(shareId: share.id, directory: _path);
+      } catch (_) {
+        // Older servers and tests without metadata still browse fine.
+      }
+      if (!mounted) return;
       setState(() {
         _entries = result.entries;
+        _favoritePaths = meta?.favorites ?? {};
+        _itemTags = meta?.itemTags ?? {};
         _loading = false;
         _stagger = true;
       });
@@ -139,7 +151,8 @@ class _FilesScreenState extends State<FilesScreen> {
     }
     if (isImageName(entry.name)) {
       try {
-        final bytes = await widget.api.fetchPreview(shareId: _share!.id, path: entry.path);
+        final bytes = await widget.api
+            .fetchPreview(shareId: _share!.id, path: entry.path);
         if (!mounted) {
           return;
         }
@@ -152,7 +165,9 @@ class _FilesScreenState extends State<FilesScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Image.memory(bytes, fit: BoxFit.contain),
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Close')),
               ],
             ),
           ),
@@ -161,7 +176,8 @@ class _FilesScreenState extends State<FilesScreen> {
         if (!mounted) {
           return;
         }
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
       return;
     }
@@ -185,7 +201,8 @@ class _FilesScreenState extends State<FilesScreen> {
 
   Future<void> _openSearch() async {
     final result = await Navigator.of(context).push<SearchResult>(
-      MaterialPageRoute<SearchResult>(builder: (_) => SearchScreen(api: widget.api)),
+      MaterialPageRoute<SearchResult>(
+          builder: (_) => SearchScreen(api: widget.api)),
     );
     if (result == null || !mounted) return;
     final share = _shares.where((s) => s.id == result.shareId).firstOrNull;
@@ -212,7 +229,8 @@ class _FilesScreenState extends State<FilesScreen> {
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          _crumb(_share?.name ?? 'Files', current: _path.isEmpty, onTap: () => _openCrumb('')),
+          _crumb(_share?.name ?? 'Files',
+              current: _path.isEmpty, onTap: () => _openCrumb('')),
           for (var i = 0; i < parts.length; i++) ...[
             Icon(Icons.chevron_right_rounded, size: 18, color: palette.muted),
             _crumb(
@@ -226,11 +244,13 @@ class _FilesScreenState extends State<FilesScreen> {
     );
   }
 
-  Widget _crumb(String label, {required bool current, required VoidCallback onTap}) {
+  Widget _crumb(String label,
+      {required bool current, required VoidCallback onTap}) {
     final palette = PocketNasScope.of(context);
     return Material(
       color: current ? palette.accentSoft : palette.surface,
-      shape: StadiumBorder(side: BorderSide(color: current ? Colors.transparent : palette.line)),
+      shape: StadiumBorder(
+          side: BorderSide(color: current ? Colors.transparent : palette.line)),
       child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: onTap,
@@ -257,36 +277,76 @@ class _FilesScreenState extends State<FilesScreen> {
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Row(
-                children: [
-                  Icon(kindIcon(fileKindOf(entry.name, isDir: entry.isDir)), color: kindColor(fileKindOf(entry.name, isDir: entry.isDir))),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
-                ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Row(
+                  children: [
+                    Icon(kindIcon(fileKindOf(entry.name, isDir: entry.isDir)),
+                        color: kindColor(
+                            fileKindOf(entry.name, isDir: entry.isDir))),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Text(entry.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w700))),
+                  ],
+                ),
               ),
-            ),
-            if (!entry.isDir)
-              ListTile(leading: const Icon(Icons.download_rounded), title: const Text('Download'), onTap: () => Navigator.pop(ctx, 'download')),
-            ListTile(leading: const Icon(Icons.folder_zip_outlined), title: const Text('Download ZIP'), onTap: () => Navigator.pop(ctx, 'zip')),
-            if (_canMutate)
-              ListTile(leading: const Icon(Icons.drive_file_move_outline), title: const Text('Move'), onTap: () => Navigator.pop(ctx, 'move')),
-            if (_share?.online ?? false)
-              ListTile(leading: const Icon(Icons.copy_outlined), title: const Text('Copy'), onTap: () => Navigator.pop(ctx, 'copy')),
-            if (_canMutate)
-              ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename'), onTap: () => Navigator.pop(ctx, 'rename')),
-            if (_canMutate)
+              if (!entry.isDir)
+                ListTile(
+                    leading: const Icon(Icons.download_rounded),
+                    title: const Text('Download'),
+                    onTap: () => Navigator.pop(ctx, 'download')),
               ListTile(
-                leading: Icon(Icons.delete_outline, color: palette.danger),
-                title: Text('Delete', style: TextStyle(color: palette.danger)),
-                onTap: () => Navigator.pop(ctx, 'delete'),
+                  leading: const Icon(Icons.folder_zip_outlined),
+                  title: const Text('Download ZIP'),
+                  onTap: () => Navigator.pop(ctx, 'zip')),
+              ListTile(
+                leading: Icon(_favoritePaths.contains(entry.path)
+                    ? Icons.star_rounded
+                    : Icons.star_border_rounded),
+                title: Text(
+                    _favoritePaths.contains(entry.path) ? 'Unstar' : 'Star'),
+                onTap: () => Navigator.pop(ctx,
+                    _favoritePaths.contains(entry.path) ? 'unstar' : 'star'),
               ),
-          ],
+              ListTile(
+                leading: const Icon(Icons.sell_outlined),
+                title: const Text('Tags'),
+                onTap: () => Navigator.pop(ctx, 'tags'),
+              ),
+              if (_canMutate)
+                ListTile(
+                    leading: const Icon(Icons.drive_file_move_outline),
+                    title: const Text('Move'),
+                    onTap: () => Navigator.pop(ctx, 'move')),
+              if (_share?.online ?? false)
+                ListTile(
+                    leading: const Icon(Icons.copy_outlined),
+                    title: const Text('Copy'),
+                    onTap: () => Navigator.pop(ctx, 'copy')),
+              if (_canMutate)
+                ListTile(
+                    leading: const Icon(Icons.edit_outlined),
+                    title: const Text('Rename'),
+                    onTap: () => Navigator.pop(ctx, 'rename')),
+              if (_canMutate)
+                ListTile(
+                  leading: Icon(Icons.delete_outline, color: palette.danger),
+                  title:
+                      Text('Delete', style: TextStyle(color: palette.danger)),
+                  onTap: () => Navigator.pop(ctx, 'delete'),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -295,6 +355,12 @@ class _FilesScreenState extends State<FilesScreen> {
         await _download(entry);
       case 'zip':
         await _zipPaths([entry.path], baseName: entry.name);
+      case 'star':
+        await _setFavorite([entry.path], star: true);
+      case 'unstar':
+        await _setFavorite([entry.path], star: false);
+      case 'tags':
+        await _showTagPicker([entry.path]);
       case 'move':
         await _moveOrCopy(copy: false, paths: [entry.path]);
       case 'copy':
@@ -394,25 +460,33 @@ class _FilesScreenState extends State<FilesScreen> {
     setState(() => _busy = true);
     try {
       final dir = await _saveDirectory();
-      final cleaned = baseName.trim().isEmpty ? 'pocket-nas-files' : baseName.trim();
-      final filename = cleaned.toLowerCase().endsWith('.zip') ? cleaned : '$cleaned.zip';
+      final cleaned =
+          baseName.trim().isEmpty ? 'pocket-nas-files' : baseName.trim();
+      final filename =
+          cleaned.toLowerCase().endsWith('.zip') ? cleaned : '$cleaned.zip';
       final savePath = p.join(dir.path, filename);
-      final bytes = await widget.api.zipPayload(shareId: _share!.id, paths: paths, name: cleaned);
-      final writer = widget.writeBytes ?? (String path, List<int> data) => File(path).writeAsBytes(data, flush: true);
+      final bytes = await widget.api
+          .zipPayload(shareId: _share!.id, paths: paths, name: cleaned);
+      final writer = widget.writeBytes ??
+          (String path, List<int> data) =>
+              File(path).writeAsBytes(data, flush: true);
       await writer(savePath, bytes);
       if (!mounted) return;
       setState(() => _selected = {});
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved zip to $savePath')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Saved zip to $savePath')));
     } on PocketNasApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _moveOrCopy({required bool copy, required List<String> paths}) async {
+  Future<void> _moveOrCopy(
+      {required bool copy, required List<String> paths}) async {
     final share = _share;
     if (share == null || paths.isEmpty) return;
     if (!copy && !_canMutate) return;
@@ -429,8 +503,10 @@ class _FilesScreenState extends State<FilesScreen> {
     setState(() => _busy = true);
     try {
       final result = copy
-          ? await widget.api.bulkCopy(share.id, paths, destShareId: picked.shareId, destDir: picked.path)
-          : await widget.api.bulkMove(share.id, paths, destShareId: picked.shareId, destDir: picked.path);
+          ? await widget.api.bulkCopy(share.id, paths,
+              destShareId: picked.shareId, destDir: picked.path)
+          : await widget.api.bulkMove(share.id, paths,
+              destShareId: picked.shareId, destDir: picked.path);
       if (!mounted) return;
       final verb = copy ? 'Copied' : 'Moved';
       final count = result.succeeded.length;
@@ -438,11 +514,13 @@ class _FilesScreenState extends State<FilesScreen> {
       final message = failed.isEmpty
           ? '$verb $count ${count == 1 ? 'item' : 'items'}.'
           : '$verb $count ${count == 1 ? 'item' : 'items'}; ${failed.length} failed: ${failed.first.error}';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
       await _loadFiles();
     } on PocketNasApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -455,7 +533,8 @@ class _FilesScreenState extends State<FilesScreen> {
     final ok = await confirmAction(
       context,
       title: 'Delete',
-      message: 'Delete ${paths.length == 1 ? '“${paths.first}”' : '${paths.length} items'}?',
+      message:
+          'Delete ${paths.length == 1 ? '“${paths.first}”' : '${paths.length} items'}?',
       confirmLabel: 'Delete',
     );
     if (!ok || !mounted) return;
@@ -466,11 +545,13 @@ class _FilesScreenState extends State<FilesScreen> {
       final message = result.failed.isEmpty
           ? 'Moved ${result.trashed} ${result.trashed == 1 ? 'item' : 'items'} to trash.'
           : 'Moved ${result.trashed} to trash; ${result.failed.length} failed: ${result.failed.first.error}';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
       await _loadFiles();
     } on PocketNasApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -482,6 +563,155 @@ class _FilesScreenState extends State<FilesScreen> {
       _selected = {..._selected};
       if (!_selected.remove(path)) _selected.add(path);
     });
+  }
+
+  Future<void> _openFavorites() async {
+    final result = await Navigator.of(context).push<FavoriteItem>(
+      MaterialPageRoute<FavoriteItem>(
+          builder: (_) => FavoritesScreen(api: widget.api)),
+    );
+    if (!mounted) return;
+    if (result != null) {
+      final share = _shares.where((s) => s.id == result.shareId).firstOrNull;
+      if (share != null) {
+        setState(() {
+          _share = share;
+          _path = result.isDir ? result.path : result.parentPath;
+        });
+      }
+    }
+    await _loadFiles();
+  }
+
+  Future<void> _setFavorite(List<String> paths, {required bool star}) async {
+    final share = _share;
+    if (share == null || paths.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      for (final path in paths) {
+        if (star) {
+          await widget.api.addFavorite(share.id, path);
+        } else {
+          await widget.api.removeFavorite(share.id, path);
+        }
+      }
+      if (!mounted) return;
+      final count = paths.length;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(
+                '${star ? 'Starred' : 'Unstarred'} $count ${count == 1 ? 'item' : 'items'}.')),
+      );
+      await _loadFiles();
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showTagPicker(List<String> paths) async {
+    final share = _share;
+    if (share == null || paths.isEmpty) return;
+    final palette = PocketNasScope.of(context);
+    List<Tag> tags;
+    try {
+      tags = await widget.api.listTags();
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final chosen = await showModalBottomSheet<Tag>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text('Tags',
+                      style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: palette.text)),
+                ),
+                if (tags.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                    child: Text(
+                      'No tags yet. Create one in Favorites & tags.',
+                      style: TextStyle(color: palette.muted),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final tag in tags)
+                          ListTile(
+                            leading: TagDot(color: tag.color, size: 14),
+                            title: Text(tag.name),
+                            trailing: paths.every((p) =>
+                                    (_itemTags[p] ?? const <ItemTag>[])
+                                        .any((t) => t.id == tag.id))
+                                ? const Icon(Icons.check_rounded)
+                                : null,
+                            onTap: () => Navigator.pop(ctx, tag),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (chosen == null || !mounted) return;
+    final allTagged = paths.every((p) =>
+        (_itemTags[p] ?? const <ItemTag>[]).any((t) => t.id == chosen.id));
+    setState(() => _busy = true);
+    try {
+      for (final path in paths) {
+        if (allTagged) {
+          await widget.api.removeTagItem(chosen.id, share.id, path);
+        } else {
+          await widget.api.addTagItem(chosen.id, share.id, path);
+        }
+      }
+      if (!mounted) return;
+      final count = paths.length;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            allTagged
+                ? 'Removed tag “${chosen.name}” from $count ${count == 1 ? 'item' : 'items'}.'
+                : 'Tagged $count ${count == 1 ? 'item' : 'items'} with “${chosen.name}”.',
+          ),
+        ),
+      );
+      await _loadFiles();
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _mkdir() async {
@@ -521,9 +751,7 @@ class _FilesScreenState extends State<FilesScreen> {
     }
     final slash = entry.path.lastIndexOf('/');
     final parent = slash < 0 ? '' : entry.path.substring(0, slash);
-    final to = parent.isEmpty
-        ? newName.trim()
-        : '$parent/${newName.trim()}';
+    final to = parent.isEmpty ? newName.trim() : '$parent/${newName.trim()}';
     try {
       await widget.api.rename(_share!.id, entry.path, to);
       await _loadFiles();
@@ -584,10 +812,14 @@ class _FilesScreenState extends State<FilesScreen> {
                     showCheckmark: false,
                     selectedColor: palette.accent,
                     backgroundColor: palette.surface,
-                    side: BorderSide(color: share?.id == s.id ? Colors.transparent : palette.line),
+                    side: BorderSide(
+                        color: share?.id == s.id
+                            ? Colors.transparent
+                            : palette.line),
                     shape: const StadiumBorder(),
                     labelStyle: TextStyle(
-                      color: share?.id == s.id ? palette.onAccent : palette.text,
+                      color:
+                          share?.id == s.id ? palette.onAccent : palette.text,
                       fontWeight: FontWeight.w600,
                     ),
                     onSelected: (_) async {
@@ -607,23 +839,39 @@ class _FilesScreenState extends State<FilesScreen> {
           child: Row(
             children: [
               const Spacer(),
-              IconButton(tooltip: 'Search', onPressed: _openSearch, icon: const Icon(Icons.search_rounded)),
+              IconButton(
+                  tooltip: 'Favorites',
+                  onPressed: _openFavorites,
+                  icon: const Icon(Icons.star_border_rounded)),
+              IconButton(
+                  tooltip: 'Search',
+                  onPressed: _openSearch,
+                  icon: const Icon(Icons.search_rounded)),
               IconButton(
                 tooltip: 'Tidy up',
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HousekeepingScreen(api: widget.api))),
+                onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => HousekeepingScreen(api: widget.api))),
                 icon: const Icon(Icons.cleaning_services_outlined),
               ),
               IconButton(
                 tooltip: 'Trash',
                 onPressed: () async {
-                  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TrashScreen(api: widget.api)));
+                  await Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => TrashScreen(api: widget.api)));
                   if (mounted) await _loadFiles();
                 },
                 icon: const Icon(Icons.delete_outline),
               ),
               if (_canMutate) ...[
-                IconButton(tooltip: 'Upload', onPressed: _upload, icon: const Icon(Icons.upload_file)),
-                IconButton(tooltip: 'New folder', onPressed: _mkdir, icon: const Icon(Icons.create_new_folder_outlined)),
+                IconButton(
+                    tooltip: 'Upload',
+                    onPressed: _upload,
+                    icon: const Icon(Icons.upload_file)),
+                IconButton(
+                    tooltip: 'New folder',
+                    onPressed: _mkdir,
+                    icon: const Icon(Icons.create_new_folder_outlined)),
               ],
             ],
           ),
@@ -632,30 +880,43 @@ class _FilesScreenState extends State<FilesScreen> {
         if (share != null && !share.online)
           Padding(
             padding: const EdgeInsets.all(8),
-            child: Text('This share is offline. File changes are disabled.', style: TextStyle(color: palette.danger)),
+            child: Text('This share is offline. File changes are disabled.',
+                style: TextStyle(color: palette.danger)),
           ),
         if (share != null && !share.writable)
           Padding(
             padding: const EdgeInsets.all(8),
-            child: Text('This share is read-only.', style: TextStyle(color: palette.muted)),
+            child: Text('This share is read-only.',
+                style: TextStyle(color: palette.muted)),
           ),
         Expanded(
           child: _loading
               ? _loadingGrid()
               : _error != null
-                  ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)))
+                  ? Center(
+                      child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(_error!, textAlign: TextAlign.center)))
                   : _entries.isEmpty
-                      ? const Center(child: SingleChildScrollView(child: EmptyState(kind: EmptyKind.folder, message: 'This folder is empty.')))
+                      ? const Center(
+                          child: SingleChildScrollView(
+                              child: EmptyState(
+                                  kind: EmptyKind.folder,
+                                  message: 'This folder is empty.')))
                       : GridView.builder(
                           padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                          gridDelegate:
+                              const SliverGridDelegateWithMaxCrossAxisExtent(
                             maxCrossAxisExtent: 180,
                             mainAxisSpacing: 12,
                             crossAxisSpacing: 12,
                             childAspectRatio: 0.78,
                           ),
                           itemCount: _entries.length,
-                          itemBuilder: (context, i) => StaggerIn(index: math.min(i, 8), enabled: _stagger, child: _card(_entries[i])),
+                          itemBuilder: (context, i) => StaggerIn(
+                              index: math.min(i, 8),
+                              enabled: _stagger,
+                              child: _card(_entries[i])),
                         ),
         ),
         if (_selected.isNotEmpty) _selectionBar(palette),
@@ -672,52 +933,80 @@ class _FilesScreenState extends State<FilesScreen> {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: Text(
-                  '$count selected',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Download ZIP',
-                        onPressed: _busy ? null : () => _zipPaths(paths, baseName: _share?.name ?? 'pocket-nas-files'),
-                        icon: const Icon(Icons.folder_zip_outlined),
-                      ),
-                      if (_canMutate)
-                        IconButton(
-                          tooltip: 'Move',
-                          onPressed: _busy ? null : () => _moveOrCopy(copy: false, paths: paths),
-                          icon: const Icon(Icons.drive_file_move_outline),
-                        ),
-                      if (_share?.online ?? false)
-                        IconButton(
-                          tooltip: 'Copy',
-                          onPressed: _busy ? null : () => _moveOrCopy(copy: true, paths: paths),
-                          icon: const Icon(Icons.copy_outlined),
-                        ),
-                      if (_canMutate)
-                        IconButton(
-                          tooltip: 'Delete selected',
-                          onPressed: _busy ? null : _bulkDelete,
-                          color: palette.danger,
-                          icon: const Icon(Icons.delete_outline),
-                        ),
-                      TextButton(
-                        onPressed: _busy ? null : () => setState(() => _selected = {}),
-                        child: const Text('Clear'),
-                      ),
-                    ],
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$count selected',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
+                  TextButton(
+                    onPressed:
+                        _busy ? null : () => setState(() => _selected = {}),
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Download ZIP',
+                      onPressed: _busy
+                          ? null
+                          : () => _zipPaths(paths,
+                              baseName: _share?.name ?? 'pocket-nas-files'),
+                      icon: const Icon(Icons.folder_zip_outlined),
+                    ),
+                    IconButton(
+                      tooltip: paths.every(_favoritePaths.contains)
+                          ? 'Unstar selected'
+                          : 'Star selected',
+                      onPressed: _busy
+                          ? null
+                          : () => _setFavorite(paths,
+                              star: !paths.every(_favoritePaths.contains)),
+                      icon: Icon(paths.every(_favoritePaths.contains)
+                          ? Icons.star_rounded
+                          : Icons.star_border_rounded),
+                    ),
+                    IconButton(
+                      tooltip: 'Tag selected',
+                      onPressed: _busy ? null : () => _showTagPicker(paths),
+                      icon: const Icon(Icons.sell_outlined),
+                    ),
+                    if (_canMutate)
+                      IconButton(
+                        tooltip: 'Move',
+                        onPressed: _busy
+                            ? null
+                            : () => _moveOrCopy(copy: false, paths: paths),
+                        icon: const Icon(Icons.drive_file_move_outline),
+                      ),
+                    if (_share?.online ?? false)
+                      IconButton(
+                        tooltip: 'Copy',
+                        onPressed: _busy
+                            ? null
+                            : () => _moveOrCopy(copy: true, paths: paths),
+                        icon: const Icon(Icons.copy_outlined),
+                      ),
+                    if (_canMutate)
+                      IconButton(
+                        tooltip: 'Delete selected',
+                        onPressed: _busy ? null : _bulkDelete,
+                        color: palette.danger,
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -752,7 +1041,9 @@ class _FilesScreenState extends State<FilesScreen> {
             decoration: BoxDecoration(
               color: palette.surface,
               borderRadius: BorderRadius.circular(PocketNasRadius.md),
-              border: Border.all(color: selected ? palette.accent : palette.line, width: selected ? 1.5 : 1),
+              border: Border.all(
+                  color: selected ? palette.accent : palette.line,
+                  width: selected ? 1.5 : 1),
               boxShadow: palette.shadow,
             ),
             clipBehavior: Clip.antiAlias,
@@ -760,13 +1051,22 @@ class _FilesScreenState extends State<FilesScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: FileThumb(key: ValueKey(entry.path), api: widget.api, shareId: _share!.id, entry: entry),
+                  child: FileThumb(
+                      key: ValueKey(entry.path),
+                      api: widget.api,
+                      shareId: _share!.id,
+                      entry: entry),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(10, 8, 0, 8),
                   child: Row(
                     children: [
-                      Expanded(child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+                      Expanded(
+                          child: Text(entry.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600))),
                       IconButton(
                         tooltip: 'Actions for ${entry.name}',
                         visualDensity: VisualDensity.compact,
@@ -786,7 +1086,8 @@ class _FilesScreenState extends State<FilesScreen> {
           child: Tooltip(
             message: 'Select ${entry.name}',
             child: Container(
-              decoration: BoxDecoration(color: palette.surface, shape: BoxShape.circle),
+              decoration:
+                  BoxDecoration(color: palette.surface, shape: BoxShape.circle),
               child: Checkbox(
                 value: selected,
                 onChanged: (_) => _toggleSelected(entry.path),
@@ -796,6 +1097,37 @@ class _FilesScreenState extends State<FilesScreen> {
             ),
           ),
         ),
+        if (_favoritePaths.contains(entry.path))
+          const Positioned(
+            right: 6,
+            top: 6,
+            child: Tooltip(
+              message: 'Starred',
+              child:
+                  Icon(Icons.star_rounded, size: 18, color: Color(0xFFF59E0B)),
+            ),
+          ),
+        if ((_itemTags[entry.path] ?? const <ItemTag>[]).isNotEmpty)
+          Positioned(
+            right: 8,
+            top: 30,
+            child: Tooltip(
+              message: (_itemTags[entry.path] ?? const <ItemTag>[])
+                  .map((t) => t.name)
+                  .join(', '),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final tag
+                      in (_itemTags[entry.path] ?? const <ItemTag>[]).take(3))
+                    Padding(
+                      padding: const EdgeInsets.only(left: 3),
+                      child: TagDot(color: tag.color, size: 8),
+                    ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }

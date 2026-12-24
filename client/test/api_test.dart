@@ -11,6 +11,7 @@ void main() {
   searchTests();
   housekeepingTests();
   bulkTests();
+  organizeTests();
   group('lockoutMessage', () {
     test('matches the web wording', () {
       expect(lockoutMessage(0), 'Too many attempts. Try again in a minute.');
@@ -307,6 +308,140 @@ void bulkTests() {
       });
       final error = await h.api.zipPayload(shareId: 1, paths: ['big.iso']).then<Object?>((_) => null, onError: (Object e) => e);
       expect((error as PocketNasApiException).message, 'selection exceeds 1 GB zip limit');
+    });
+  });
+}
+
+void organizeTests() {
+  group('favorites and tags', () {
+    test('listFavorites parses items and their parent folder', () async {
+      final h = Harness({
+        'GET /api/v1/favorites': json({
+          'items': [
+            {
+              'share_id': 1,
+              'share_name': 'Media',
+              'path': 'Docs/budget.csv',
+              'name': 'budget.csv',
+              'is_dir': false,
+              'size': 10,
+              'modified_at': '2026-03-05T10:00:00Z',
+              'created_at': '2026-03-06T10:00:00Z',
+            },
+          ],
+        }),
+      });
+      final items = await h.api.listFavorites();
+      final item = items.single;
+      expect((item.shareId, item.shareName, item.path, item.name, item.isDir, item.size), (1, 'Media', 'Docs/budget.csv', 'budget.csv', false, 10));
+      expect(item.parentPath, 'Docs');
+    });
+
+    test('favorite add and remove send share_id and path', () async {
+      Object? body;
+      Map<String, dynamic>? query;
+      final h = Harness({
+        'POST /api/v1/favorites': (o) {
+          body = o.data;
+          return const FakeResponse(200, {'ok': true});
+        },
+        'DELETE /api/v1/favorites': (o) {
+          query = o.queryParameters;
+          return const FakeResponse(200, {'ok': true});
+        },
+      });
+      await h.api.addFavorite(2, 'a.txt');
+      await h.api.removeFavorite(2, 'a.txt');
+      expect(body, {'share_id': 2, 'path': 'a.txt'});
+      expect(query, {'share_id': 2, 'path': 'a.txt'});
+    });
+
+    test('tags list, create, update and delete', () async {
+      final bodies = <Object?>[];
+      final h = Harness({
+        'GET /api/v1/tags': json({
+          'tags': [
+            {'id': 1, 'name': 'Work', 'color': 'sky', 'count': 2},
+          ],
+        }),
+        'POST /api/v1/tags': (o) {
+          bodies.add(o.data);
+          return const FakeResponse(201, {'id': 2, 'name': 'Taxes', 'color': 'emerald', 'count': 0});
+        },
+        'PATCH /api/v1/tags/2': (o) {
+          bodies.add(o.data);
+          return const FakeResponse(200, {'id': 2, 'name': 'Bills', 'color': 'rose', 'count': 3});
+        },
+        'DELETE /api/v1/tags/2': json({'ok': true}),
+      });
+      final tags = await h.api.listTags();
+      expect((tags.single.id, tags.single.name, tags.single.color, tags.single.count), (1, 'Work', 'sky', 2));
+      final created = await h.api.createTag('Taxes', color: 'emerald');
+      final updated = await h.api.updateTag(2, name: 'Bills', color: 'rose');
+      await h.api.deleteTag(2);
+      expect(bodies, [
+        {'name': 'Taxes', 'color': 'emerald'},
+        {'name': 'Bills', 'color': 'rose'},
+      ]);
+      expect((created.id, updated.name, updated.color, updated.count), (2, 'Bills', 'rose', 3));
+      expect(h.adapter.requests, contains('DELETE /api/v1/tags/2'));
+    });
+
+    test('tag items list, add and remove', () async {
+      Object? body;
+      Map<String, dynamic>? query;
+      final h = Harness({
+        'GET /api/v1/tags/7/items': json({
+          'tag': {'id': 7, 'name': 'Work', 'color': 'emerald', 'count': 1},
+          'items': [
+            {
+              'share_id': 1,
+              'share_name': 'Media',
+              'path': 'a.txt',
+              'name': 'a.txt',
+              'is_dir': false,
+              'size': 5,
+              'modified_at': '2026-03-05T10:00:00Z',
+              'created_at': '2026-03-06T10:00:00Z',
+            },
+          ],
+        }),
+        'POST /api/v1/tags/7/items': (o) {
+          body = o.data;
+          return const FakeResponse(200, {'ok': true});
+        },
+        'DELETE /api/v1/tags/7/items': (o) {
+          query = o.queryParameters;
+          return const FakeResponse(200, {'ok': true});
+        },
+      });
+      final result = await h.api.listTagItems(7);
+      await h.api.addTagItem(7, 1, 'a.txt');
+      await h.api.removeTagItem(7, 1, 'a.txt');
+      expect((result.tag.name, result.items.single.name), ('Work', 'a.txt'));
+      expect(body, {'share_id': 1, 'path': 'a.txt'});
+      expect(query, {'share_id': 1, 'path': 'a.txt'});
+    });
+
+    test('folderMeta parses favorites and item tags', () async {
+      Map<String, dynamic>? query;
+      final h = Harness({
+        'GET /api/v1/organize/folder': (o) {
+          query = o.queryParameters;
+          return const FakeResponse(200, {
+            'favorites': ['a.txt', 'Docs'],
+            'item_tags': {
+              'a.txt': [
+                {'id': 7, 'name': 'Work', 'color': 'emerald'},
+              ],
+            },
+          });
+        },
+      });
+      final meta = await h.api.folderMeta(shareId: 1, directory: 'Docs');
+      expect(query, {'share_id': 1, 'directory': 'Docs'});
+      expect(meta.favorites, {'a.txt', 'Docs'});
+      expect((meta.itemTags['a.txt']!.single.id, meta.itemTags['a.txt']!.single.name, meta.itemTags['a.txt']!.single.color), (7, 'Work', 'emerald'));
     });
   });
 }

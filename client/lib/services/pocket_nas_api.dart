@@ -444,6 +444,128 @@ class PocketNasApi {
     return PocketNasApiException.fromDio(e);
   }
 
+  Future<List<FavoriteItem>> listFavorites() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/favorites');
+      return (response.data!['items'] as List<dynamic>).map((e) => FavoriteItem.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> addFavorite(int shareId, String path) async {
+    try {
+      await _dio.post<void>(
+        '$baseUrl/api/v1/favorites',
+        data: {'share_id': shareId, 'path': path},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> removeFavorite(int shareId, String path) async {
+    try {
+      await _dio.delete<void>(
+        '$baseUrl/api/v1/favorites',
+        queryParameters: {'share_id': shareId, 'path': path},
+      );
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<List<Tag>> listTags() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/tags');
+      return (response.data!['tags'] as List<dynamic>).map((e) => Tag.fromJson(e as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<Tag> createTag(String name, {String color = 'cobalt'}) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/tags',
+        data: {'name': name, 'color': color},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return Tag.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<Tag> updateTag(int id, {String? name, String? color}) async {
+    try {
+      final response = await _dio.patch<Map<String, dynamic>>(
+        '$baseUrl/api/v1/tags/$id',
+        data: {
+          if (name != null) 'name': name,
+          if (color != null) 'color': color,
+        },
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return Tag.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> deleteTag(int id) async {
+    try {
+      await _dio.delete<void>('$baseUrl/api/v1/tags/$id');
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<TagItems> listTagItems(int id) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/tags/$id/items');
+      return TagItems.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> addTagItem(int tagId, int shareId, String path) async {
+    try {
+      await _dio.post<void>(
+        '$baseUrl/api/v1/tags/$tagId/items',
+        data: {'share_id': shareId, 'path': path},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> removeTagItem(int tagId, int shareId, String path) async {
+    try {
+      await _dio.delete<void>(
+        '$baseUrl/api/v1/tags/$tagId/items',
+        queryParameters: {'share_id': shareId, 'path': path},
+      );
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<FolderMeta> folderMeta({required int shareId, String directory = ''}) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/organize/folder',
+        queryParameters: {'share_id': shareId, 'directory': directory},
+      );
+      return FolderMeta.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
   Future<List<SessionInfo>> listSessions() async {
     try {
       final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/sessions');

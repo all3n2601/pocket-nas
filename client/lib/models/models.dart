@@ -598,3 +598,101 @@ class BulkTransferResult {
   final List<TransferSuccess> succeeded;
   final List<PathFailure> failed;
 }
+
+class FavoriteItem {
+  const FavoriteItem({
+    required this.shareId,
+    required this.shareName,
+    required this.path,
+    required this.name,
+    required this.isDir,
+    required this.size,
+    required this.modifiedAt,
+    required this.createdAt,
+  });
+
+  factory FavoriteItem.fromJson(Map<String, dynamic> json) => FavoriteItem(
+        shareId: (json['share_id'] as num).toInt(),
+        shareName: json['share_name'] as String,
+        path: json['path'] as String,
+        name: json['name'] as String,
+        isDir: json['is_dir'] as bool? ?? false,
+        size: (json['size'] as num?)?.toInt() ?? 0,
+        modifiedAt: json['modified_at'] as String? ?? '',
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final int shareId;
+  final String shareName;
+  final String path;
+  final String name;
+  final bool isDir;
+  final int size;
+  final String modifiedAt;
+  final String createdAt;
+
+  /// The folder this item sits in ('' for the share root).
+  String get parentPath {
+    final slash = path.lastIndexOf('/');
+    return slash < 0 ? '' : path.substring(0, slash);
+  }
+}
+
+class Tag {
+  const Tag({required this.id, required this.name, required this.color, required this.count});
+
+  factory Tag.fromJson(Map<String, dynamic> json) => Tag(
+        id: (json['id'] as num).toInt(),
+        name: json['name'] as String,
+        color: json['color'] as String? ?? 'cobalt',
+        count: (json['count'] as num?)?.toInt() ?? 0,
+      );
+
+  final int id;
+  final String name;
+  final String color;
+  final int count;
+
+  Tag withCount(int value) => Tag(id: id, name: name, color: color, count: value);
+}
+
+class ItemTag {
+  const ItemTag({required this.id, required this.name, required this.color});
+
+  factory ItemTag.fromJson(Map<String, dynamic> json) => ItemTag(
+        id: (json['id'] as num).toInt(),
+        name: json['name'] as String,
+        color: json['color'] as String? ?? 'cobalt',
+      );
+
+  final int id;
+  final String name;
+  final String color;
+}
+
+class FolderMeta {
+  const FolderMeta({required this.favorites, required this.itemTags});
+
+  factory FolderMeta.fromJson(Map<String, dynamic> json) => FolderMeta(
+        favorites: ((json['favorites'] as List<dynamic>?) ?? const []).map((e) => e as String).toSet(),
+        itemTags: {
+          for (final e in ((json['item_tags'] as Map<String, dynamic>?) ?? const {}).entries)
+            e.key: (e.value as List<dynamic>).map((t) => ItemTag.fromJson(t as Map<String, dynamic>)).toList(),
+        },
+      );
+
+  final Set<String> favorites;
+  final Map<String, List<ItemTag>> itemTags;
+}
+
+class TagItems {
+  const TagItems({required this.tag, required this.items});
+
+  factory TagItems.fromJson(Map<String, dynamic> json) => TagItems(
+        tag: Tag.fromJson(json['tag'] as Map<String, dynamic>),
+        items: (json['items'] as List<dynamic>).map((e) => FavoriteItem.fromJson(e as Map<String, dynamic>)).toList(),
+      );
+
+  final Tag tag;
+  final List<FavoriteItem> items;
+}

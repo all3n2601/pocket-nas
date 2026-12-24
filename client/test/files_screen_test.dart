@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pocket_nas/screens/favorites_screen.dart';
 import 'package:pocket_nas/screens/files_screen.dart';
 import 'package:pocket_nas/screens/folder_picker_screen.dart';
 import 'package:pocket_nas/screens/housekeeping_screen.dart';
@@ -404,5 +405,126 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     expect(renameBody, {'from': 'a.txt', 'to': 'b.txt'});
+  });
+
+  testWidgets('the action sheet stars an item and refreshes folder meta', (tester) async {
+    var starred = false;
+    Object? favBody;
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt')]}),
+      'GET /api/v1/organize/folder': (o) => FakeResponse(200, {
+            'favorites': starred ? ['a.txt'] : <String>[],
+            'item_tags': <String, Object>{},
+          }),
+      'POST /api/v1/favorites': (o) {
+        favBody = o.data;
+        starred = true;
+        return const FakeResponse(200, {'ok': true});
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Actions for a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Star'));
+    await tester.pumpAndSettle();
+    expect(favBody, {'share_id': 1, 'path': 'a.txt'});
+    expect(find.byTooltip('Starred'), findsOneWidget);
+    expect(find.text('Starred 1 item.'), findsOneWidget);
+  });
+
+  testWidgets('multi-select stars every selected path', (tester) async {
+    final bodies = <Object?>[];
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('b.txt')]}),
+      'POST /api/v1/favorites': (o) {
+        bodies.add(o.data);
+        return const FakeResponse(200, {'ok': true});
+      },
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Select a.txt'));
+    await tester.tap(find.byTooltip('Select b.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Star selected'));
+    await tester.pumpAndSettle();
+    expect(bodies, [
+      {'share_id': 1, 'path': 'a.txt'},
+      {'share_id': 1, 'path': 'b.txt'},
+    ]);
+  });
+
+  testWidgets('multi-select applies a tag to every selected path', (tester) async {
+    final tagBodies = <Object?>[];
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt'), entry('b.txt')]}),
+      'GET /api/v1/tags': json({
+        'tags': [
+          {'id': 7, 'name': 'Work', 'color': 'emerald', 'count': 0},
+        ],
+      }),
+      'POST /api/v1/tags/7/items': (o) {
+        tagBodies.add(o.data);
+        final body = o.data as Map;
+        return FakeResponse(200, {'ok': true, 'path': body['path']});
+      },
+      'GET /api/v1/organize/folder': (o) => FakeResponse(200, {
+            'favorites': <String>[],
+            'item_tags': {
+              for (final body in tagBodies) (body as Map)['path'] as String: [
+                {'id': 7, 'name': 'Work', 'color': 'emerald'},
+              ],
+            },
+          }),
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Select a.txt'));
+    await tester.tap(find.byTooltip('Select b.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Tag selected'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Work'));
+    await tester.pumpAndSettle();
+    expect(tagBodies, [
+      {'share_id': 1, 'path': 'a.txt'},
+      {'share_id': 1, 'path': 'b.txt'},
+    ]);
+    expect(find.byTooltip('Work'), findsNWidgets(2));
+  });
+
+  testWidgets('the Favorites button opens starred items and a folder opens there', (tester) async {
+    final paths = <String>[];
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': (o) {
+        paths.add('${o.queryParameters['path']}');
+        return const FakeResponse(200, {'path': '', 'entries': <Object>[]});
+      },
+      'GET /api/v1/favorites': json({
+        'items': [
+          {
+            'share_id': 1,
+            'share_name': 'Media',
+            'path': 'Docs',
+            'name': 'Docs',
+            'is_dir': true,
+            'size': 0,
+            'modified_at': '',
+            'created_at': '2026-03-06T10:00:00Z',
+          },
+        ],
+      }),
+      'GET /api/v1/tags': json({'tags': <Object>[]}),
+    });
+    await pumpFiles(tester, h);
+    await tester.tap(find.byTooltip('Favorites'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FavoritesScreen), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(FavoritesScreen), matching: find.text('Docs')));
+    await tester.pumpAndSettle();
+    expect(find.byType(FavoritesScreen), findsNothing);
+    expect(paths.last, 'Docs');
   });
 }
