@@ -10,7 +10,7 @@ for (const name of Object.keys(instances)) {
   const { data, share } = dirsFor(name);
   fs.mkdirSync(data, { recursive: true });
   fs.mkdirSync(path.join(share, "Docs"), { recursive: true });
-  fs.writeFileSync(path.join(share, "hello.txt"), "hello from hearth\n");
+  fs.writeFileSync(path.join(share, "hello.txt"), "hello from pocket nas\n");
   fs.writeFileSync(path.join(share, "pic.png"), makePng(96, 96, gradient(0)));
   fs.writeFileSync(path.join(share, "Docs", "note.txt"), "a note\n");
   if (name === "tidy") {

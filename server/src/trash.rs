@@ -210,7 +210,7 @@ pub fn purge_expired(state: &AppState, now: chrono::DateTime<chrono::Utc>) -> us
     for item in items {
         let share = state.with_conn(|conn| db::get_share(conn, item.share_id)).ok().flatten();
         let Some(share) = share else {
-            // The share was removed from Hearth; the row has nothing left to manage.
+            // The share was removed from Pocket NAS; the row has nothing left to manage.
             let _ = state.with_conn(|conn| db::delete_trash(conn, &item.id));
             continue;
         };

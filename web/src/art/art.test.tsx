@@ -78,7 +78,7 @@ describe("Logo", () => {
   });
 
   it("shows the wordmark on request", () => {
-    expect(render(<Logo wordmark />).getByText("Hearth")).toBeInTheDocument();
+    expect(render(<Logo wordmark />).getByText("Pocket NAS")).toBeInTheDocument();
   });
 });
 

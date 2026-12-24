@@ -1,8 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/screens/home_screen.dart' show formatBytes;
-import 'package:hearth/screens/housekeeping_screen.dart';
+import 'package:pocket_nas/screens/home_screen.dart' show formatBytes;
+import 'package:pocket_nas/screens/housekeeping_screen.dart';
 
 import 'support/fakes.dart';
 

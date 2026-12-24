@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:hearth/main.dart';
-import 'package:hearth/services/app_preferences.dart';
+import 'package:pocket_nas/main.dart';
+import 'package:pocket_nas/services/app_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -15,9 +15,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final preferences = await AppPreferences.load();
 
-    await tester.pumpWidget(HearthApp(preferences: preferences));
+    await tester.pumpWidget(PocketNasApp(preferences: preferences));
     await tester.pumpAndSettle();
 
-    expect(find.text('Hearth'), findsOneWidget);
+    expect(find.text('Pocket NAS'), findsOneWidget);
   });
 }

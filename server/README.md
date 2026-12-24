@@ -1,1 +1,1 @@
-Rust server for Hearth. The HTTP contract is `../API.md`. Do not change paths, JSON fields, or status codes.
+Rust server for Pocket NAS. The HTTP contract is `../API.md`. Do not change paths, JSON fields, or status codes.

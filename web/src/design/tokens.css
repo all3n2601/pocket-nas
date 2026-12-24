@@ -1,4 +1,4 @@
-/* Hearth design tokens — Monochrome & Cobalt. Light default; dark via [data-theme="dark"]. */
+/* Pocket NAS design tokens — Monochrome & Cobalt. Light default; dark via [data-theme="dark"]. */
 :root {
   --bg: #F6F7F9;
   --surface: #FFFFFF;

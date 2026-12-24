@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../theme/hearth_theme.dart';
+import '../theme/pocket_nas_theme.dart';
 
 class BackupRing extends StatefulWidget {
   const BackupRing({super.key, required this.value, this.size = 140, this.child});
@@ -20,7 +20,7 @@ class _BackupRingState extends State<BackupRing> with SingleTickerProviderStateM
   late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
 
   void _sync() {
-    final spinning = widget.value == null && !HearthMotion.reduced(context);
+    final spinning = widget.value == null && !PocketNasMotion.reduced(context);
     if (spinning && !_spin.isAnimating) {
       _spin.repeat();
     } else if (!spinning && _spin.isAnimating) {
@@ -48,10 +48,10 @@ class _BackupRingState extends State<BackupRing> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final raw = widget.value;
     final clamped = raw == null || !raw.isFinite ? null : raw.clamp(0.0, 1.0).toDouble();
-    final duration = HearthMotion.reduced(context) ? Duration.zero : HearthMotion.medium;
+    final duration = PocketNasMotion.reduced(context) ? Duration.zero : PocketNasMotion.medium;
     return Semantics(
       label: 'Backup progress',
       value: clamped == null ? 'In progress' : '${(clamped * 100).round()}%',
@@ -61,7 +61,7 @@ class _BackupRingState extends State<BackupRing> with SingleTickerProviderStateM
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: clamped ?? 0),
           duration: duration,
-          curve: HearthMotion.curve,
+          curve: PocketNasMotion.curve,
           builder: (context, progress, child) {
             return AnimatedBuilder(
               animation: _spin,

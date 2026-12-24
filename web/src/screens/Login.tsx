@@ -52,7 +52,7 @@ export function Login({ setupRequired, onLoggedIn }: Props) {
         <div className="auth-brand reveal" style={{ "--i": 0 } as React.CSSProperties}>
           <Logo size={64} animated />
           <h1>Welcome back</h1>
-          <p className="muted">Sign in to your Hearth.</p>
+          <p className="muted">Sign in to your Pocket NAS.</p>
         </div>
         <form onSubmit={onSubmit}>
           <div className="field reveal" style={{ "--i": 1 } as React.CSSProperties}>

@@ -100,7 +100,9 @@ pub(crate) fn new_state(data_dir: PathBuf) -> AppState {
         proxy_warned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         index: Arc::new(index::IndexRuntime::new()),
         dupes: Arc::new(dupes::DupesRuntime::new()),
-        trust_proxy: std::env::var("HEARTH_TRUST_PROXY").map(|v| v == "1").unwrap_or(false),
+        trust_proxy: ["POCKET_NAS_TRUST_PROXY", "HEARTH_TRUST_PROXY"]
+            .into_iter()
+            .any(|key| std::env::var(key).map(|v| v == "1").unwrap_or(false)),
     }
 }
 
@@ -137,7 +139,7 @@ fn try_rename_db_files(data_dir: &Path, from: &str, to: &str) -> bool {
 }
 
 pub fn default_data_dir() -> PathBuf {
-    for key in ["HEARTH_DATA_DIR", "NAS_DATA_DIR"] {
+    for key in ["POCKET_NAS_DATA_DIR", "HEARTH_DATA_DIR", "NAS_DATA_DIR"] {
         if let Ok(value) = std::env::var(key) {
             if !value.is_empty() {
                 return PathBuf::from(value);

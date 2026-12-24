@@ -1,8 +1,8 @@
-# Hearth HTTP API
+# Pocket NAS HTTP API
 
 Prefix: `/api/v1`
 
-Default bind: `0.0.0.0:8787` (`HEARTH_BIND` overrides, for example `127.0.0.1:8787`).
+Default bind: `0.0.0.0:8787` (`POCKET_NAS_BIND` overrides, as do the older `HEARTH_BIND` and `NAS_BIND`, for example `127.0.0.1:8787`).
 
 This file is the contract. Servers and clients use these paths, field names, and status codes. Do not add a second spelling of a field. Do not hardcode drive letters. `E:` and `H:` are not special.
 
@@ -18,13 +18,13 @@ Timestamps are RFC3339 UTC (`2026-06-02T15:04:05Z`). Sizes and ids that are inte
 
 No accounts exist until setup succeeds.
 
-- Browser: HTTP-only cookie `hearth_session`. Attributes: `HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`. Do not set `Secure` (the LAN may be plain HTTP). Do not put the token in `localStorage`.
+- Browser: HTTP-only cookie `pocket_nas_session`. Attributes: `HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`. Do not set `Secure` (the LAN may be plain HTTP). Do not put the token in `localStorage`.
 - Apps: `Authorization: Bearer <token>`.
 - Same account table for both.
 
 The raw token is 32 random bytes from `getrandom`, hex-encoded (64 lowercase hex chars). Store only `SHA-256` of the token (`sha2` crate) in SQLite. Hash the presented cookie or bearer token the same way before lookup. Sessions last 30 days.
 
-If both a cookie and a bearer token are sent, accept the request when either one is a live session. Logout deletes the presented session (or both when both are valid) and always sends `Set-Cookie: hearth_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`.
+If both a cookie and a bearer token are sent, accept the request when either one is a live session. Logout deletes the presented session (or both when both are valid) and always sends `Set-Cookie: pocket_nas_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`.
 
 Public routes (no session):
 
@@ -43,14 +43,14 @@ SQLite file: `{data_dir}/hearth.db`. Partial uploads: `{data_dir}/uploads/{id}.p
 
 Resolve `data_dir` only for the real server process:
 
-1. `HEARTH_DATA_DIR` when it is non-empty.
+1. `POCKET_NAS_DATA_DIR` (or the older `HEARTH_DATA_DIR`, `NAS_DATA_DIR`) when it is non-empty.
 2. Else if the current directory contains `server` and `web`, use `{cwd}/data`.
 3. Else if the parent of the current directory contains `server` and `web`, use `{parent}/data`.
 4. Else `{directory of the executable}/data`.
 
 Tests call the app constructor with an explicit temporary directory. They must not use this default, must not create `{project}/data`, and must not write to any path outside that temp directory.
 
-Legacy installs may still have `nas.db` and browser cookies named `nas_session`. The server opens `nas.db` when `hearth.db` is missing, renames to `hearth.db` on startup when the file is not locked, and still accepts `nas_session` until users log in again (new cookies use `hearth_session`).
+The database file keeps the name `hearth.db` from before the project became Pocket NAS. Legacy installs may still have `nas.db`: the server opens it when `hearth.db` is missing and renames it on startup when the file is not locked. Browser cookies named `hearth_session` or `nas_session` are still accepted until users log in again (new cookies use `pocket_nas_session`), and logout clears all three.
 
 The database schema:
 
@@ -242,7 +242,7 @@ Rules:
 
 `device_name` (optional, string) names this device in the session list: trimmed, 1 to 64 characters, no control characters. When it is missing or invalid the server derives a label such as "Chrome on macOS" from `User-Agent`. `POST /api/v1/setup` accepts the same field.
 
-**Lockout.** A failed login (wrong password or unknown user) counts against the lowercased username and against the client address. 5 failures lock that username for 15 minutes from the failure that triggered the lock. 20 failures from one address block that address for 15 minutes. A successful login clears the username's counter (not the address's). While locked the server answers `429` `{"error":"too many attempts","retry_after_seconds":N}` with a `Retry-After: N` header, even when the password is right. Counters live in memory and reset when the server restarts. Attempts are counted before the password is checked, so simultaneous guesses cannot outrun the lock (a good login gives its count back to the address). The client address is the TCP peer, with IPv6 grouped by /48 (a customer's usual allocation; such addresses appear as `2001:db8:1::/48` in the session list); the last `X-Forwarded-For` entry (the one a trusted proxy appends) is used only when the environment variable `HEARTH_TRUST_PROXY=1` is set and it parses as an IP address. If the in-memory tracker is full of live entries, logins from names it is not already tracking are refused (`429`) until entries expire rather than forgetting anyone's count. Unknown usernames are checked against a dummy hash so timing does not reveal whether an account exists.
+**Lockout.** A failed login (wrong password or unknown user) counts against the lowercased username and against the client address. 5 failures lock that username for 15 minutes from the failure that triggered the lock. 20 failures from one address block that address for 15 minutes. A successful login clears the username's counter (not the address's). While locked the server answers `429` `{"error":"too many attempts","retry_after_seconds":N}` with a `Retry-After: N` header, even when the password is right. Counters live in memory and reset when the server restarts. Attempts are counted before the password is checked, so simultaneous guesses cannot outrun the lock (a good login gives its count back to the address). The client address is the TCP peer, with IPv6 grouped by /48 (a customer's usual allocation; such addresses appear as `2001:db8:1::/48` in the session list); the last `X-Forwarded-For` entry (the one a trusted proxy appends) is used only when the environment variable `POCKET_NAS_TRUST_PROXY=1` is set and it parses as an IP address. If the in-memory tracker is full of live entries, logins from names it is not already tracking are refused (`429`) until entries expire rather than forgetting anyone's count. Unknown usernames are checked against a dummy hash so timing does not reveal whether an account exists.
 
 ### `POST /api/v1/logout`
 
@@ -442,7 +442,7 @@ When `received != total_size`: `409` `{"error":"incomplete upload"}`. Move the t
 
 ## Trash
 
-Deleting a file or folder moves it to `{share}/.hearth-trash/{id}` and records it. Items are permanently removed 30 days after deletion by a background task that runs at startup and every 6 hours; it skips items on offline or read-only shares, or when the share's trash folder is not there (an unmounted disk), and drops rows whose stored file is gone. If the server runs behind a proxy without `HEARTH_TRUST_PROXY=1` it logs a warning once, because every client then shares the proxy's address for lockout purposes. All trash routes require a session.
+Deleting a file or folder moves it to `{share}/.hearth-trash/{id}` and records it. Items are permanently removed 30 days after deletion by a background task that runs at startup and every 6 hours; it skips items on offline or read-only shares, or when the share's trash folder is not there (an unmounted disk), and drops rows whose stored file is gone. If the server runs behind a proxy without `POCKET_NAS_TRUST_PROXY=1` it logs a warning once, because every client then shares the proxy's address for lockout purposes. All trash routes require a session.
 
 ### `GET /api/v1/trash`
 

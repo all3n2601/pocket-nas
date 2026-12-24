@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../theme/hearth_theme.dart';
+import '../theme/pocket_nas_theme.dart';
 
 /// Used share of a disk as 0-100. Anything that is not a finite, positive total
 /// reads as 0 so rings never draw NaN or negative arcs.
@@ -21,22 +21,22 @@ Path _vaultHouse() => Path()
   ..arcToPoint(const Offset(9.5, 22.2), radius: const Radius.circular(1.8))
   ..close();
 
-class HearthMark extends StatefulWidget {
-  const HearthMark({super.key, this.size = 28, this.animated = false});
+class PocketNasMark extends StatefulWidget {
+  const PocketNasMark({super.key, this.size = 28, this.animated = false});
 
   final double size;
   final bool animated;
 
   @override
-  State<HearthMark> createState() => _HearthMarkState();
+  State<PocketNasMark> createState() => _PocketNasMarkState();
 }
 
-class _HearthMarkState extends State<HearthMark> with SingleTickerProviderStateMixin {
+class _PocketNasMarkState extends State<PocketNasMark> with SingleTickerProviderStateMixin {
   late final AnimationController _flicker =
       AnimationController(vsync: this, duration: const Duration(seconds: 3));
 
   void _sync() {
-    final shouldRun = widget.animated && !HearthMotion.reduced(context);
+    final shouldRun = widget.animated && !PocketNasMotion.reduced(context);
     if (shouldRun && !_flicker.isAnimating) {
       _flicker.repeat();
     } else if (!shouldRun && _flicker.isAnimating) {
@@ -51,7 +51,7 @@ class _HearthMarkState extends State<HearthMark> with SingleTickerProviderStateM
   }
 
   @override
-  void didUpdateWidget(HearthMark oldWidget) {
+  void didUpdateWidget(PocketNasMark oldWidget) {
     super.didUpdateWidget(oldWidget);
     _sync();
   }
@@ -64,7 +64,7 @@ class _HearthMarkState extends State<HearthMark> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return RepaintBoundary(
       child: ExcludeSemantics(
         child: CustomPaint(
@@ -79,7 +79,7 @@ class _HearthMarkState extends State<HearthMark> with SingleTickerProviderStateM
 class _MarkPainter extends CustomPainter {
   _MarkPainter({required this.palette, required this.t}) : super(repaint: t);
 
-  final HearthPalette palette;
+  final PocketNasPalette palette;
   final Animation<double> t;
 
   @override
@@ -146,11 +146,11 @@ class StorageRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final percent = ringPercent(used, total);
     final rounded = percent.round();
     final critical = percent >= 90;
-    final duration = HearthMotion.reduced(context) ? Duration.zero : HearthMotion.slow;
+    final duration = PocketNasMotion.reduced(context) ? Duration.zero : PocketNasMotion.slow;
     return Semantics(
       label: '$label: $rounded% used',
       container: true,
@@ -160,7 +160,7 @@ class StorageRing extends StatelessWidget {
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: percent / 100),
           duration: duration,
-          curve: HearthMotion.curve,
+          curve: PocketNasMotion.curve,
           builder: (context, value, _) {
             return CustomPaint(
               painter: _RingPainter(

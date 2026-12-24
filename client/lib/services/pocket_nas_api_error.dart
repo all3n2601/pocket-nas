@@ -2,10 +2,10 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 
-class HearthApiException implements Exception {
-  HearthApiException(this.message, {this.statusCode, this.retryAfterSeconds});
+class PocketNasApiException implements Exception {
+  PocketNasApiException(this.message, {this.statusCode, this.retryAfterSeconds});
 
-  factory HearthApiException.fromDio(dynamic error) {
+  factory PocketNasApiException.fromDio(dynamic error) {
     final response = error?.response;
     final status = response?.statusCode as int?;
     String message = 'Request failed';
@@ -18,7 +18,7 @@ class HearthApiException implements Exception {
       message = error.message.toString();
     }
     final retry = data is Map ? data['retry_after_seconds'] : null;
-    return HearthApiException(message, statusCode: status, retryAfterSeconds: retry is int ? retry : null);
+    return PocketNasApiException(message, statusCode: status, retryAfterSeconds: retry is int ? retry : null);
   }
 
   final String message;
@@ -54,7 +54,7 @@ String? describeConnectionFailure(DioException e) {
     case DioExceptionType.connectionTimeout:
     case DioExceptionType.sendTimeout:
       return "Couldn't reach $target (timed out). Check that the PC is on and on the same network, "
-          'that the address is right, and that Windows Firewall allows Hearth.';
+          'that the address is right, and that Windows Firewall allows Pocket NAS.';
     case DioExceptionType.badCertificate:
       return "The certificate for $target isn't trusted. Use http:// on your home network, or install a valid certificate.";
     case DioExceptionType.connectionError:
@@ -65,13 +65,13 @@ String? describeConnectionFailure(DioException e) {
         return "Can't find $host. Check the spelling, or use the PC's IP address instead.";
       }
       if (code != null && _refused.contains(code)) {
-        return '$target refused the connection. Make sure Hearth is running on that PC and the port is right.';
+        return '$target refused the connection. Make sure Pocket NAS is running on that PC and the port is right.';
       }
       if (code != null && _unreachable.contains(code)) {
         return "Couldn't reach $target. Check that both devices are on the same network, that Windows Firewall "
-            'allows Hearth, and (on a Mac) that Hearth is allowed under System Settings > Privacy & Security > Local Network.';
+            'allows Pocket NAS, and (on a Mac) that Pocket NAS is allowed under System Settings > Privacy & Security > Local Network.';
       }
-      return "Couldn't connect to $target. Check the address and that Hearth is running.";
+      return "Couldn't connect to $target. Check the address and that Pocket NAS is running.";
     default:
       return null;
   }

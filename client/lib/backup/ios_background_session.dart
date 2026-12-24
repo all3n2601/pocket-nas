@@ -1,7 +1,7 @@
 /// Seam for iOS [NSURLSession] background uploads.
 ///
 /// Continuing backup after the app is suspended requires a background
-/// `URLSession` with identifier `hearth.backup`, `UIBackgroundModes` including
+/// `URLSession` with identifier `pocket-nas.backup`, `UIBackgroundModes` including
 /// `fetch` or `processing`, and the matching background entitlement. That
 /// native session is **not** wired in this build.
 ///

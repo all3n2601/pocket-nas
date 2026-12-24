@@ -13,7 +13,7 @@ export function ProfileHeader({ username, origin, onSignOut }: Props) {
         <p className="muted small">Signed in at {origin}</p>
       </div>
       <button type="button" onClick={onSignOut}>
-        <Icon name="logout" size={16} /> Sign out of Hearth
+        <Icon name="logout" size={16} /> Sign out of Pocket NAS
       </button>
     </section>
   );

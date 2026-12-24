@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/hearth_theme.dart';
+import '../theme/pocket_nas_theme.dart';
 import 'motion.dart';
 
 /// A rounded card holding rows separated by hairlines (Settings style).
@@ -11,11 +11,11 @@ class GroupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return Container(
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(HearthRadius.lg),
+        borderRadius: BorderRadius.circular(PocketNasRadius.lg),
         border: Border.all(color: palette.line),
         boxShadow: palette.shadow,
       ),
@@ -53,7 +53,7 @@ class GroupRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(

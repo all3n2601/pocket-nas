@@ -9,7 +9,7 @@ async fn main() {
         )
         .init();
 
-    let bind = ["HEARTH_BIND", "NAS_BIND"]
+    let bind = ["POCKET_NAS_BIND", "HEARTH_BIND", "NAS_BIND"]
         .into_iter()
         .find_map(|key| {
             std::env::var(key)
@@ -27,7 +27,7 @@ async fn main() {
         .unwrap_or_else(|err| panic!("failed to read local address: {err}"));
     tracing::info!("listening on {addr}");
 
-    let app = hearth_server::build_server_app(hearth_server::default_data_dir());
+    let app = pocket_nas_server::build_server_app(pocket_nas_server::default_data_dir());
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;

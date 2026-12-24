@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/hearth_theme.dart';
+import '../theme/pocket_nas_theme.dart';
 
 Future<bool> confirmAction(
   BuildContext context, {
@@ -8,7 +8,7 @@ Future<bool> confirmAction(
   required String message,
   String confirmLabel = 'Confirm',
 }) async {
-  final palette = HearthScope.of(context);
+  final palette = PocketNasScope.of(context);
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(

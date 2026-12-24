@@ -287,7 +287,7 @@ fn sanitize_zip_name(raw: &str) -> String {
         .collect();
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
-        "hearth-files".to_string()
+        "pocket-nas-files".to_string()
     } else {
         trimmed.to_string()
     }

@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/format.dart';
-import '../services/hearth_api.dart';
-import '../services/hearth_api_error.dart';
-import '../theme/hearth_theme.dart';
+import '../services/pocket_nas_api.dart';
+import '../services/pocket_nas_api_error.dart';
+import '../theme/pocket_nas_theme.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/group_card.dart';
 import '../widgets/motion.dart';
@@ -15,7 +15,7 @@ final _phoneName = RegExp('iphone|ipad|android|pixel|phone|tablet', caseSensitiv
 class DevicesSection extends StatefulWidget {
   const DevicesSection({super.key, required this.api, required this.active});
 
-  final HearthApi api;
+  final PocketNasApi api;
 
   /// True while this tab is showing; the lists reload each time it becomes true.
   final bool active;
@@ -57,7 +57,7 @@ class DevicesSectionState extends State<DevicesSection> {
         _backups = backups;
         _error = null;
       });
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (!mounted) return;
       setState(() {
         _sessions ??= [];
@@ -83,7 +83,7 @@ class DevicesSectionState extends State<DevicesSection> {
     try {
       await widget.api.revokeSession(session.id);
       await _load();
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (mounted) _say(e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -103,7 +103,7 @@ class DevicesSectionState extends State<DevicesSection> {
       final count = await widget.api.revokeOtherSessions();
       if (mounted) _say('Signed out $count other ${count == 1 ? 'device' : 'devices'}.');
       await _load();
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (mounted) _say(e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -112,7 +112,7 @@ class DevicesSectionState extends State<DevicesSection> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final sessions = _sessions;
     final others = sessions?.where((s) => !s.current).length ?? 0;
     return Column(
@@ -184,12 +184,12 @@ class _SkeletonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(HearthRadius.lg),
+        borderRadius: BorderRadius.circular(PocketNasRadius.lg),
         border: Border.all(color: palette.line),
       ),
       child: const Row(

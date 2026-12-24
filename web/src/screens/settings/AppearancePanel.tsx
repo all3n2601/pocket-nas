@@ -14,7 +14,7 @@ export function AppearancePanel() {
       <header className="st-section-head">
         <div>
           <h2>Appearance</h2>
-          <p className="muted">Choose how Hearth looks in this browser.</p>
+          <p className="muted">Choose how Pocket NAS looks in this browser.</p>
         </div>
       </header>
       <div className="st-group card st-form">

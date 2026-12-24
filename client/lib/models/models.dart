@@ -1,8 +1,8 @@
-class HearthUser {
-  const HearthUser({required this.id, required this.username});
+class PocketNasUser {
+  const PocketNasUser({required this.id, required this.username});
 
-  factory HearthUser.fromJson(Map<String, dynamic> json) {
-    return HearthUser(
+  factory PocketNasUser.fromJson(Map<String, dynamic> json) {
+    return PocketNasUser(
       id: json['id'] as int,
       username: json['username'] as String,
     );
@@ -18,16 +18,16 @@ class AuthResult {
   factory AuthResult.fromJson(Map<String, dynamic> json) {
     return AuthResult(
       token: json['token'] as String,
-      user: HearthUser.fromJson(json['user'] as Map<String, dynamic>),
+      user: PocketNasUser.fromJson(json['user'] as Map<String, dynamic>),
     );
   }
 
   final String token;
-  final HearthUser user;
+  final PocketNasUser user;
 }
 
-class HearthShare {
-  const HearthShare({
+class PocketNasShare {
+  const PocketNasShare({
     required this.id,
     required this.name,
     required this.path,
@@ -35,8 +35,8 @@ class HearthShare {
     required this.online,
   });
 
-  factory HearthShare.fromJson(Map<String, dynamic> json) {
-    return HearthShare(
+  factory PocketNasShare.fromJson(Map<String, dynamic> json) {
+    return PocketNasShare(
       id: json['id'] as int,
       name: json['name'] as String,
       path: json['path'] as String,
@@ -78,8 +78,8 @@ class FileEntry {
   final String modifiedAt;
 }
 
-class HearthDisk {
-  const HearthDisk({
+class PocketNasDisk {
+  const PocketNasDisk({
     required this.name,
     required this.path,
     required this.totalBytes,
@@ -88,8 +88,8 @@ class HearthDisk {
     required this.online,
   });
 
-  factory HearthDisk.fromJson(Map<String, dynamic> json) {
-    return HearthDisk(
+  factory PocketNasDisk.fromJson(Map<String, dynamic> json) {
+    return PocketNasDisk(
       name: json['name'] as String,
       path: json['path'] as String,
       totalBytes: (json['total_bytes'] as num).toInt(),

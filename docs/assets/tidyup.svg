@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 384" width="1200" height="384" role="img" aria-labelledby="t d">
+<title id="t">Tidy up</title><desc id="d">A storage breakdown bar, three cleanup lists (duplicates, large and old files, junk) and a trash that keeps everything for 30 days.</desc>
+<style>
+:root{--bg:#F6F7F9;--surface:#FFFFFF;--raised:#ECEEF2;--text:#111318;--muted:#525966;--line:#D5DAE3;--accent:#2563EB;--accent2:#38BDF8;--soft:#E3ECFD;--ok:#16A34A;--bad:#E11D48;--warn:#D97706}
+@media (prefers-color-scheme:dark){:root{--bg:#090A0D;--surface:#111318;--raised:#1A1D24;--text:#F5F7FA;--muted:#9AA2B2;--line:#2B303B;--accent:#3B82F6;--accent2:#60A5FA;--soft:#16233F;--ok:#34D399;--bad:#FB7185;--warn:#FBBF24}}
+text{font-family:Inter,"Segoe UI",-apple-system,"SF Pro Text",Roboto,"Helvetica Neue",Arial,sans-serif;fill:var(--text)}
+.mono{font-family:"JetBrains Mono","Cascadia Code",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.m{fill:var(--muted)} .b{font-weight:650} .acc{fill:var(--accent)}
+.card{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.soft{fill:var(--soft)} .raised{fill:var(--raised)}
+.flow{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:3 9;animation:dash 1.2s linear infinite}
+.line{fill:none;stroke:var(--line);stroke-width:2}
+@keyframes dash{to{stroke-dashoffset:-24}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes rise{0%{transform:translateY(0);opacity:0}15%{opacity:.95}100%{transform:translateY(-170px);opacity:0}}
+@keyframes flick{0%,100%{opacity:1}30%{opacity:.7}55%{opacity:.95}80%{opacity:.78}}
+@keyframes pulse{0%,100%{opacity:.35;transform:scale(1)}50%{opacity:1;transform:scale(1.25)}}
+@keyframes pop{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes blink{50%{opacity:0}}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes loopfade{0%,8%{opacity:0;transform:translateY(8px)}16%,86%{opacity:1;transform:none}96%,100%{opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.float{animation:float 5.5s ease-in-out infinite}
+.ember{animation:rise 4.5s ease-out infinite;opacity:0}
+.flickr{animation:flick 2.6s ease-in-out infinite}
+.pulse{animation:pulse 2.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.pop{animation:pop .7s var(--e,cubic-bezier(.22,1,.36,1)) both}
+.blink{animation:blink 1s steps(1) infinite}
+.lf{animation:loopfade 8s ease-in-out infinite;transform-box:fill-box}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.ember{opacity:0!important}.lf,.pop{opacity:1!important}}
+</style>
+<defs>
+<linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#1D4ED8"/><stop offset=".55" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#2563EB" stop-opacity=".35"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
+<linearGradient id="bar" x1="0" x2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient>
+
+</defs>
+<style>@keyframes seg{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.seg{transform-box:fill-box;transform-origin:left;animation:seg 1.4s cubic-bezier(.22,1,.36,1) both}
+@keyframes lift{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}</style>
+<rect width="1200" height="384" rx="28" fill="var(--bg)"/>
+<text x="40" y="52" class="b" font-size="24">Tidy up</text>
+<text x="40" y="78" class="m" font-size="15">See where your space goes, then clear the clutter. Nothing is deleted outright.</text>
+<g transform="translate(40 110)"><rect class="card" width="440" height="220" rx="22"/>
+<text x="24" y="40" class="b" font-size="16">Where your space goes</text>
+<clipPath id="bc"><rect x="24" y="62" width="392" height="26" rx="13"/></clipPath>
+<g clip-path="url(#bc)"><rect class="raised" x="24" y="62" width="392" height="26"/>
+<rect class="seg" x="24" y="62" width="165" height="26" fill="#2563EB"/><rect class="seg" x="189" y="62" width="122" height="26" fill="#38BDF8" style="animation-delay:.2s"/><rect class="seg" x="311" y="62" width="48" height="26" fill="#60A5FA" style="animation-delay:.4s;opacity:.55"/><rect class="seg" x="359" y="62" width="57" height="26" fill="#9AA2B2" style="animation-delay:.6s;opacity:.6"/></g>
+<g font-size="13"><circle cx="30" cy="124" r="5" fill="#2563EB"/><text x="44" y="129">Photos</text><text x="150" y="129" class="m">42%</text>
+<circle cx="230" cy="124" r="5" fill="#38BDF8"/><text x="244" y="129">Video</text><text x="350" y="129" class="m">31%</text>
+<circle cx="30" cy="156" r="5" fill="#60A5FA" fill-opacity=".6"/><text x="44" y="161">Documents</text><text x="150" y="161" class="m">12%</text>
+<circle cx="230" cy="156" r="5" fill="#9AA2B2"/><text x="244" y="161">Other</text><text x="350" y="161" class="m">15%</text></g>
+<text x="24" y="196" class="m" font-size="12.5">Plus your biggest folders, ranked.</text></g><g transform="translate(520 110)"><rect class="card" width="320" height="62" rx="16"/><rect x="16" y="16" width="30" height="30" rx="9" fill="#2563EB" fill-opacity=".16"/><circle cx="31" cy="31" r="6" fill="#2563EB"/>
+<text x="62" y="28" class="b" font-size="15">Exact duplicates</text><text x="62" y="47" class="m" font-size="12.5">Keeps the newest copy</text><text x="298" y="37" text-anchor="end" class="b" font-size="18">128</text></g><g transform="translate(520 184)"><rect class="card" width="320" height="62" rx="16"/><rect x="16" y="16" width="30" height="30" rx="9" fill="#D97706" fill-opacity=".16"/><circle cx="31" cy="31" r="6" fill="#D97706"/>
+<text x="62" y="28" class="b" font-size="15">Largest and oldest</text><text x="62" y="47" class="m" font-size="12.5">Find the heavy hitters</text><text x="298" y="37" text-anchor="end" class="b" font-size="18">46</text></g><g transform="translate(520 258)"><rect class="card" width="320" height="62" rx="16"/><rect x="16" y="16" width="30" height="30" rx="9" fill="#E11D48" fill-opacity=".16"/><circle cx="31" cy="31" r="6" fill="#E11D48"/>
+<text x="62" y="28" class="b" font-size="15">Junk files</text><text x="62" y="47" class="m" font-size="12.5">Temp files, empty folders</text><text x="298" y="37" text-anchor="end" class="b" font-size="18">312</text></g><path class="flow" d="M852 220H884"/>
+<g transform="translate(890 110)"><rect class="card" width="270" height="220" rx="22" style="stroke:var(--accent)"/>
+<g transform="translate(135 74)" fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M-22 -14h44l-4 40a5 5 0 0 1-5 4h-26a5 5 0 0 1-5-4Z"/><path d="M-28 -14h56M-8 -14v-8h16v8"/><path d="M-8 -2v18M8 -2v18"/></g>
+<text x="135" y="146" text-anchor="middle" class="b" font-size="17">Moved to Trash</text>
+<text x="135" y="170" text-anchor="middle" class="m" font-size="13">Restore any of it</text><text x="135" y="188" text-anchor="middle" class="m" font-size="13">for 30 days</text></g>
+<text x="600" y="364" text-anchor="middle" class="m" font-size="14">Web and app. Duplicate scans run in the background and are remembered, so later runs are fast.</text>
+</svg>

@@ -162,7 +162,7 @@ describe("Files", () => {
     await screen.findByText("a.txt");
     await userEvent.click(screen.getByRole("button", { name: "List" }));
     expect(screen.getByRole("table")).toBeInTheDocument();
-    expect(localStorage.getItem("hearth-files-view")).toBe("list");
+    expect(localStorage.getItem("pocket-nas-files-view")).toBe("list");
     first.unmount();
     getShareFiles.mockClear();
     list([entry("a.txt")]);

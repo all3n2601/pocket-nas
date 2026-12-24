@@ -70,7 +70,7 @@ describe("Settings", () => {
     postLogout.mockResolvedValue();
     const onLogout = vi.fn();
     await renderSettings(onLogout);
-    await userEvent.click(screen.getByRole("button", { name: "Sign out of Hearth" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign out of Pocket NAS" }));
     await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1));
     expect(postLogout).toHaveBeenCalledTimes(1);
   });

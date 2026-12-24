@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
-import '../services/hearth_api.dart';
-import '../services/hearth_api_error.dart';
-import '../theme/hearth_theme.dart';
+import '../services/pocket_nas_api.dart';
+import '../services/pocket_nas_api_error.dart';
+import '../theme/pocket_nas_theme.dart';
 import '../widgets/group_card.dart';
 import 'devices_screen.dart';
 
@@ -21,7 +21,7 @@ class SettingsScreen extends StatefulWidget {
     required this.active,
   });
 
-  final HearthApi api;
+  final PocketNasApi api;
   final String username;
   final bool dark;
   final VoidCallback onToggleTheme;
@@ -36,7 +36,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  List<HearthShare>? _shares;
+  List<PocketNasShare>? _shares;
   String? _sharesError;
   final _devicesKey = GlobalKey<DevicesSectionState>();
 
@@ -60,7 +60,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _shares = shares;
         _sharesError = null;
       });
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (!mounted) return;
       setState(() {
         _shares ??= [];
@@ -71,7 +71,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final titleStyle = Theme.of(context).textTheme.titleLarge;
     final initial = widget.username.isEmpty
         ? '?'

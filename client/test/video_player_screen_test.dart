@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/screens/video_player_screen.dart';
-import 'package:hearth/services/video_backend.dart';
+import 'package:pocket_nas/screens/video_player_screen.dart';
+import 'package:pocket_nas/services/video_backend.dart';
 
 import 'support/fakes.dart';
 

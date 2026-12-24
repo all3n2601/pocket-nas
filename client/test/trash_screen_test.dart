@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/screens/trash_screen.dart';
-import 'package:hearth/widgets/empty_state.dart';
-import 'package:hearth/widgets/motion.dart';
+import 'package:pocket_nas/screens/trash_screen.dart';
+import 'package:pocket_nas/widgets/empty_state.dart';
+import 'package:pocket_nas/widgets/motion.dart';
 
 import 'support/fakes.dart';
 

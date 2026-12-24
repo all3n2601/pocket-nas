@@ -1,4 +1,4 @@
-React web UI for Hearth. The HTTP contract is `../API.md`. The production build is `dist`, which the Rust server embeds or serves from disk.
+React web UI for Pocket NAS. The HTTP contract is `../API.md`. The production build is `dist`, which the Rust server embeds or serves from disk.
 
 - `src/design` holds the design tokens (`tokens.css`, light and dark) and shared element styles and motion (`base.css`).
 - `src/art` holds the hand-drawn SVG components: logo, icons, file-type icons, illustrations, and the storage and progress rings.

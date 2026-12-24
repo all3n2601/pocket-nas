@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 import '../models/models.dart';
-import 'hearth_api_error.dart';
+import 'pocket_nas_api_error.dart';
 import 'token_storage.dart';
 
 const defaultPort = 8787;
@@ -26,8 +26,8 @@ String normalizeBaseUrl(String raw) {
   return url;
 }
 
-class HearthApi {
-  HearthApi({
+class PocketNasApi {
+  PocketNasApi({
     required this.baseUrl,
     String? token,
     Dio? dio,
@@ -98,7 +98,7 @@ class HearthApi {
       await persistToken(auth.token);
       return auth;
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -111,46 +111,46 @@ class HearthApi {
         ),
       );
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     } finally {
       await persistToken(null);
     }
   }
 
-  Future<HearthUser> me() async {
+  Future<PocketNasUser> me() async {
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         '$baseUrl/api/v1/me',
       );
-      return HearthUser.fromJson(response.data!);
+      return PocketNasUser.fromJson(response.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
-  Future<List<HearthDisk>> listDisks() async {
+  Future<List<PocketNasDisk>> listDisks() async {
     try {
       final response = await _dio.get<List<dynamic>>(
         '$baseUrl/api/v1/disks',
       );
       return response.data!
-          .map((e) => HearthDisk.fromJson(e as Map<String, dynamic>))
+          .map((e) => PocketNasDisk.fromJson(e as Map<String, dynamic>))
           .toList();
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
-  Future<List<HearthShare>> listShares() async {
+  Future<List<PocketNasShare>> listShares() async {
     try {
       final response = await _dio.get<List<dynamic>>(
         '$baseUrl/api/v1/shares',
       );
       return response.data!
-          .map((e) => HearthShare.fromJson(e as Map<String, dynamic>))
+          .map((e) => PocketNasShare.fromJson(e as Map<String, dynamic>))
           .toList();
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -162,7 +162,7 @@ class HearthApi {
       );
       return FileListResult.fromJson(response.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -185,7 +185,7 @@ class HearthApi {
       );
       return StoredFile.fromJson(response.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -240,7 +240,7 @@ class HearthApi {
       );
       return StoredFile.fromJson(completed.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -272,7 +272,7 @@ class HearthApi {
       _previewCache[key] = bytes;
       return bytes;
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -301,7 +301,7 @@ class HearthApi {
       );
       return savePath;
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -314,7 +314,7 @@ class HearthApi {
       );
       return response.data!['path'] as String;
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -326,7 +326,7 @@ class HearthApi {
         options: Options(contentType: Headers.jsonContentType),
       );
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -337,7 +337,7 @@ class HearthApi {
         queryParameters: {'path': path},
       );
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -347,7 +347,7 @@ class HearthApi {
       final raw = response.data!['sessions'] as List<dynamic>;
       return raw.map((e) => SessionInfo.fromJson(e as Map<String, dynamic>)).toList();
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -355,7 +355,7 @@ class HearthApi {
     try {
       await _dio.delete<void>('$baseUrl/api/v1/sessions/${Uri.encodeComponent(id)}');
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -364,7 +364,7 @@ class HearthApi {
       final response = await _dio.post<Map<String, dynamic>>('$baseUrl/api/v1/sessions/revoke-others');
       return (response.data!['revoked'] as num).toInt();
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -374,7 +374,7 @@ class HearthApi {
       final raw = response.data!['devices'] as List<dynamic>;
       return raw.map((e) => BackupDevice.fromJson(e as Map<String, dynamic>)).toList();
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -383,7 +383,7 @@ class HearthApi {
       final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/trash');
       return TrashList.fromJson(response.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -394,7 +394,7 @@ class HearthApi {
           await _dio.post<Map<String, dynamic>>('$baseUrl/api/v1/trash/${Uri.encodeComponent(id)}/restore');
       return response.data!['path'] as String;
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -402,7 +402,7 @@ class HearthApi {
     try {
       await _dio.delete<void>('$baseUrl/api/v1/trash/${Uri.encodeComponent(id)}');
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -412,7 +412,7 @@ class HearthApi {
       final response = await _dio.delete<Map<String, dynamic>>('$baseUrl/api/v1/trash');
       return (response.data!['deleted'] as num).toInt();
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -443,7 +443,7 @@ class HearthApi {
       );
       return SearchPage.fromJson(response.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -452,7 +452,7 @@ class HearthApi {
       final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/housekeeping/summary');
       return StorageSummary.fromJson(response.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -461,7 +461,7 @@ class HearthApi {
       final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/housekeeping/junk');
       return (response.data!['groups'] as List<dynamic>).map((e) => JunkGroup.fromJson(e as Map<String, dynamic>)).toList();
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -470,7 +470,7 @@ class HearthApi {
       final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/housekeeping/duplicates');
       return DuplicateReport.fromJson(response.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -478,7 +478,7 @@ class HearthApi {
     try {
       await _dio.post<void>('$baseUrl/api/v1/housekeeping/duplicates/scan');
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -501,7 +501,7 @@ class HearthApi {
       );
       return CleanResult.fromJson(response.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -510,7 +510,7 @@ class HearthApi {
       final response = await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/index/status');
       return IndexStatus.fromJson(response.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -520,7 +520,7 @@ class HearthApi {
       final response = await _dio.post<Map<String, dynamic>>('$baseUrl/api/v1/index/rescan');
       return IndexStatus.fromJson(response.data!);
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -542,7 +542,7 @@ class HearthApi {
       final missing = response.data!['missing'] as List<dynamic>;
       return missing.map((e) => e as String).toList();
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 
@@ -571,7 +571,7 @@ class HearthApi {
       );
       return response.data!;
     } on DioException catch (e) {
-      throw HearthApiException.fromDio(e);
+      throw PocketNasApiException.fromDio(e);
     }
   }
 }

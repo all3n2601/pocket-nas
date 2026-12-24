@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/models/models.dart';
-import 'package:hearth/screens/search_screen.dart';
-import 'package:hearth/widgets/empty_state.dart';
+import 'package:pocket_nas/models/models.dart';
+import 'package:pocket_nas/screens/search_screen.dart';
+import 'package:pocket_nas/widgets/empty_state.dart';
 
 import 'support/fakes.dart';
 

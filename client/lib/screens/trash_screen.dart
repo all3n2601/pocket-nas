@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/format.dart';
-import '../services/hearth_api.dart';
-import '../services/hearth_api_error.dart';
-import '../theme/hearth_theme.dart';
+import '../services/pocket_nas_api.dart';
+import '../services/pocket_nas_api_error.dart';
+import '../theme/pocket_nas_theme.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
@@ -14,7 +14,7 @@ import 'home_screen.dart' show formatBytes;
 class TrashScreen extends StatefulWidget {
   const TrashScreen({super.key, required this.api});
 
-  final HearthApi api;
+  final PocketNasApi api;
 
   @override
   State<TrashScreen> createState() => _TrashScreenState();
@@ -41,7 +41,7 @@ class _TrashScreenState extends State<TrashScreen> {
         _retention = trash.retentionDays;
         _error = null;
       });
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (!mounted) return;
       setState(() {
         _items ??= [];
@@ -61,7 +61,7 @@ class _TrashScreenState extends State<TrashScreen> {
       if (!mounted) return;
       setState(() => _items = _items?.where((i) => i.id != item.id).toList());
       _say('Restored to $path');
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (mounted) _say(e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -80,7 +80,7 @@ class _TrashScreenState extends State<TrashScreen> {
     try {
       await widget.api.deleteTrashItem(item.id);
       if (mounted) setState(() => _items = _items?.where((i) => i.id != item.id).toList());
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (mounted) _say(e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -100,7 +100,7 @@ class _TrashScreenState extends State<TrashScreen> {
       final count = await widget.api.emptyTrash();
       if (mounted) _say('Deleted $count ${count == 1 ? 'item' : 'items'} forever.');
       await _load();
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (mounted) _say(e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -108,7 +108,7 @@ class _TrashScreenState extends State<TrashScreen> {
   }
 
   Future<void> _actions(TrashItem item) async {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -150,7 +150,7 @@ class _TrashScreenState extends State<TrashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final items = _items;
     return Scaffold(
       appBar: AppBar(
@@ -166,7 +166,7 @@ class _TrashScreenState extends State<TrashScreen> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: items == null
-            ? ListView(padding: const EdgeInsets.all(16), children: [for (var i = 0; i < 4; i++) const Padding(padding: EdgeInsets.only(bottom: 10), child: Skeleton(height: 64, radius: HearthRadius.md))])
+            ? ListView(padding: const EdgeInsets.all(16), children: [for (var i = 0; i < 4; i++) const Padding(padding: EdgeInsets.only(bottom: 10), child: Skeleton(height: 64, radius: PocketNasRadius.md))])
             : ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -188,7 +188,7 @@ class _TrashScreenState extends State<TrashScreen> {
     );
   }
 
-  Widget _row(HearthPalette palette, TrashItem item) {
+  Widget _row(PocketNasPalette palette, TrashItem item) {
     final kind = fileKindOf(item.name, isDir: item.isDir);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -198,7 +198,7 @@ class _TrashScreenState extends State<TrashScreen> {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: palette.surface,
-            borderRadius: BorderRadius.circular(HearthRadius.md),
+            borderRadius: BorderRadius.circular(PocketNasRadius.md),
             border: Border.all(color: palette.line),
           ),
           child: Row(

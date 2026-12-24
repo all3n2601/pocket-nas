@@ -5,14 +5,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../services/app_preferences.dart';
-import '../services/hearth_api.dart';
+import '../services/pocket_nas_api.dart';
 import '../services/token_storage.dart';
 import 'backup_runner.dart';
 
-const hearthBackupTaskName = 'hearthBackupPeriodic';
+const pocketNasBackupTaskName = 'pocketNasBackupPeriodic';
 
 @pragma('vm:entry-point')
-void hearthBackupCallbackDispatcher() {
+void pocketNasBackupCallbackDispatcher() {
   Workmanager().executeTask((taskName, inputData) async {
     WidgetsFlutterBinding.ensureInitialized();
     if (!Platform.isAndroid) {
@@ -29,7 +29,7 @@ void hearthBackupCallbackDispatcher() {
     if (token == null || token.isEmpty) {
       return false;
     }
-    final api = HearthApi(baseUrl: baseUrl, token: token, tokenStorage: storage);
+    final api = PocketNasApi(baseUrl: baseUrl, token: token, tokenStorage: storage);
     final runner = BackupRunner(api: api, preferences: appPrefs);
     final result = await runner.run();
     return result.blockedMessage == null && result.lastError == null;
@@ -42,10 +42,10 @@ Future<void> initAndroidBackgroundBackup() async {
   }
   final prefs = await AppPreferences.load();
   final wifiOnly = prefs.wifiOnly;
-  await Workmanager().initialize(hearthBackupCallbackDispatcher);
+  await Workmanager().initialize(pocketNasBackupCallbackDispatcher);
   await Workmanager().registerPeriodicTask(
-    'hearth-backup-periodic',
-    hearthBackupTaskName,
+    'pocket-nas-backup-periodic',
+    pocketNasBackupTaskName,
     frequency: const Duration(hours: 6),
     constraints: Constraints(
       networkType:
@@ -58,10 +58,10 @@ Future<void> refreshAndroidBackgroundConstraints(bool wifiOnly) async {
   if (!Platform.isAndroid) {
     return;
   }
-  await Workmanager().cancelByUniqueName('hearth-backup-periodic');
+  await Workmanager().cancelByUniqueName('pocket-nas-backup-periodic');
   await Workmanager().registerPeriodicTask(
-    'hearth-backup-periodic',
-    hearthBackupTaskName,
+    'pocket-nas-backup-periodic',
+    pocketNasBackupTaskName,
     frequency: const Duration(hours: 6),
     constraints: Constraints(
       networkType:

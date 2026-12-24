@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../services/hearth_api.dart';
+import '../services/pocket_nas_api.dart';
 import '../services/video_backend.dart';
-import '../theme/hearth_theme.dart';
+import '../theme/pocket_nas_theme.dart';
 
 /// "2:05", or "1:02:03" past an hour.
 String formatClock(Duration d) {
@@ -25,7 +25,7 @@ class VideoPlayerScreen extends StatefulWidget {
     this.backendFactory,
   });
 
-  final HearthApi api;
+  final PocketNasApi api;
   final int shareId;
   final String path;
   final String name;
@@ -69,8 +69,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
-    final reduced = HearthMotion.reduced(context);
+    final palette = PocketNasScope.of(context);
+    final reduced = PocketNasMotion.reduced(context);
     return Scaffold(
       backgroundColor: Colors.black,
       body: ValueListenableBuilder<VideoState>(
@@ -149,7 +149,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     );
   }
 
-  Widget _bottomBar(VideoState state, HearthPalette palette) {
+  Widget _bottomBar(VideoState state, PocketNasPalette palette) {
     final totalMs = state.duration.inMilliseconds < 1 ? 1 : state.duration.inMilliseconds;
     final current = (_dragMs ?? state.position.inMilliseconds.toDouble()).clamp(0, totalMs).toDouble();
     return Padding(

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../services/app_preferences.dart';
-import '../services/hearth_api.dart';
-import '../services/hearth_api_error.dart';
-import '../theme/hearth_theme.dart';
-import '../widgets/hearth_art.dart';
+import '../services/pocket_nas_api.dart';
+import '../services/pocket_nas_api_error.dart';
+import '../theme/pocket_nas_theme.dart';
+import '../widgets/pocket_nas_art.dart';
 import 'backup_screen.dart';
 import 'files_screen.dart';
 import 'home_screen.dart';
@@ -21,7 +21,7 @@ class HomeShell extends StatefulWidget {
     required this.onToggleTheme,
   });
 
-  final HearthApi api;
+  final PocketNasApi api;
   final AppPreferences preferences;
   final String username;
   final VoidCallback onLoggedOut;
@@ -64,7 +64,7 @@ class _HomeShellState extends State<HomeShell> {
     setState(() => _loggingOut = true);
     try {
       await widget.api.logout();
-    } on HearthApiException {
+    } on PocketNasApiException {
       await widget.api.persistToken(null);
     } finally {
       if (mounted) {
@@ -100,9 +100,9 @@ class _HomeShellState extends State<HomeShell> {
         title: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            HearthMark(size: 28),
+            PocketNasMark(size: 28),
             SizedBox(width: 10),
-            Flexible(child: Text('Hearth', maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Flexible(child: Text('Pocket NAS', maxLines: 1, overflow: TextOverflow.ellipsis)),
           ],
         ),
       ),
@@ -152,12 +152,12 @@ class _FadeOnChange extends StatefulWidget {
 }
 
 class _FadeOnChangeState extends State<_FadeOnChange> with SingleTickerProviderStateMixin {
-  late final AnimationController _fade = AnimationController(vsync: this, duration: HearthMotion.medium, value: 1);
+  late final AnimationController _fade = AnimationController(vsync: this, duration: PocketNasMotion.medium, value: 1);
 
   @override
   void didUpdateWidget(_FadeOnChange oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.index != widget.index && !HearthMotion.reduced(context)) {
+    if (oldWidget.index != widget.index && !PocketNasMotion.reduced(context)) {
       _fade.forward(from: 0);
     }
   }
@@ -171,7 +171,7 @@ class _FadeOnChangeState extends State<_FadeOnChange> with SingleTickerProviderS
   @override
   Widget build(BuildContext context) {
     return FadeTransition(
-      opacity: CurvedAnimation(parent: _fade, curve: HearthMotion.curve),
+      opacity: CurvedAnimation(parent: _fade, curve: PocketNasMotion.curve),
       child: widget.child,
     );
   }

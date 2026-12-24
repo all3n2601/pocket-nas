@@ -94,7 +94,7 @@ test("files: browse, create, rename, delete, upload, preview, download", async (
 
   const res = await page.request.get("/api/v1/shares/1/download?path=hello.txt");
   expect(res.ok()).toBe(true);
-  expect(await res.text()).toBe("hello from hearth\n");
+  expect(await res.text()).toBe("hello from pocket nas\n");
 
   await page.getByRole("button", { name: "List" }).click();
   await expect(page.getByRole("table")).toBeVisible();

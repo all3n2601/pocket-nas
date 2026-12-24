@@ -1,8 +1,8 @@
 [package]
-name = "hearth-server"
+name = "pocket-nas-server"
 version = "0.1.0"
 edition = "2021"
-description = "Hearth home storage server"
+description = "Pocket NAS home storage server"
 publish = false
 
 [dependencies]

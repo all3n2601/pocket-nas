@@ -1,18 +1,18 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/theme/hearth_theme.dart';
-import 'package:hearth/widgets/backup_ring.dart';
-import 'package:hearth/widgets/empty_state.dart';
-import 'package:hearth/widgets/hearth_art.dart';
+import 'package:pocket_nas/theme/pocket_nas_theme.dart';
+import 'package:pocket_nas/widgets/backup_ring.dart';
+import 'package:pocket_nas/widgets/empty_state.dart';
+import 'package:pocket_nas/widgets/pocket_nas_art.dart';
 
 Widget host(Widget child, {bool reduced = false, bool dark = false}) {
   return MediaQuery(
     data: MediaQueryData(disableAnimations: reduced),
-    child: HearthScope(
-      palette: dark ? HearthPalette.night : HearthPalette.light,
+    child: PocketNasScope(
+      palette: dark ? PocketNasPalette.night : PocketNasPalette.light,
       child: MaterialApp(
-        theme: buildHearthTheme(dark: dark),
+        theme: buildPocketNasTheme(dark: dark),
         home: Scaffold(body: Center(child: child)),
       ),
     ),
@@ -106,19 +106,19 @@ void main() {
     });
   });
 
-  group('HearthMark', () {
+  group('PocketNasMark', () {
     testWidgets('flickers while animated', (tester) async {
-      await tester.pumpWidget(host(const HearthMark(animated: true)));
+      await tester.pumpWidget(host(const PocketNasMark(animated: true)));
       await tester.pump(const Duration(seconds: 1));
       expect(tester.hasRunningAnimations, isTrue);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('is still when animations are disabled or not requested', (tester) async {
-      await tester.pumpWidget(host(const HearthMark(animated: true), reduced: true));
+      await tester.pumpWidget(host(const PocketNasMark(animated: true), reduced: true));
       await tester.pump();
       expect(tester.hasRunningAnimations, isFalse);
-      await tester.pumpWidget(host(const HearthMark()));
+      await tester.pumpWidget(host(const PocketNasMark()));
       await tester.pump(const Duration(seconds: 1));
       expect(tester.hasRunningAnimations, isFalse);
     });

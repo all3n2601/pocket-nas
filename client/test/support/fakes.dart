@@ -4,9 +4,9 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/services/hearth_api.dart';
-import 'package:hearth/services/token_storage.dart';
-import 'package:hearth/theme/hearth_theme.dart';
+import 'package:pocket_nas/services/pocket_nas_api.dart';
+import 'package:pocket_nas/services/token_storage.dart';
+import 'package:pocket_nas/theme/pocket_nas_theme.dart';
 
 class FakeResponse {
   const FakeResponse(this.status, [this.body, this.gate]);
@@ -62,8 +62,8 @@ class Harness {
   Harness(Map<String, FakeResponse Function(RequestOptions)> routes)
       : adapter = FakeAdapter(routes),
         tokens = MemoryTokenStorage() {
-    api = HearthApi(
-      baseUrl: 'http://hearth.test',
+    api = PocketNasApi(
+      baseUrl: 'http://pocket-nas.test',
       token: 'tok',
       dio: Dio()..httpClientAdapter = adapter,
       tokenStorage: tokens,
@@ -72,10 +72,10 @@ class Harness {
 
   final FakeAdapter adapter;
   final MemoryTokenStorage tokens;
-  late final HearthApi api;
+  late final PocketNasApi api;
 
   /// Builds an api for an arbitrary base URL that shares this harness's routes.
-  HearthApi apiFor(String baseUrl) => HearthApi(
+  PocketNasApi apiFor(String baseUrl) => PocketNasApi(
         baseUrl: baseUrl,
         dio: Dio()..httpClientAdapter = adapter,
         tokenStorage: tokens,
@@ -111,10 +111,10 @@ Map<String, Object?> entry(String name, {bool dir = false, int size = 2048}) => 
 
 /// Wraps [child] with the palette scope and a phone-sized, opaque theme.
 Widget app(Widget child, {bool dark = false}) {
-  return HearthScope(
-    palette: dark ? HearthPalette.night : HearthPalette.light,
+  return PocketNasScope(
+    palette: dark ? PocketNasPalette.night : PocketNasPalette.light,
     child: MaterialApp(
-      theme: buildHearthTheme(dark: dark),
+      theme: buildPocketNasTheme(dark: dark),
       home: child,
     ),
   );

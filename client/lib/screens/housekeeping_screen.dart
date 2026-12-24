@@ -4,10 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/format.dart';
-import '../services/hearth_api.dart';
-import '../services/hearth_api_error.dart';
+import '../services/pocket_nas_api.dart';
+import '../services/pocket_nas_api_error.dart';
 import '../services/selection.dart';
-import '../theme/hearth_theme.dart';
+import '../theme/pocket_nas_theme.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
@@ -60,7 +60,7 @@ class _Listing {
 class HousekeepingScreen extends StatefulWidget {
   const HousekeepingScreen({super.key, required this.api, this.pollInterval = const Duration(milliseconds: 1500)});
 
-  final HearthApi api;
+  final PocketNasApi api;
   final Duration pollInterval;
 
   @override
@@ -110,7 +110,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
   }
 
   void _fail(Object err) {
-    if (mounted) setState(() => _error = err is HearthApiException ? err.message : 'Something went wrong.');
+    if (mounted) setState(() => _error = err is PocketNasApiException ? err.message : 'Something went wrong.');
   }
 
   /// Each tab loads when it opens; the overview is read fresh every time.
@@ -143,7 +143,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
           final groups = await widget.api.junk();
           if (mounted) setState(() => _junk = groups);
       }
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       _fail(e);
     }
   }
@@ -164,7 +164,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     try {
       await widget.api.startDuplicateScan();
       await _loadDuplicates();
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       _fail(e);
     }
   }
@@ -174,7 +174,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
       await widget.api.rescanIndex();
       final summary = await widget.api.storageSummary();
       if (mounted) setState(() => _summary = summary);
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       _fail(e);
     }
   }
@@ -273,7 +273,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
         _large = _prune(_large, gone);
         _old = _prune(_old, gone);
       });
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       _fail(e);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -285,7 +285,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final allCopies = _tab == 1 ? groupsFullySelected(_dup?.groups ?? [], _selected) : <DuplicateGroup>[];
     return Scaffold(
       appBar: AppBar(
@@ -316,7 +316,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     );
   }
 
-  Widget _outcomeView(HearthPalette palette, CleanResult r) {
+  Widget _outcomeView(PocketNasPalette palette, CleanResult r) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -342,7 +342,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     );
   }
 
-  Widget _bar(HearthPalette palette, {required bool disabled}) {
+  Widget _bar(PocketNasPalette palette, {required bool disabled}) {
     final count = _selected.length;
     return Material(
       color: palette.surface,
@@ -376,7 +376,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     );
   }
 
-  List<Widget> _body(HearthPalette palette) {
+  List<Widget> _body(PocketNasPalette palette) {
     switch (_tab) {
       case 0:
         return _overview(palette);
@@ -415,14 +415,14 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     }
   }
 
-  Widget _filter(HearthPalette palette, String label, Widget dropdown) => Padding(
+  Widget _filter(PocketNasPalette palette, String label, Widget dropdown) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Row(children: [Text(label, style: TextStyle(color: palette.muted, fontSize: 13)), const SizedBox(width: 10), dropdown]),
       );
 
-  List<Widget> _skeleton() => [for (var i = 0; i < 4; i++) const Padding(padding: EdgeInsets.only(bottom: 10), child: Skeleton(height: 64, radius: HearthRadius.md))];
+  List<Widget> _skeleton() => [for (var i = 0; i < 4; i++) const Padding(padding: EdgeInsets.only(bottom: 10), child: Skeleton(height: 64, radius: PocketNasRadius.md))];
 
-  List<Widget> _overview(HearthPalette palette) {
+  List<Widget> _overview(PocketNasPalette palette) {
     final s = _summary;
     if (s == null) return _skeleton();
     if (s.files == 0) {
@@ -446,10 +446,10 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     ];
   }
 
-  Widget _usageCard(HearthPalette palette, List<(String, double, String)> rows) {
+  Widget _usageCard(PocketNasPalette palette, List<(String, double, String)> rows) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(color: palette.surface, borderRadius: BorderRadius.circular(HearthRadius.md), border: Border.all(color: palette.line)),
+      decoration: BoxDecoration(color: palette.surface, borderRadius: BorderRadius.circular(PocketNasRadius.md), border: Border.all(color: palette.line)),
       child: Column(
         children: [
           for (final (label, fraction, size) in rows)
@@ -472,7 +472,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     );
   }
 
-  List<Widget> _duplicates(HearthPalette palette) {
+  List<Widget> _duplicates(PocketNasPalette palette) {
     final r = _dup;
     if (r == null) return _skeleton();
     // After a server restart the scan time is gone but the groups are still there.
@@ -517,7 +517,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     ];
   }
 
-  List<Widget> _fileList(HearthPalette palette, _Listing? listing, String empty) {
+  List<Widget> _fileList(PocketNasPalette palette, _Listing? listing, String empty) {
     if (listing == null) return _skeleton();
     if (listing.results.isEmpty) return [EmptyState(kind: EmptyKind.folder, message: empty)];
     return [
@@ -529,7 +529,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
     ];
   }
 
-  List<Widget> _junkView(HearthPalette palette) {
+  List<Widget> _junkView(PocketNasPalette palette) {
     final groups = _junk;
     if (groups == null) return _skeleton();
     if (groups.isEmpty) return const [EmptyState(kind: EmptyKind.folder, message: 'No junk found. Nice and tidy.')];
@@ -562,17 +562,17 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
   }
 
   // A Material (not a coloured box) so the rows' tap ripple is drawn on top of the card.
-  Widget _card(HearthPalette palette, List<Widget> children) => Padding(
+  Widget _card(PocketNasPalette palette, List<Widget> children) => Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Material(
           color: palette.surface,
           clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.md), side: BorderSide(color: palette.line)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PocketNasRadius.md), side: BorderSide(color: palette.line)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
         ),
       );
 
-  Widget _checkRow(HearthPalette palette, {required String key, required String name, required bool isDir, required String subtitle}) {
+  Widget _checkRow(PocketNasPalette palette, {required String key, required String name, required bool isDir, required String subtitle}) {
     final kind = fileKindOf(name, isDir: isDir);
     return CheckboxListTile(
       value: _selected.contains(key),

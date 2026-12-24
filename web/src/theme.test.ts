@@ -25,13 +25,13 @@ describe("theme", () => {
 
   it("saved choice wins over the system", () => {
     mockSystem(true);
-    localStorage.setItem("hearth-theme", "light");
+    localStorage.setItem("pocket-nas-theme", "light");
     expect(readTheme()).toBe("light");
   });
 
   it("ignores a corrupt saved value", () => {
     mockSystem(true);
-    localStorage.setItem("hearth-theme", "purple");
+    localStorage.setItem("pocket-nas-theme", "purple");
     expect(readTheme()).toBe("dark");
   });
 
@@ -39,7 +39,7 @@ describe("theme", () => {
     applyTheme("dark");
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.style.colorScheme).toBe("dark");
-    expect(localStorage.getItem("hearth-theme")).toBe("dark");
+    expect(localStorage.getItem("pocket-nas-theme")).toBe("dark");
   });
 
   it("survives blocked storage", () => {

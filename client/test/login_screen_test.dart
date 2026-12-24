@@ -1,8 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/screens/login_screen.dart';
-import 'package:hearth/services/app_preferences.dart';
+import 'package:pocket_nas/screens/login_screen.dart';
+import 'package:pocket_nas/services/app_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fakes.dart';

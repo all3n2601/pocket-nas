@@ -59,7 +59,7 @@ export function AppShell({ children, shares, activeShareId, onSelectShare, curre
     <div className="frame">
       <aside className="rail">
         <div className="rail-head">
-          <a className="rail-brand" href="/home" onClick={(e) => go(e, "/home")} aria-label="Hearth home">
+          <a className="rail-brand" href="/home" onClick={(e) => go(e, "/home")} aria-label="Pocket NAS home">
             <Logo size={30} wordmark />
           </a>
           <span className="rail-pill">Vault</span>

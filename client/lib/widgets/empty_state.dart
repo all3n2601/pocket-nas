@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../theme/hearth_theme.dart';
+import '../theme/pocket_nas_theme.dart';
 
 enum EmptyKind { folder, photos }
 
@@ -24,7 +24,7 @@ class _EmptyStateState extends State<EmptyState> with SingleTickerProviderStateM
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_started && !HearthMotion.reduced(context)) {
+    if (!_started && !PocketNasMotion.reduced(context)) {
       _started = true;
       _float.forward();
     }
@@ -38,7 +38,7 @@ class _EmptyStateState extends State<EmptyState> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return Padding(
       padding: const EdgeInsets.all(32),
       child: Column(
@@ -62,7 +62,7 @@ class _IllustrationPainter extends CustomPainter {
   _IllustrationPainter({required this.kind, required this.palette, required this.t}) : super(repaint: t);
 
   final EmptyKind kind;
-  final HearthPalette palette;
+  final PocketNasPalette palette;
   final Animation<double> t;
 
   @override

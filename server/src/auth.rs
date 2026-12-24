@@ -15,7 +15,7 @@ use crate::error::AppJson;
 use crate::paths::{self, validate_share_name};
 use crate::{error::ApiError, AppState};
 
-const COOKIE: &str = "hearth_session";
+const COOKIE: &str = "pocket_nas_session";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct UserOut {
@@ -118,12 +118,12 @@ pub fn session_cookie(headers: &HeaderMap) -> Option<String> {
     let mut legacy = None;
     for part in raw.split(';') {
         let part = part.trim();
-        if let Some(value) = part.strip_prefix("hearth_session=") {
+        if let Some(value) = part.strip_prefix("pocket_nas_session=") {
             if !value.is_empty() {
                 return Some(value.to_string());
             }
         }
-        if let Some(value) = part.strip_prefix("nas_session=") {
+        if let Some(value) = part.strip_prefix("hearth_session=").or_else(|| part.strip_prefix("nas_session=")) {
             if !value.is_empty() {
                 legacy = Some(value.to_string());
             }
@@ -332,7 +332,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Peer {
 /// against it so response time does not reveal whether an account exists.
 fn dummy_hash() -> &'static str {
     static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    HASH.get_or_init(|| hash_password("hearth-dummy-password").unwrap_or_default())
+    HASH.get_or_init(|| hash_password("pocket-nas-dummy-password").unwrap_or_default())
 }
 
 fn unix_now() -> u64 {
@@ -343,7 +343,7 @@ fn unix_now() -> u64 {
 }
 
 /// The address used for rate limiting. Behind a proxy the operator trusts
-/// (`HEARTH_TRUST_PROXY=1`) it is the last `X-Forwarded-For` entry, the one that proxy
+/// (`POCKET_NAS_TRUST_PROXY=1`) it is the last `X-Forwarded-For` entry, the one that proxy
 /// appended; anything earlier is client-controlled. Otherwise it is the TCP peer.
 /// IPv6 addresses are grouped by their /48 prefix (a customer's usual allocation) so one site cannot
 /// dodge the limit, or fill the tracker, by rotating through its own /64s.
@@ -401,8 +401,8 @@ pub async fn login(
         && !state.proxy_warned.swap(true, std::sync::atomic::Ordering::Relaxed)
     {
         tracing::warn!(
-            "login arrived through a proxy but HEARTH_TRUST_PROXY is not set: all clients share one address for \
-             lockout purposes. Set HEARTH_TRUST_PROXY=1 if that proxy is yours."
+            "login arrived through a proxy but POCKET_NAS_TRUST_PROXY is not set: all clients share one address for \
+             lockout purposes. Set POCKET_NAS_TRUST_PROXY=1 if that proxy is yours."
         );
     }
     // Counts this attempt before the slow password check so parallel guesses cannot
@@ -434,11 +434,15 @@ pub async fn login(
     ))
 }
 
-/// `Set-Cookie` headers that remove the session cookie (and the pre-rename one).
-pub(crate) fn clear_cookies() -> axum::response::AppendHeaders<[(header::HeaderName, String); 2]> {
+/// `Set-Cookie` headers that remove the session cookie (and the pre-rename ones).
+pub(crate) fn clear_cookies() -> axum::response::AppendHeaders<[(header::HeaderName, String); 3]> {
     // AppendHeaders, not a plain array: a plain array would keep only the last Set-Cookie.
     axum::response::AppendHeaders([
         (header::SET_COOKIE, clear_cookie()),
+        (
+            header::SET_COOKIE,
+            "hearth_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0".to_string(),
+        ),
         (
             header::SET_COOKIE,
             "nas_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0".to_string(),

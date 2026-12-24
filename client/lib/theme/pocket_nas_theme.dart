@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// Light-mode constants kept for screens that have not read the palette from
-/// [HearthScope] yet. New code should use [HearthScope.of].
-abstract final class HearthColors {
+/// [PocketNasScope] yet. New code should use [PocketNasScope.of].
+abstract final class PocketNasColors {
   static const background = Color(0xFFF6F7F9);
   static const surface = Color(0xFFFFFFFF);
   static const text = Color(0xFF111318);
@@ -11,13 +11,13 @@ abstract final class HearthColors {
   static const danger = Color(0xFFE11D48);
 }
 
-abstract final class HearthRadius {
+abstract final class PocketNasRadius {
   static const double sm = 12;
   static const double md = 16;
   static const double lg = 24;
 }
 
-abstract final class HearthMotion {
+abstract final class PocketNasMotion {
   static const fast = Duration(milliseconds: 150);
   static const medium = Duration(milliseconds: 260);
   static const slow = Duration(milliseconds: 900);
@@ -27,8 +27,8 @@ abstract final class HearthMotion {
   static bool reduced(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 }
 
-class HearthPalette {
-  const HearthPalette({
+class PocketNasPalette {
+  const PocketNasPalette({
     required this.dark,
     required this.bg,
     required this.surface,
@@ -72,7 +72,7 @@ class HearthPalette {
         ),
       ];
 
-  static const light = HearthPalette(
+  static const light = PocketNasPalette(
     dark: false,
     bg: Color(0xFFF6F7F9),
     surface: Color(0xFFFFFFFF),
@@ -86,7 +86,7 @@ class HearthPalette {
     danger: Color(0xFFE11D48),
   );
 
-  static const night = HearthPalette(
+  static const night = PocketNasPalette(
     dark: true,
     bg: Color(0xFF090A0D),
     surface: Color(0xFF111318),
@@ -101,22 +101,22 @@ class HearthPalette {
   );
 }
 
-class HearthScope extends InheritedWidget {
-  const HearthScope({super.key, required this.palette, required super.child});
+class PocketNasScope extends InheritedWidget {
+  const PocketNasScope({super.key, required this.palette, required super.child});
 
-  final HearthPalette palette;
+  final PocketNasPalette palette;
 
-  static HearthPalette of(BuildContext context) {
-    final scope = context.dependOnInheritedWidgetOfExactType<HearthScope>();
-    return scope?.palette ?? HearthPalette.light;
+  static PocketNasPalette of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<PocketNasScope>();
+    return scope?.palette ?? PocketNasPalette.light;
   }
 
   @override
-  bool updateShouldNotify(HearthScope oldWidget) => oldWidget.palette != palette;
+  bool updateShouldNotify(PocketNasScope oldWidget) => oldWidget.palette != palette;
 }
 
-ThemeData buildHearthTheme({required bool dark}) {
-  final p = dark ? HearthPalette.night : HearthPalette.light;
+ThemeData buildPocketNasTheme({required bool dark}) {
+  final p = dark ? PocketNasPalette.night : PocketNasPalette.light;
   final colorScheme = (dark ? ColorScheme.dark : ColorScheme.light)(
     surface: p.surface,
     onSurface: p.text,
@@ -129,7 +129,7 @@ ThemeData buildHearthTheme({required bool dark}) {
   );
 
   OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(HearthRadius.sm),
+        borderRadius: BorderRadius.circular(PocketNasRadius.sm),
         borderSide: BorderSide(color: color, width: width),
       );
 
@@ -152,7 +152,7 @@ ThemeData buildHearthTheme({required bool dark}) {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(HearthRadius.lg),
+        borderRadius: BorderRadius.circular(PocketNasRadius.lg),
         side: BorderSide(color: p.line),
       ),
     ),
@@ -181,7 +181,7 @@ ThemeData buildHearthTheme({required bool dark}) {
       behavior: SnackBarBehavior.floating,
       contentTextStyle: TextStyle(color: p.text),
       actionTextColor: p.accent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.sm)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PocketNasRadius.sm)),
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : p.muted),
@@ -211,7 +211,7 @@ ThemeData buildHearthTheme({required bool dark}) {
         elevation: 0,
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
         textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.sm)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PocketNasRadius.sm)),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -220,14 +220,14 @@ ThemeData buildHearthTheme({required bool dark}) {
         foregroundColor: p.onAccent,
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
         textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.sm)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PocketNasRadius.sm)),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: p.text,
         side: BorderSide(color: p.line),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.sm)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PocketNasRadius.sm)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -236,12 +236,12 @@ ThemeData buildHearthTheme({required bool dark}) {
     dialogTheme: DialogThemeData(
       backgroundColor: p.surface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(HearthRadius.lg)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PocketNasRadius.lg)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: p.surface,
       surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(HearthRadius.lg))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(PocketNasRadius.lg))),
     ),
     listTileTheme: ListTileThemeData(iconColor: p.muted, textColor: p.text),
   );

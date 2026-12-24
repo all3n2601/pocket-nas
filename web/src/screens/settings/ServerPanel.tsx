@@ -38,7 +38,7 @@ export function ServerPanel() {
       <header className="st-section-head">
         <div>
           <h2>Server</h2>
-          <p className="muted">The Hearth server this browser is talking to.</p>
+          <p className="muted">The Pocket NAS server this browser is talking to.</p>
         </div>
       </header>
       <dl className="st-group card st-facts">

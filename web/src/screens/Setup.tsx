@@ -172,7 +172,7 @@ export function Setup({ onComplete }: Props) {
       <div className="auth-card card wide">
         <div className="auth-brand reveal">
           <Logo size={56} animated />
-          <h1>Set up Hearth</h1>
+          <h1>Set up Pocket NAS</h1>
           <p className="muted">Three short steps. You can change disks later.</p>
         </div>
 

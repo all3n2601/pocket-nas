@@ -252,7 +252,7 @@ export function Files({ onLogout }: Props) {
     setBusy(true);
     setActionError("");
     try {
-      await downloadZipSelection(activeShareId, [...selected], activeShare?.name ?? "hearth-files");
+      await downloadZipSelection(activeShareId, [...selected], activeShare?.name ?? "pocket-nas-files");
     } catch (err) {
       setActionError(err instanceof ApiException ? err.message : "Zip download failed.");
     } finally {

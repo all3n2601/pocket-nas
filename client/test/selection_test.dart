@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/models/models.dart';
-import 'package:hearth/services/selection.dart';
+import 'package:pocket_nas/models/models.dart';
+import 'package:pocket_nas/services/selection.dart';
 
 DuplicateGroup group(List<(int, String)> files) => DuplicateGroup(
       size: 100,

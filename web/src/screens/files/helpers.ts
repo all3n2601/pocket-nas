@@ -10,7 +10,7 @@ export function mediaUrl(shareId: number, path: string): string {
   return `${downloadUrl(shareId, path)}&inline=true`;
 }
 
-const VIEW_KEY = "hearth-files-view";
+const VIEW_KEY = "pocket-nas-files-view";
 export type ViewMode = "grid" | "list";
 
 export function readView(): ViewMode {

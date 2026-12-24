@@ -8,10 +8,10 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/models.dart';
-import '../services/hearth_api.dart';
-import '../services/hearth_api_error.dart';
+import '../services/pocket_nas_api.dart';
+import '../services/pocket_nas_api_error.dart';
 import '../services/video_backend.dart';
-import '../theme/hearth_theme.dart';
+import '../theme/pocket_nas_theme.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
@@ -24,7 +24,7 @@ import 'video_player_screen.dart';
 class FilesScreen extends StatefulWidget {
   const FilesScreen({super.key, required this.api, this.videoBackendFactory});
 
-  final HearthApi api;
+  final PocketNasApi api;
 
   /// Replaces the real video player in tests.
   final VideoBackendFactory? videoBackendFactory;
@@ -34,8 +34,8 @@ class FilesScreen extends StatefulWidget {
 }
 
 class _FilesScreenState extends State<FilesScreen> {
-  List<HearthShare> _shares = [];
-  HearthShare? _share;
+  List<PocketNasShare> _shares = [];
+  PocketNasShare? _share;
   String _path = '';
   List<FileEntry> _entries = [];
   bool _loading = true;
@@ -66,7 +66,7 @@ class _FilesScreenState extends State<FilesScreen> {
     });
     try {
       final shares = await widget.api.listShares();
-      HearthShare? selected = _share;
+      PocketNasShare? selected = _share;
       if (selected == null && shares.isNotEmpty) {
         selected = shares.first;
       }
@@ -79,7 +79,7 @@ class _FilesScreenState extends State<FilesScreen> {
       } else {
         setState(() => _loading = false);
       }
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       setState(() {
         _error = e.message;
         _loading = false;
@@ -107,7 +107,7 @@ class _FilesScreenState extends State<FilesScreen> {
       _staggerTimer = Timer(const Duration(milliseconds: 1200), () {
         if (mounted) setState(() => _stagger = false);
       });
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       setState(() {
         _error = e.message;
         _loading = false;
@@ -141,7 +141,7 @@ class _FilesScreenState extends State<FilesScreen> {
             ),
           ),
         );
-      } on HearthApiException catch (e) {
+      } on PocketNasApiException catch (e) {
         if (!mounted) {
           return;
         }
@@ -187,7 +187,7 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   Widget _folderCrumbs() {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final parts = _path.isEmpty ? <String>[] : _path.split('/');
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
@@ -211,7 +211,7 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   Widget _crumb(String label, {required bool current, required VoidCallback onTap}) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return Material(
       color: current ? palette.accentSoft : palette.surface,
       shape: StadiumBorder(side: BorderSide(color: current ? Colors.transparent : palette.line)),
@@ -237,7 +237,7 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   Future<void> _showActions(FileEntry entry) async {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -296,7 +296,7 @@ class _FilesScreenState extends State<FilesScreen> {
     final name = file.name;
     final length = file.size > 0 ? file.size : await File(path).length();
     try {
-      if (length > HearthApi.resumableThreshold) {
+      if (length > PocketNasApi.resumableThreshold) {
         await widget.api.uploadFileResumable(
           shareId: share.id,
           directory: _path,
@@ -319,7 +319,7 @@ class _FilesScreenState extends State<FilesScreen> {
         SnackBar(content: Text('Uploaded $name')),
       );
       await _loadFiles();
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (!mounted) {
         return;
       }
@@ -347,7 +347,7 @@ class _FilesScreenState extends State<FilesScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Saved to $savePath')),
       );
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (!mounted) {
         return;
       }
@@ -369,7 +369,7 @@ class _FilesScreenState extends State<FilesScreen> {
     try {
       await widget.api.mkdir(_share!.id, newPath);
       await _loadFiles();
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (!mounted) {
         return;
       }
@@ -401,7 +401,7 @@ class _FilesScreenState extends State<FilesScreen> {
     try {
       await widget.api.rename(_share!.id, entry.path, to);
       await _loadFiles();
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (!mounted) {
         return;
       }
@@ -427,7 +427,7 @@ class _FilesScreenState extends State<FilesScreen> {
     try {
       await widget.api.deletePath(_share!.id, entry.path);
       await _loadFiles();
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (!mounted) {
         return;
       }
@@ -439,7 +439,7 @@ class _FilesScreenState extends State<FilesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final share = _share;
     return Column(
       children: [
@@ -546,18 +546,18 @@ class _FilesScreenState extends State<FilesScreen> {
         childAspectRatio: 0.78,
       ),
       itemCount: 6,
-      itemBuilder: (context, i) => const Skeleton(radius: HearthRadius.md),
+      itemBuilder: (context, i) => const Skeleton(radius: PocketNasRadius.md),
     );
   }
 
   Widget _card(FileEntry entry) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return Pressable(
       onTap: () => _openEntry(entry),
       child: Container(
         decoration: BoxDecoration(
           color: palette.surface,
-          borderRadius: BorderRadius.circular(HearthRadius.md),
+          borderRadius: BorderRadius.circular(PocketNasRadius.md),
           border: Border.all(color: palette.line),
           boxShadow: palette.shadow,
         ),

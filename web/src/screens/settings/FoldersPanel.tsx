@@ -127,7 +127,7 @@ export function FoldersPanel({ shares, listReady = true, onChanged, onNotice, on
       <header className="st-section-head">
         <div>
           <h2>Folders</h2>
-          <p className="muted">Folders on this computer that Hearth shares with your devices.</p>
+          <p className="muted">Folders on this computer that Pocket NAS shares with your devices.</p>
         </div>
         <button type="button" className="primary" onClick={() => setAdding(true)} disabled={adding}>
           <Icon name="plus" size={16} /> Add a folder

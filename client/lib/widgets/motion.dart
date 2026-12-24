@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../theme/hearth_theme.dart';
+import '../theme/pocket_nas_theme.dart';
 
 /// Fades and lifts [child] in once, later for higher [index]. Shows the child
 /// at once when the platform asks for reduced motion.
@@ -16,7 +16,7 @@ class StaggerIn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final instant = !enabled || HearthMotion.reduced(context);
+    final instant = !enabled || PocketNasMotion.reduced(context);
     final total = 380 + index * 70;
     final curve = Interval(index * 70 / total, 1, curve: Curves.easeOutCubic);
     return TweenAnimationBuilder<double>(
@@ -49,7 +49,7 @@ class _PressableState extends State<Pressable> {
 
   @override
   Widget build(BuildContext context) {
-    final reduced = HearthMotion.reduced(context);
+    final reduced = PocketNasMotion.reduced(context);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: (_) => setState(() => _down = true),
@@ -58,8 +58,8 @@ class _PressableState extends State<Pressable> {
       onTap: widget.onTap,
       child: AnimatedScale(
         scale: _down && !reduced ? 0.97 : 1,
-        duration: HearthMotion.fast,
-        curve: HearthMotion.curve,
+        duration: PocketNasMotion.fast,
+        curve: PocketNasMotion.curve,
         child: widget.child,
       ),
     );
@@ -84,7 +84,7 @@ class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (HearthMotion.reduced(context)) {
+    if (PocketNasMotion.reduced(context)) {
       _pulse.stop();
       _pulse.value = 0.5;
     } else if (!_pulse.isAnimating) {
@@ -100,7 +100,7 @@ class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return ExcludeSemantics(
       child: AnimatedBuilder(
         animation: _pulse,

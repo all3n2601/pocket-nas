@@ -419,7 +419,7 @@ export async function downloadZipSelection(shareId: number, paths: string[], nam
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${name || "hearth-files"}.zip`;
+  a.download = `${name || "pocket-nas-files"}.zip`;
   document.body.appendChild(a);
   a.click();
   a.remove();

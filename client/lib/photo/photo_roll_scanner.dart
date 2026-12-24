@@ -29,7 +29,7 @@ Future<PhotoPermissionResult> requestPhotoPermission() async {
   return const PhotoPermissionResult(
     granted: false,
     message:
-        'Photo access is required to back up your camera roll to your Hearth server. '
+        'Photo access is required to back up your camera roll to your Pocket NAS server. '
         'Enable it in system settings.',
   );
 }

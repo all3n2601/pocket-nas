@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use hearth_server::build_app;
+use pocket_nas_server::build_app;
 
 struct Running {
     base: String,
@@ -599,7 +599,7 @@ async fn revoke_current_session_clears_cookie_and_signs_out() {
         .map(|v| v.to_str().unwrap().to_string())
         .collect();
     assert!(
-        cookies.iter().any(|c| c.starts_with("hearth_session=;") && c.contains("Max-Age=0")),
+        cookies.iter().any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Max-Age=0")),
         "{cookies:?}"
     );
     assert_eq!(status_of_me(&server, &server.client).await, 401);
@@ -708,7 +708,8 @@ async fn logout_clears_the_session_cookie() {
         .iter()
         .map(|v| v.to_str().unwrap().to_string())
         .collect();
-    assert!(cookies.iter().any(|c| c.starts_with("hearth_session=;") && c.contains("Max-Age=0")), "{cookies:?}");
+    assert!(cookies.iter().any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Max-Age=0")), "{cookies:?}");
+    assert!(cookies.iter().any(|c| c.starts_with("hearth_session=;")), "{cookies:?}");
     assert!(cookies.iter().any(|c| c.starts_with("nas_session=;")), "{cookies:?}");
     assert_eq!(status_of_me(&server, &server.client).await, 401);
 }

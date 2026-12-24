@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/screens/settings_screen.dart';
+import 'package:pocket_nas/screens/settings_screen.dart';
 
 import 'support/fakes.dart';
 
@@ -56,7 +56,7 @@ void main() {
   testWidgets('shows who is signed in and the server address', (tester) async {
     await pumpSettings(tester, harness());
     expect(find.text('ada'), findsOneWidget);
-    expect(find.text('http://hearth.test'), findsOneWidget);
+    expect(find.text('http://pocket-nas.test'), findsOneWidget);
   });
 
   testWidgets('Sign out calls the callback', (tester) async {

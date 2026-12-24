@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/backup/backup_runner.dart';
-import 'package:hearth/screens/backup_screen.dart';
-import 'package:hearth/services/app_preferences.dart';
-import 'package:hearth/widgets/backup_ring.dart';
+import 'package:pocket_nas/backup/backup_runner.dart';
+import 'package:pocket_nas/screens/backup_screen.dart';
+import 'package:pocket_nas/services/app_preferences.dart';
+import 'package:pocket_nas/widgets/backup_ring.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fakes.dart';

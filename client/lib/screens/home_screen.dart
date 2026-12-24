@@ -3,10 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
-import '../services/hearth_api.dart';
-import '../services/hearth_api_error.dart';
-import '../theme/hearth_theme.dart';
-import '../widgets/hearth_art.dart';
+import '../services/pocket_nas_api.dart';
+import '../services/pocket_nas_api_error.dart';
+import '../theme/pocket_nas_theme.dart';
+import '../widgets/pocket_nas_art.dart';
 import '../widgets/motion.dart';
 
 String greeting(int hour) {
@@ -24,7 +24,7 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenBackup,
   });
 
-  final HearthApi api;
+  final PocketNasApi api;
   final String username;
   final VoidCallback onOpenFiles;
   final VoidCallback onOpenBackup;
@@ -34,7 +34,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  List<HearthDisk>? _disks;
+  List<PocketNasDisk>? _disks;
   bool _failed = false;
 
   @override
@@ -49,7 +49,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         setState(() => _disks = disks);
       }
-    } on HearthApiException {
+    } on PocketNasApiException {
       if (mounted) {
         setState(() {
           _disks = [];
@@ -61,7 +61,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final disks = _disks;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
@@ -116,15 +116,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _diskCard(HearthDisk disk) {
-    final palette = HearthScope.of(context);
+  Widget _diskCard(PocketNasDisk disk) {
+    final palette = PocketNasScope.of(context);
     final used = math.max(0, disk.totalBytes - disk.freeBytes);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(HearthRadius.lg),
+        borderRadius: BorderRadius.circular(PocketNasRadius.lg),
         border: Border.all(color: palette.line),
         boxShadow: palette.shadow,
       ),
@@ -170,13 +170,13 @@ class _DiskSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(HearthRadius.lg),
+        borderRadius: BorderRadius.circular(PocketNasRadius.lg),
         border: Border.all(color: palette.line),
       ),
       child: const Row(
@@ -205,14 +205,14 @@ class _AppTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return Pressable(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: palette.surface,
-          borderRadius: BorderRadius.circular(HearthRadius.lg),
+          borderRadius: BorderRadius.circular(PocketNasRadius.lg),
           border: Border.all(color: palette.line),
           boxShadow: palette.shadow,
         ),

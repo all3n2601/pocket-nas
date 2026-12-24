@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/screens/home_screen.dart';
-import 'package:hearth/widgets/hearth_art.dart';
-import 'package:hearth/widgets/motion.dart';
+import 'package:pocket_nas/screens/home_screen.dart';
+import 'package:pocket_nas/widgets/pocket_nas_art.dart';
+import 'package:pocket_nas/widgets/motion.dart';
 
 import 'support/fakes.dart';
 

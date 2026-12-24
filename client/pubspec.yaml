@@ -1,5 +1,5 @@
-name: hearth
-description: Hearth home server client for iOS, Android, and macOS.
+name: pocket_nas
+description: Pocket NAS home server client for iOS, Android, and macOS.
 publish_to: "none"
 version: 1.0.0+1
 

@@ -1,4 +1,4 @@
-package dev.hearth.app
+package dev.pocketnas.app
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -1,8 +1,8 @@
 import '../models/models.dart';
 import '../photo/photo_roll_scanner.dart';
 import '../services/app_preferences.dart';
-import '../services/hearth_api.dart';
-import '../services/hearth_api_error.dart';
+import '../services/pocket_nas_api.dart';
+import '../services/pocket_nas_api_error.dart';
 import '../services/network_policy.dart';
 import 'ios_background_session.dart';
 
@@ -33,7 +33,7 @@ class BackupRunner {
     IosBackupBackgroundSession? iosBackground,
   }) : _iosBackground = iosBackground ?? IosBackupBackgroundSession();
 
-  final HearthApi api;
+  final PocketNasApi api;
   final AppPreferences preferences;
   final IosBackupBackgroundSession _iosBackground;
 
@@ -115,7 +115,7 @@ class BackupRunner {
           items: items,
         );
         missingIds.addAll(missing);
-      } on HearthApiException catch (e) {
+      } on PocketNasApiException catch (e) {
         final err = BackupProgress(
           completed: 0,
           total: assets.length,
@@ -150,7 +150,7 @@ class BackupRunner {
           filePath: asset.filePath,
         );
         completed++;
-      } on HearthApiException catch (e) {
+      } on PocketNasApiException catch (e) {
         lastError = e.message;
       }
       emit(

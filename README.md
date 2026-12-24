@@ -1,51 +1,78 @@
 <p align="center">
-  <img src="docs/assets/hero.svg" alt="Hearth, a home file server that runs on your own computer" width="100%">
+  <img src="docs/assets/hero.svg" alt="Pocket NAS, a home file server that runs on your own computer" width="100%">
 </p>
 
-Hearth is a small home file server. One Rust process runs on your computer, publishes only the disks or folders you choose, and serves a web UI. A Flutter app for iPhone, Android and Mac browses those shares and backs up the phone's camera roll.
+**Pocket NAS** (formerly Hearth) turns a computer you already own into a private file server for your home. Open your files from any browser, stream videos to your phone, and back up your camera roll, all without a cloud account.
 
-A new install has no accounts and shares nothing. You finish setup in the browser before anything is published. Drive letters are chosen at setup; none are built into the software.
+<p align="center">
+  <img src="docs/assets/promise.svg" alt="Stays on your network, no cloud, and you choose what is shared" width="100%">
+</p>
 
-The server listens on the local network (`0.0.0.0:8787` by default). It does not open a port on a router, register with a cloud, or accept traffic beyond the LAN socket it binds.
+## Get started
 
-## What it does
+<p align="center">
+  <img src="docs/assets/quickstart.svg" alt="Three steps: start the server, finish setup in the browser, connect your phone" width="100%">
+</p>
+
+You need [Rust](https://rustup.rs) and [Node.js](https://nodejs.org). The phone and Mac app also need [Flutter](https://flutter.dev).
+
+**1. Start the server**
+
+```bash
+git clone https://github.com/all3n2601/pocket-nas
+cd pocket-nas
+
+cd web && npm install && npm run build
+cd ../server && cargo run
+```
+
+**2. Finish setup in your browser.** Open <http://127.0.0.1:8787>. The first screen walks you through creating your account and picking the folders or disks to share. Nothing is published until you do.
+
+**3. Add your phone or Mac (optional).**
+
+```bash
+cd client && flutter pub get && flutter run
+```
+
+Enter your computer's address on the same Wi-Fi, for example `http://192.168.1.20:8787`.
+
+On Windows, allow the program on private networks if the OS asks, so phones on your Wi-Fi can reach it.
+
+> **New install?** There are no accounts and no shares yet, and drive letters are chosen at setup. Nothing is built in.
+
+## What you can do
 
 <p align="center">
   <img src="docs/assets/features.svg" alt="Browse and transfer, stream video, search, tidy up, favorites and tags, share links, albums and playlists, protect, connect" width="100%">
 </p>
 
-| Area | Web | Mac / phone app |
-|---|---|---|
-| Browse, upload, download, rename, move, copy, zip | Yes | Browse, upload, download |
-| Video streaming with seek | Yes | Yes |
-| Search and Recent | Yes | Yes |
-| Tidy up (duplicates, large, old, junk) | Yes | Yes |
-| Phone photo backup | Setting | Yes |
-| Settings, devices, theme | Yes | Yes |
-| Favorites, tags, bulk actions | Yes | Not yet |
-| Share links, upload links, users, activity log | Yes | Not yet |
-| Albums, playlists, text and audio preview | Yes | Not yet |
-| File versions, disk health, Connect page, assistant | Yes | Not yet |
+The web UI does everything. The phone and Mac app is catching up.
 
-The server and web UI cover every phase of the roadmap in [`docs/superpowers/specs/2026-12-16-roadmap-v2.md`](docs/superpowers/specs/2026-12-16-roadmap-v2.md). The Flutter app is catching up.
+| | Web | Phone / Mac app |
+|---|:---:|:---:|
+| Browse, upload and download files | ✅ | ✅ |
+| Rename, move, copy, zip | ✅ | 🔜 |
+| Video streaming with seek | ✅ | ✅ |
+| Search and Recent | ✅ | ✅ |
+| Tidy up (duplicates, large, old, junk) | ✅ | ✅ |
+| Phone photo backup | ⚙️ setting | ✅ |
+| Settings, devices, theme | ✅ | ✅ |
+| Favorites, tags, bulk actions | ✅ | 🔜 |
+| Share links, upload links, users, activity log | ✅ | 🔜 |
+| Albums, playlists, text and audio preview | ✅ | 🔜 |
+| File versions, disk health, Connect page, assistant | ✅ | 🔜 |
 
-## How it fits together
+✅ available · 🔜 not yet
 
-<p align="center">
-  <img src="docs/assets/architecture.svg" alt="Browsers, the phone app and the Mac app reach one Rust server over the local network. The server exposes only the folders you picked." width="100%">
-</p>
+The server and web UI cover every phase of the roadmap in [`docs/superpowers/specs/2026-12-16-roadmap-v2.md`](docs/superpowers/specs/2026-12-16-roadmap-v2.md).
 
-- **One process.** The Rust server holds the API, the SQLite database, the search index and the built web UI.
-- **Path jail.** Every path from a client is normalised and checked against its share root before the server touches the disk.
-- **Your disks.** The database lives in `data` next to the install. Media stays in the folders you picked.
-
-## Phone photo backup
+## Back up your phone's photos
 
 <p align="center">
   <img src="docs/assets/backup.svg" alt="Photos travel from the phone camera roll over the local network into the Camera folder of a share" width="100%">
 </p>
 
-Pick a share and a folder in Settings → Phone backup (the Browse button lets you choose the folder visually). The app uploads new photos and skips ones the server already has. Settings → Devices lists each phone that backs up.
+In the app, open Settings → Phone backup and pick a share and a folder (the Browse button lets you choose visually). New photos upload automatically and photos the server already has are skipped. Settings → Devices lists every phone that backs up.
 
 ## Find anything
 
@@ -53,9 +80,9 @@ Pick a share and a folder in Settings → Phone backup (the Browse button lets y
   <img src="docs/assets/search.svg" alt="A search box matching three files, with type filters" width="100%">
 </p>
 
-Hearth keeps an index of every file and folder in your shares, so you can find things by name and, for text files, by what is inside them. Open Search from the Files screen (web and app). With nothing typed it lists your most recently changed files. Filter by type (images, docs, sheets and so on) and by when a file was modified.
+Open Search from the Files screen (web and app). Search by file name and, for text files, by what is inside. With nothing typed it shows your most recent files, and you can filter by type (images, docs, sheets and so on) or by when a file changed.
 
-The index refreshes by itself every 10 minutes and a couple of seconds after any change made through Hearth, so files you copy straight onto the disk show up within minutes; "Rescan now" does it immediately. Text inside PDF and Office files is not read yet.
+The index refreshes every 10 minutes and a few seconds after any change made through Pocket NAS. Files you copy straight onto the disk show up within minutes, or tap **Rescan now**. Text inside PDF and Office files is not read yet.
 
 ## Deleting is never final
 
@@ -63,17 +90,25 @@ The index refreshes by itself every 10 minutes and a couple of seconds after any
   <img src="docs/assets/trash.svg" alt="A deleted file moves to the trash, where a 30 day countdown runs. It can be restored or deleted forever." width="100%">
 </p>
 
-Deleting a file or folder moves it to a hidden `.hearth-trash` folder inside the same share. Open Trash from the Files toolbar to restore items or delete them forever. Items are removed for good after 30 days. Trash uses disk space on the share until then. Tidy up and the assistant send things to this same trash.
+Deleted files go to a hidden `.hearth-trash` folder inside the same share. Open Trash from the Files toolbar to restore them or delete them forever. After 30 days they are removed for good. Until then they use disk space on the share. Tidy up and the assistant use this same trash.
 
 ## Tidy up
 
-Open Tidy up from the Files screen (web and app) to see where your space goes and clean it up. It shows storage by type and your biggest folders, finds files that are exactly the same, lists your largest and oldest files, and finds junk such as `.DS_Store`, `Thumbs.db`, Office lock files, unfinished downloads, empty files and empty folders.
+<p align="center">
+  <img src="docs/assets/tidyup.svg" alt="A storage breakdown, lists of duplicates, large files and junk, and a trash that keeps everything for 30 days" width="100%">
+</p>
 
-Nothing is deleted outright: whatever you pick is moved to the trash, where it stays for 30 days and can be restored. For duplicates the app ticks everything except the newest copy for you, and it will not let you tick every copy of a file. Finding duplicates reads files in the background, so the first run on a big library takes a while; results are remembered, so later runs are fast.
+Open Tidy up from the Files screen (web and app) to see where your space goes. It shows storage by type and your biggest folders, finds exact duplicate files, lists your largest and oldest files, and finds junk such as `.DS_Store`, `Thumbs.db`, Office lock files, unfinished downloads, empty files and empty folders.
+
+Whatever you pick moves to the trash and can be restored for 30 days. For duplicates, the app ticks everything except the newest copy, and it will not let you tick every copy of a file. Finding duplicates reads files in the background, so the first run on a big library takes a while. Results are remembered, so later runs are fast.
 
 ## Video
 
-Videos play straight from the server and can be seeked, on the web and in the app, without downloading first. MP4, MOV, M4V and WebM are supported. MKV, AVI and many HEVC files need converting first; that is not built in yet, so they still download.
+<p align="center">
+  <img src="docs/assets/video.svg" alt="A video player with a seek bar, and the formats that play right away or need converting" width="100%">
+</p>
+
+Videos play straight from the server and can be seeked, on the web and in the app, without downloading first. MP4, MOV, M4V and WebM work. MKV, AVI and many HEVC files need converting first, which is not built in yet, so they still download.
 
 ## Assistant (web)
 
@@ -81,75 +116,76 @@ Videos play straight from the server and can be seeked, on the web and in the ap
   <img src="docs/assets/assistant.svg" alt="Ask, preview, approve, undo: the assistant proposes changes and waits for approval" width="100%">
 </p>
 
-Add your own API key under the Assistant page and pick a provider: Anthropic, OpenAI, Gemini, or any OpenAI-compatible address such as Ollama. The assistant can only read shares you switch on (all start off). It answers using the search index, and any change it wants to make is shown as a list of exact moves first. You approve it, the server runs it through the same path checks as everything else, deletes go to the trash, and a whole batch can be undone. Keys stay on the server and are not sent back to clients.
+Add your own API key on the Assistant page and pick a provider: Anthropic, OpenAI, Gemini, or any OpenAI-compatible address such as Ollama. Then ask it to find or organize files.
 
-You are sending file names and snippets to whichever provider you choose, so pick one you trust, or run a local model with Ollama.
+- It can only read shares you switch on. All start off.
+- It answers using the search index.
+- Any change it wants to make is shown as a list of exact moves first. You approve it, the server runs it through the same path checks as everything else, deletes go to the trash, and a whole batch can be undone.
+- Keys stay on the server and are never sent back to clients.
 
-## Layout
+You are sending file names and snippets to the provider you choose, so pick one you trust, or run a local model with Ollama.
 
-- `server` — Rust (axum)
-- `web` — TypeScript, React, Vite
-- `client` — Flutter (iOS, Android, macOS)
-- `API.md` — HTTP contract
+## How it works
 
-The SQLite database is created at runtime in `data` next to this install (for example `data\hearth.db`). Media stays on the disks the owner picked. Neither is part of the source tree.
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="Browsers, the phone app and the Mac app reach one Rust server over the local network. The server exposes only the folders you picked." width="100%">
+</p>
 
-On disk the repo folder may still be `D:\nas` until you stop the server and rename it to `D:\hearth` (a running server locks the database files).
+- **One process.** The Rust server holds the API, the SQLite database, the search index and the built web UI.
+- **Local network only.** It listens on `0.0.0.0:8787` by default. It does not open a router port, register with a cloud, or accept traffic beyond that LAN socket.
+- **Path jail.** Every path from a client is normalised and checked against its share root before the server touches the disk.
+- **Your disks.** The database lives in `data` next to the install. Media stays in the folders you picked.
 
 ## Safety
 
-- **Login lockout.** Five wrong passwords for a username lock it for 15 minutes; twenty from one address block that address. The apps say how long to wait. Counters live in memory and reset when the server restarts. Behind a reverse proxy or tunnel you trust, set `HEARTH_TRUST_PROXY=1` so the real client address (the last `X-Forwarded-For` entry) is used.
-- **Devices.** Settings → Devices (and Settings in the app, which also shows your account, the theme and your folders) lists every signed-in browser and phone with its last-seen time and address. Sign one out, or sign out all others. It also lists phones that back up photos.
-- **Trash.** Deleting a file or folder moves it to a hidden `.hearth-trash` folder inside the same share. Open Trash from the Files toolbar to restore items or delete them forever. Items are removed for good after 30 days. Trash uses disk space on the share until then.
+- **Login lockout.** Five wrong passwords lock a username for 15 minutes. Twenty from one address block that address. The apps say how long to wait. Counters reset when the server restarts. Behind a reverse proxy or tunnel you trust, set `POCKET_NAS_TRUST_PROXY=1` (`HEARTH_TRUST_PROXY=1` also works) so the real client address is used.
+- **Devices.** Settings → Devices lists every signed-in browser and phone with its last-seen time and address. Sign one out, or sign out all others. It also lists phones that back up photos.
+- **Trash.** Nothing is deleted outright. See [Deleting is never final](#deleting-is-never-final).
 
-## Run
+## Settings
 
-Build the UI, then start the server. The server serves `web/dist`.
+| Variable | What it does | Default |
+|---|---|---|
+| `POCKET_NAS_BIND` | Address the server listens on | `0.0.0.0:8787` |
+| `POCKET_NAS_DATA_DIR` | Where the database is kept | `data` next to the install |
+| `POCKET_NAS_TRUST_PROXY` | Set to `1` behind a trusted proxy | off |
 
-```powershell
-cd D:\hearth\web
-npm install
-npm run build
+The older `HEARTH_*` and `NAS_*` names of these variables still work. During development, `npm run dev` in `web` proxies `/api` to `127.0.0.1:8787`.
 
-cd D:\hearth\server
-cargo run
-```
+## Project layout
 
-Open `http://127.0.0.1:8787`. The first screen is setup.
+- [`server`](server) — Rust (axum)
+- [`web`](web) — TypeScript, React, Vite
+- [`client`](client) — Flutter (iOS, Android, macOS)
+- [`API.md`](API.md) — the HTTP contract
 
-- `HEARTH_BIND` overrides the listen address (default `0.0.0.0:8787`). `NAS_BIND` still works.
-- `HEARTH_DATA_DIR` overrides the database directory. `NAS_DATA_DIR` still works.
+The SQLite database is created at runtime in `data` (for example `data/hearth.db`). Media stays on the disks you picked. Neither is part of the source tree.
 
-On Windows, if the OS asks, allow the program on private networks so phones on the LAN can connect.
+<details>
+<summary><strong>Upgrading from Hearth?</strong></summary>
 
-During development, `npm run dev` in `web` proxies `/api` to `127.0.0.1:8787`.
+The database file keeps its older name, `hearth.db`, and the trash folder is still `.hearth-trash`, so installs made before the rename keep their data. Old environment variables and session cookies keep working until you sign in again.
 
-## Phone and desktop app
+</details>
 
-```powershell
-cd D:\hearth\client
-flutter pub get
-flutter run
-```
+<details>
+<summary><strong>Run the checks</strong></summary>
 
-Enter the computer's LAN address, for example `http://192.168.1.20:8787`.
+```bash
+cd server && cargo test
 
-## Checks
-
-```powershell
-cd D:\hearth\server
-cargo test
-
-cd D:\hearth\web
+cd web
 npm run build       # type-check and bundle
 npm test            # unit tests (Vitest)
 npm run test:e2e    # builds the web UI and the server, then runs Playwright against a real server
 
-cd D:\hearth\client
+cd client
 flutter analyze
 flutter test
 ```
 
 `npm run test:e2e` needs Chromium once: `npx playwright install chromium`. It writes screenshots of every screen (light and dark, phone and desktop width) to `web/test-results/screens`.
 
-Tests create their own temporary directories. They do not write to the owner's media disks.
+Tests create their own temporary directories. They do not write to your media disks.
+
+</details>

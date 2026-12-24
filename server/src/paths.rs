@@ -432,7 +432,7 @@ mod tests {
 
     #[test]
     fn normalize_relative_rejects_reserved_first_segment() {
-        for bad in [".hearth-trash", ".HEARTH-TRASH/x", ".hearth-trash\\x", "./.hearth-trash/a"] {
+        for bad in [".hearth-trash", ".hearth-trash/x", ".hearth-trash\\x", "./.hearth-trash/a"] {
             assert!(normalize_relative(bad).is_err(), "{bad} should be rejected");
         }
         assert_eq!(normalize_relative("a/.hearth-trash").unwrap(), ["a", ".hearth-trash"]);

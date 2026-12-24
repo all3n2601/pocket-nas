@@ -2,14 +2,14 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/services/hearth_api.dart';
-import 'package:hearth/services/hearth_api_error.dart';
+import 'package:pocket_nas/services/pocket_nas_api.dart';
+import 'package:pocket_nas/services/pocket_nas_api_error.dart';
 
 DioException _failure(DioExceptionType type, {Object? error, String url = 'http://192.168.1.20:8787/api/v1/login'}) {
   return DioException(requestOptions: RequestOptions(path: url), type: type, error: error, message: 'raw dio text');
 }
 
-String _message(DioException e) => HearthApiException.fromDio(e).message;
+String _message(DioException e) => PocketNasApiException.fromDio(e).message;
 
 void main() {
   group('normalizeBaseUrl', () {
@@ -48,7 +48,7 @@ void main() {
       expect(text.toLowerCase(), contains('same network'));
     });
 
-    test('refused connection says Hearth is not listening there', () {
+    test('refused connection says Pocket NAS is not listening there', () {
       const refused = SocketException('Connection refused', osError: OSError('Connection refused', 61));
       final text = _message(_failure(DioExceptionType.connectionError, error: refused));
       expect(text.toLowerCase(), contains('refused'));

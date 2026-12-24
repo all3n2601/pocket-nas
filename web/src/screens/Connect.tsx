@@ -146,7 +146,7 @@ export function Connect({ onLogout }: Props) {
           <div className="feat-card-head">
             <div>
               <h2>Device pairing</h2>
-              <p className="muted small">Enter any address below inside the Hearth mobile or desktop app.</p>
+              <p className="muted small">Enter any address below inside the Pocket NAS mobile or desktop app.</p>
             </div>
           </div>
 

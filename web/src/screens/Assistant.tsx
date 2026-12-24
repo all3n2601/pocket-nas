@@ -28,7 +28,7 @@ export function Assistant({ onLogout }: Props) {
     {
       role: "assistant",
       text: "Ask me to find files, summarize what's in your enabled shares, or suggest how to organize folders. Every share starts disabled until you opt it in on the right.",
-      provider: "hearth",
+      provider: "pocket-nas",
     },
   ]);
 

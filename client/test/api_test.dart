@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/services/hearth_api_error.dart';
+import 'package:pocket_nas/services/pocket_nas_api_error.dart';
 
 import 'support/fakes.dart';
 
@@ -19,21 +19,21 @@ void main() {
     });
   });
 
-  group('HearthApiException', () {
+  group('PocketNasApiException', () {
     test('keeps the retry delay of a 429', () async {
       final h = Harness({
         'POST /api/v1/login': json({'error': 'too many attempts', 'retry_after_seconds': 600}, 429),
       });
       final error = await h.api.login('ada', 'x').then<Object?>((_) => null, onError: (Object e) => e);
-      expect(error, isA<HearthApiException>());
-      expect((error as HearthApiException).statusCode, 429);
+      expect(error, isA<PocketNasApiException>());
+      expect((error as PocketNasApiException).statusCode, 429);
       expect(error.retryAfterSeconds, 600);
     });
 
     test('has no retry delay otherwise', () async {
       final h = Harness({'POST /api/v1/login': json({'error': 'invalid credentials'}, 401)});
       final error = await h.api.login('ada', 'x').then<Object?>((_) => null, onError: (Object e) => e);
-      expect((error as HearthApiException).retryAfterSeconds, isNull);
+      expect((error as PocketNasApiException).retryAfterSeconds, isNull);
     });
   });
 
@@ -152,7 +152,7 @@ void streamingTests() {
 
     test('streamHeaders is empty without a token', () {
       final h = Harness({});
-      expect(h.apiFor('http://hearth.test').streamHeaders, isEmpty);
+      expect(h.apiFor('http://pocket-nas.test').streamHeaders, isEmpty);
     });
   });
 }
@@ -207,10 +207,10 @@ void searchTests() {
       expect(r.parentPath, '');
     });
 
-    test('search errors become HearthApiException', () async {
+    test('search errors become PocketNasApiException', () async {
       final h = Harness({'GET /api/v1/search': json({'error': 'invalid date'}, 400)});
       final error = await h.api.search(after: 'x').then<Object?>((_) => null, onError: (Object e) => e);
-      expect((error as HearthApiException).message, 'invalid date');
+      expect((error as PocketNasApiException).message, 'invalid date');
     });
 
     test('indexStatus and rescanIndex parse the status', () async {
@@ -355,10 +355,10 @@ void housekeepingTests() {
       });
     });
 
-    test('a failed clean becomes HearthApiException', () async {
+    test('a failed clean becomes PocketNasApiException', () async {
       final h = Harness({'POST /api/v1/housekeeping/clean': json({'error': 'send between 1 and 500 items'}, 400)});
       final error = await h.api.cleanItems([]).then<Object?>((_) => null, onError: (Object e) => e);
-      expect((error as HearthApiException).message, 'send between 1 and 500 items');
+      expect((error as PocketNasApiException).message, 'send between 1 and 500 items');
     });
   });
 }

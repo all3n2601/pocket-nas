@@ -4,28 +4,28 @@ import 'backup/android_background.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'services/app_preferences.dart';
-import 'services/hearth_api.dart';
-import 'services/hearth_api_error.dart';
-import 'theme/hearth_theme.dart';
+import 'services/pocket_nas_api.dart';
+import 'services/pocket_nas_api_error.dart';
+import 'theme/pocket_nas_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = await AppPreferences.load();
   await initAndroidBackgroundBackup();
-  runApp(HearthApp(preferences: preferences));
+  runApp(PocketNasApp(preferences: preferences));
 }
 
-class HearthApp extends StatefulWidget {
-  const HearthApp({super.key, required this.preferences});
+class PocketNasApp extends StatefulWidget {
+  const PocketNasApp({super.key, required this.preferences});
 
   final AppPreferences preferences;
 
   @override
-  State<HearthApp> createState() => _HearthAppState();
+  State<PocketNasApp> createState() => _PocketNasAppState();
 }
 
-class _HearthAppState extends State<HearthApp> {
-  HearthApi? _api;
+class _PocketNasAppState extends State<PocketNasApp> {
+  PocketNasApi? _api;
   String? _username;
   bool _bootstrapping = true;
   late bool _dark;
@@ -49,7 +49,7 @@ class _HearthAppState extends State<HearthApp> {
       setState(() => _bootstrapping = false);
       return;
     }
-    final api = HearthApi(baseUrl: url);
+    final api = PocketNasApi(baseUrl: url);
     await api.loadTokenFromStorage();
     if (api.token == null) {
       setState(() => _bootstrapping = false);
@@ -62,13 +62,13 @@ class _HearthAppState extends State<HearthApp> {
         _username = user.username;
         _bootstrapping = false;
       });
-    } on HearthApiException {
+    } on PocketNasApiException {
       await api.persistToken(null);
       setState(() => _bootstrapping = false);
     }
   }
 
-  void _onLoggedIn(HearthApi api, String username) {
+  void _onLoggedIn(PocketNasApi api, String username) {
     setState(() {
       _api = api;
       _username = username;
@@ -84,12 +84,12 @@ class _HearthAppState extends State<HearthApp> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = _dark ? HearthPalette.night : HearthPalette.light;
-    return HearthScope(
+    final palette = _dark ? PocketNasPalette.night : PocketNasPalette.light;
+    return PocketNasScope(
       palette: palette,
       child: MaterialApp(
-        title: 'Hearth',
-        theme: buildHearthTheme(dark: _dark),
+        title: 'Pocket NAS',
+        theme: buildPocketNasTheme(dark: _dark),
         home: _bootstrapping
             ? const Scaffold(
                 body: Center(child: CircularProgressIndicator()),

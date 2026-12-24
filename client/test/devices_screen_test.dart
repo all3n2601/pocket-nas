@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/screens/devices_screen.dart';
-import 'package:hearth/widgets/motion.dart';
+import 'package:pocket_nas/screens/devices_screen.dart';
+import 'package:pocket_nas/widgets/motion.dart';
 
 import 'support/fakes.dart';
 

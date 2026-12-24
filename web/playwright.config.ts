@@ -10,7 +10,7 @@ function server(name: keyof typeof instances) {
     url: `${url(port)}/api/v1/setup/status`,
     reuseExistingServer: false,
     timeout: 60_000,
-    env: { HEARTH_BIND: `127.0.0.1:${port}`, HEARTH_DATA_DIR: dirsFor(name).data },
+    env: { POCKET_NAS_BIND: `127.0.0.1:${port}`, POCKET_NAS_DATA_DIR: dirsFor(name).data },
   };
 }
 

@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 import '../services/format.dart';
-import '../services/hearth_api.dart';
-import '../services/hearth_api_error.dart';
-import '../theme/hearth_theme.dart';
+import '../services/pocket_nas_api.dart';
+import '../services/pocket_nas_api_error.dart';
+import '../theme/pocket_nas_theme.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
@@ -36,7 +36,7 @@ const _dates = <(String, String)>[
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key, required this.api});
 
-  final HearthApi api;
+  final PocketNasApi api;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -88,7 +88,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _hasMore = page.hasMore;
         _error = null;
       });
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (!mounted || id != _latest) return;
       setState(() {
         _results = [];
@@ -111,7 +111,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _results = [...current, ...page.results];
         _hasMore = page.hasMore;
       });
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (mounted && id == _latest) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _loadingMore = false);
@@ -125,7 +125,7 @@ class _SearchScreenState extends State<SearchScreen> {
       if (!mounted) return;
       setState(() => _status = status);
       await _run();
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _rescanning = false);
@@ -134,7 +134,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final recent = _controller.text.trim().isEmpty;
     final results = _results;
     return Scaffold(
@@ -213,7 +213,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 if (results == null)
-                  for (var i = 0; i < 4; i++) const Padding(padding: EdgeInsets.only(bottom: 10), child: Skeleton(height: 64, radius: HearthRadius.md))
+                  for (var i = 0; i < 4; i++) const Padding(padding: EdgeInsets.only(bottom: 10), child: Skeleton(height: 64, radius: PocketNasRadius.md))
                 else if (results.isEmpty && _error == null)
                   EmptyState(kind: EmptyKind.folder, message: recent ? 'Nothing here yet.' : 'No files match “${_controller.text.trim()}”.')
                 else ...[
@@ -234,7 +234,7 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  Widget _footer(HearthPalette palette) {
+  Widget _footer(PocketNasPalette palette) {
     final status = _status;
     final text = status == null
         ? ''
@@ -247,7 +247,7 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  Widget _row(HearthPalette palette, SearchResult r) {
+  Widget _row(PocketNasPalette palette, SearchResult r) {
     final kind = fileKindOf(r.name, isDir: r.isDir);
     final folder = r.parentPath;
     final where = folder.isEmpty ? r.shareName : '${r.shareName} / $folder';
@@ -259,7 +259,7 @@ class _SearchScreenState extends State<SearchScreen> {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: palette.surface,
-            borderRadius: BorderRadius.circular(HearthRadius.md),
+            borderRadius: BorderRadius.circular(PocketNasRadius.md),
             border: Border.all(color: palette.line),
           ),
           child: Row(

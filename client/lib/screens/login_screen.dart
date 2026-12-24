@@ -3,13 +3,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../services/app_preferences.dart';
-import '../services/hearth_api.dart';
-import '../services/hearth_api_error.dart';
-import '../theme/hearth_theme.dart';
-import '../widgets/hearth_art.dart';
+import '../services/pocket_nas_api.dart';
+import '../services/pocket_nas_api_error.dart';
+import '../theme/pocket_nas_theme.dart';
+import '../widgets/pocket_nas_art.dart';
 import '../widgets/motion.dart';
 
-typedef HearthApiFactory = HearthApi Function(String baseUrl);
+typedef PocketNasApiFactory = PocketNasApi Function(String baseUrl);
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -22,12 +22,12 @@ class LoginScreen extends StatefulWidget {
   });
 
   final AppPreferences preferences;
-  final void Function(HearthApi api, String username) onLoggedIn;
+  final void Function(PocketNasApi api, String username) onLoggedIn;
   final bool dark;
   final VoidCallback onToggleTheme;
 
   /// Builds the API client for a server address. Tests pass a fake.
-  final HearthApiFactory? apiFactory;
+  final PocketNasApiFactory? apiFactory;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -61,7 +61,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
   void _fail(String message) {
     setState(() => _error = message);
-    if (!HearthMotion.reduced(context)) {
+    if (!PocketNasMotion.reduced(context)) {
       _shake.forward(from: 0);
     }
   }
@@ -74,10 +74,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     try {
       final baseUrl = normalizeBaseUrl(_urlController.text);
       if (baseUrl.isEmpty) {
-        throw HearthApiException('Enter a server address');
+        throw PocketNasApiException('Enter a server address');
       }
       await widget.preferences.setServerUrl(baseUrl);
-      final api = (widget.apiFactory ?? (url) => HearthApi(baseUrl: url))(baseUrl);
+      final api = (widget.apiFactory ?? (url) => PocketNasApi(baseUrl: url))(baseUrl);
       final auth = await api.login(
         _userController.text.trim(),
         _passwordController.text,
@@ -87,7 +87,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         return;
       }
       widget.onLoggedIn(api, auth.user.username);
-    } on HearthApiException catch (e) {
+    } on PocketNasApiException catch (e) {
       if (mounted) _fail(e.statusCode == 429 ? lockoutMessage(e.retryAfterSeconds ?? 900) : e.message);
     } catch (e) {
       if (mounted) _fail(e.toString());
@@ -100,7 +100,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     return Scaffold(
       body: SafeArea(
         child: Stack(
@@ -139,7 +139,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: palette.surface,
-                        borderRadius: BorderRadius.circular(HearthRadius.lg),
+                        borderRadius: BorderRadius.circular(PocketNasRadius.lg),
                         border: Border.all(color: palette.line),
                         boxShadow: palette.shadow,
                       ),
@@ -148,12 +148,12 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const StaggerIn(index: 0, child: Center(child: HearthMark(size: 56, animated: true))),
+                            const StaggerIn(index: 0, child: Center(child: PocketNasMark(size: 56, animated: true))),
                             const SizedBox(height: 12),
                             StaggerIn(
                               index: 1,
                               child: Text(
-                                'Hearth',
+                                'Pocket NAS',
                                 style: Theme.of(context).textTheme.headlineSmall,
                                 textAlign: TextAlign.center,
                               ),
@@ -201,8 +201,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                               ),
                             ),
                             AnimatedSize(
-                              duration: HearthMotion.medium,
-                              curve: HearthMotion.curve,
+                              duration: PocketNasMotion.medium,
+                              curve: PocketNasMotion.curve,
                               alignment: Alignment.topCenter,
                               child: _error == null
                                   ? const SizedBox(width: double.infinity)

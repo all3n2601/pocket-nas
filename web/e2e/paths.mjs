@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 export const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const workRoot = path.join(webRoot, "test-results", "e2e-work");
-export const serverBin = path.resolve(webRoot, "..", "server", "target", "debug", "hearth-server");
+export const serverBin = path.resolve(webRoot, "..", "server", "target", "debug", "pocket-nas-server");
 
 export const instances = {
   flowDesktop: { port: 8799 },

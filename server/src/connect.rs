@@ -142,7 +142,7 @@ fn detect_hostname() -> String {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "hearth".to_string())
+        .unwrap_or_else(|| "pocket-nas".to_string())
 }
 
 fn detect_tailscale_ip() -> Option<String> {
@@ -158,7 +158,7 @@ fn detect_tailscale_ip() -> Option<String> {
 }
 
 fn server_port() -> u16 {
-    ["HEARTH_BIND", "NAS_BIND"]
+    ["POCKET_NAS_BIND", "HEARTH_BIND", "NAS_BIND"]
         .into_iter()
         .find_map(|key| std::env::var(key).ok())
         .and_then(|bind| bind.rsplit(':').next()?.parse::<u16>().ok())

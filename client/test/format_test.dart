@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/services/format.dart';
+import 'package:pocket_nas/services/format.dart';
 
 void main() {
   final now = DateTime.utc(2026, 5, 10, 12);

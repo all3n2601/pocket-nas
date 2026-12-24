@@ -4,8 +4,8 @@ type Props = { size?: number; animated?: boolean; wordmark?: boolean };
 
 export function Logo({ size = 28, animated = false, wordmark = false }: Props) {
   const uid = useId().replace(/:/g, "");
-  const bgId = `hearth-bg-${uid}`;
-  const sheenId = `hearth-sheen-${uid}`;
+  const bgId = `pocket-nas-bg-${uid}`;
+  const sheenId = `pocket-nas-sheen-${uid}`;
 
   return (
     <span className="logo" style={{ display: "inline-flex", alignItems: "center", gap: size * 0.34 }}>
@@ -45,7 +45,7 @@ export function Logo({ size = 28, animated = false, wordmark = false }: Props) {
       </svg>
       {wordmark && (
         <span className="logo-word" style={{ fontWeight: 720, fontSize: size * 0.68, letterSpacing: "-0.035em" }}>
-          Hearth
+          Pocket NAS
         </span>
       )}
     </span>

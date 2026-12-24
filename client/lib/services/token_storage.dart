@@ -10,7 +10,7 @@ class TokenStorage {
   static FlutterSecureStorage defaultStorage() =>
       const FlutterSecureStorage(mOptions: MacOsOptions(useDataProtectionKeyChain: false));
 
-  static const _key = 'hearth_bearer_token';
+  static const _key = 'pocket_nas_bearer_token';
   static const _legacyKey = 'nas_bearer_token';
 
   final FlutterSecureStorage _storage;

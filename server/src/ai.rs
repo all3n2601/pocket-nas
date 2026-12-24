@@ -298,7 +298,7 @@ pub async fn chat(
 
     let context_str = serde_json::to_string_pretty(&matches).unwrap_or_else(|_| "[]".to_string());
     let system_prompt = format!(
-        "You are Hearth's local file assistant. Answer concisely using the indexed files below.\n\
+        "You are Pocket NAS's local file assistant. Answer concisely using the indexed files below.\n\
         Indexed files (only from owner-enabled shares):\n{context_str}\n\
         If the user asks to organize, rename, create a folder, or delete files, explain clearly what you recommend."
     );

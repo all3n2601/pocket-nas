@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
-import '../services/hearth_api.dart';
-import '../theme/hearth_theme.dart';
+import '../services/pocket_nas_api.dart';
+import '../theme/pocket_nas_theme.dart';
 import 'motion.dart';
 
 bool isImageName(String name) {
@@ -82,7 +82,7 @@ class FileThumb extends StatefulWidget {
     required this.entry,
   });
 
-  final HearthApi api;
+  final PocketNasApi api;
   final int shareId;
   final FileEntry entry;
 
@@ -118,7 +118,7 @@ class _FileThumbState extends State<FileThumb> {
     }
   }
 
-  Widget _iconBox(HearthPalette palette) {
+  Widget _iconBox(PocketNasPalette palette) {
     final kind = fileKindOf(widget.entry.name, isDir: widget.entry.isDir);
     return ColoredBox(
       color: palette.raised,
@@ -128,11 +128,11 @@ class _FileThumbState extends State<FileThumb> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     if (_bytes != null) {
       return TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1),
-        duration: HearthMotion.reduced(context) ? Duration.zero : HearthMotion.medium,
+        duration: PocketNasMotion.reduced(context) ? Duration.zero : PocketNasMotion.medium,
         builder: (context, t, child) => Opacity(opacity: t, child: child),
         // Bytes that arrive but cannot be decoded (corrupt or unsupported) get the icon too.
         child: Image.memory(

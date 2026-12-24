@@ -4,8 +4,8 @@ import '../backup/android_background.dart';
 import '../backup/backup_runner.dart';
 import '../photo/photo_roll_scanner.dart';
 import '../services/app_preferences.dart';
-import '../services/hearth_api.dart';
-import '../theme/hearth_theme.dart';
+import '../services/pocket_nas_api.dart';
+import '../theme/pocket_nas_theme.dart';
 import '../widgets/backup_ring.dart';
 
 class BackupScreen extends StatefulWidget {
@@ -15,7 +15,7 @@ class BackupScreen extends StatefulWidget {
     required this.preferences,
   });
 
-  final HearthApi api;
+  final PocketNasApi api;
   final AppPreferences preferences;
 
   @override
@@ -76,7 +76,7 @@ class _BackupScreenState extends State<BackupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final supported = photoRollSupported;
 
     return ListView(
@@ -88,12 +88,12 @@ class _BackupScreenState extends State<BackupScreen> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: palette.surface,
-            borderRadius: BorderRadius.circular(HearthRadius.lg),
+            borderRadius: BorderRadius.circular(PocketNasRadius.lg),
             border: Border.all(color: palette.line),
           ),
           child: Text(
             'Backup copies new photos and videos from your camera roll into the '
-            'backup folder on your Hearth server. Your originals stay on this device. '
+            'backup folder on your Pocket NAS server. Your originals stay on this device. '
             'Nothing is uploaded until you run a backup (or the scheduled Android task runs).',
             style: TextStyle(color: palette.muted, height: 1.45),
           ),
@@ -155,7 +155,7 @@ class BackupStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HearthScope.of(context);
+    final palette = PocketNasScope.of(context);
     final p = progress;
     final value = _ringValue;
 
@@ -191,7 +191,7 @@ class BackupStatusCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(HearthRadius.lg),
+        borderRadius: BorderRadius.circular(PocketNasRadius.lg),
         border: Border.all(color: palette.line),
         boxShadow: palette.shadow,
       ),

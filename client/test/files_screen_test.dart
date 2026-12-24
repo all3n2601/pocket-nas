@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hearth/screens/files_screen.dart';
-import 'package:hearth/screens/housekeeping_screen.dart';
-import 'package:hearth/screens/search_screen.dart';
-import 'package:hearth/screens/video_player_screen.dart';
-import 'package:hearth/services/video_backend.dart';
-import 'package:hearth/widgets/empty_state.dart';
-import 'package:hearth/widgets/file_thumb.dart';
+import 'package:pocket_nas/screens/files_screen.dart';
+import 'package:pocket_nas/screens/housekeeping_screen.dart';
+import 'package:pocket_nas/screens/search_screen.dart';
+import 'package:pocket_nas/screens/video_player_screen.dart';
+import 'package:pocket_nas/services/video_backend.dart';
+import 'package:pocket_nas/widgets/empty_state.dart';
+import 'package:pocket_nas/widgets/file_thumb.dart';
 
 import 'support/fakes.dart';
 
