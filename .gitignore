@@ -28,6 +28,11 @@ client/**/ephemeral/
 client/**/Generated.xcconfig
 client/**/flutter_export_environment.sh
 
+# Release signing (never commit keys or passwords)
+client/android/key.properties
+*.jks
+*.keystore
+
 .DS_Store
 *.log
 
