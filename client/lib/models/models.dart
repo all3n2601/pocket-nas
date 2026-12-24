@@ -292,7 +292,9 @@ class TrashList {
   factory TrashList.fromJson(Map<String, dynamic> json) {
     return TrashList(
       retentionDays: (json['retention_days'] as num).toInt(),
-      items: (json['items'] as List<dynamic>).map((e) => TrashItem.fromJson(e as Map<String, dynamic>)).toList(),
+      items: (json['items'] as List<dynamic>)
+          .map((e) => TrashItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
     );
   }
 
@@ -351,7 +353,9 @@ class SearchPage {
 
   factory SearchPage.fromJson(Map<String, dynamic> json) {
     return SearchPage(
-      results: (json['results'] as List<dynamic>).map((e) => SearchResult.fromJson(e as Map<String, dynamic>)).toList(),
+      results: (json['results'] as List<dynamic>)
+          .map((e) => SearchResult.fromJson(e as Map<String, dynamic>))
+          .toList(),
       hasMore: json['has_more'] as bool,
     );
   }
@@ -361,7 +365,8 @@ class SearchPage {
 }
 
 class IndexStatus {
-  const IndexStatus({required this.files, required this.scannedAt, required this.scanning});
+  const IndexStatus(
+      {required this.files, required this.scannedAt, required this.scanning});
 
   factory IndexStatus.fromJson(Map<String, dynamic> json) {
     return IndexStatus(
@@ -377,10 +382,13 @@ class IndexStatus {
 }
 
 class KindUsage {
-  const KindUsage({required this.kind, required this.files, required this.bytes});
+  const KindUsage(
+      {required this.kind, required this.files, required this.bytes});
 
-  factory KindUsage.fromJson(Map<String, dynamic> json) =>
-      KindUsage(kind: json['kind'] as String, files: (json['files'] as num).toInt(), bytes: (json['bytes'] as num).toInt());
+  factory KindUsage.fromJson(Map<String, dynamic> json) => KindUsage(
+      kind: json['kind'] as String,
+      files: (json['files'] as num).toInt(),
+      bytes: (json['bytes'] as num).toInt());
 
   final String kind;
   final int files;
@@ -388,10 +396,13 @@ class KindUsage {
 }
 
 class FolderUsage {
-  const FolderUsage({required this.name, required this.files, required this.bytes});
+  const FolderUsage(
+      {required this.name, required this.files, required this.bytes});
 
-  factory FolderUsage.fromJson(Map<String, dynamic> json) =>
-      FolderUsage(name: json['name'] as String, files: (json['files'] as num).toInt(), bytes: (json['bytes'] as num).toInt());
+  factory FolderUsage.fromJson(Map<String, dynamic> json) => FolderUsage(
+      name: json['name'] as String,
+      files: (json['files'] as num).toInt(),
+      bytes: (json['bytes'] as num).toInt());
 
   final String name;
   final int files;
@@ -399,14 +410,21 @@ class FolderUsage {
 }
 
 class ShareUsage {
-  const ShareUsage({required this.shareId, required this.shareName, required this.files, required this.bytes, required this.folders});
+  const ShareUsage(
+      {required this.shareId,
+      required this.shareName,
+      required this.files,
+      required this.bytes,
+      required this.folders});
 
   factory ShareUsage.fromJson(Map<String, dynamic> json) => ShareUsage(
         shareId: (json['share_id'] as num).toInt(),
         shareName: json['share_name'] as String,
         files: (json['files'] as num).toInt(),
         bytes: (json['bytes'] as num).toInt(),
-        folders: (json['folders'] as List<dynamic>).map((e) => FolderUsage.fromJson(e as Map<String, dynamic>)).toList(),
+        folders: (json['folders'] as List<dynamic>)
+            .map((e) => FolderUsage.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 
   final int shareId;
@@ -417,13 +435,21 @@ class ShareUsage {
 }
 
 class StorageSummary {
-  const StorageSummary({required this.files, required this.bytes, required this.byKind, required this.shares});
+  const StorageSummary(
+      {required this.files,
+      required this.bytes,
+      required this.byKind,
+      required this.shares});
 
   factory StorageSummary.fromJson(Map<String, dynamic> json) => StorageSummary(
         files: (json['files'] as num).toInt(),
         bytes: (json['bytes'] as num).toInt(),
-        byKind: (json['by_kind'] as List<dynamic>).map((e) => KindUsage.fromJson(e as Map<String, dynamic>)).toList(),
-        shares: (json['shares'] as List<dynamic>).map((e) => ShareUsage.fromJson(e as Map<String, dynamic>)).toList(),
+        byKind: (json['by_kind'] as List<dynamic>)
+            .map((e) => KindUsage.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        shares: (json['shares'] as List<dynamic>)
+            .map((e) => ShareUsage.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 
   final int files;
@@ -433,7 +459,13 @@ class StorageSummary {
 }
 
 class JunkItem {
-  const JunkItem({required this.shareId, required this.shareName, required this.path, required this.name, required this.isDir, required this.size});
+  const JunkItem(
+      {required this.shareId,
+      required this.shareName,
+      required this.path,
+      required this.name,
+      required this.isDir,
+      required this.size});
 
   factory JunkItem.fromJson(Map<String, dynamic> json) => JunkItem(
         shareId: (json['share_id'] as num).toInt(),
@@ -453,13 +485,21 @@ class JunkItem {
 }
 
 class JunkGroup {
-  const JunkGroup({required this.id, required this.label, required this.description, required this.items, required this.totalBytes, required this.truncated});
+  const JunkGroup(
+      {required this.id,
+      required this.label,
+      required this.description,
+      required this.items,
+      required this.totalBytes,
+      required this.truncated});
 
   factory JunkGroup.fromJson(Map<String, dynamic> json) => JunkGroup(
         id: json['id'] as String,
         label: json['label'] as String,
         description: json['description'] as String,
-        items: (json['items'] as List<dynamic>).map((e) => JunkItem.fromJson(e as Map<String, dynamic>)).toList(),
+        items: (json['items'] as List<dynamic>)
+            .map((e) => JunkItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
         totalBytes: (json['total_bytes'] as num).toInt(),
         truncated: json['truncated'] as bool,
       );
@@ -482,7 +522,12 @@ class JunkGroup {
 }
 
 class DuplicateFile {
-  const DuplicateFile({required this.shareId, required this.shareName, required this.path, required this.name, required this.modifiedAt});
+  const DuplicateFile(
+      {required this.shareId,
+      required this.shareName,
+      required this.path,
+      required this.name,
+      required this.modifiedAt});
 
   factory DuplicateFile.fromJson(Map<String, dynamic> json) => DuplicateFile(
         shareId: (json['share_id'] as num).toInt(),
@@ -500,12 +545,15 @@ class DuplicateFile {
 }
 
 class DuplicateGroup {
-  const DuplicateGroup({required this.size, required this.wasted, required this.files});
+  const DuplicateGroup(
+      {required this.size, required this.wasted, required this.files});
 
   factory DuplicateGroup.fromJson(Map<String, dynamic> json) => DuplicateGroup(
         size: (json['size'] as num).toInt(),
         wasted: (json['wasted'] as num).toInt(),
-        files: (json['files'] as List<dynamic>).map((e) => DuplicateFile.fromJson(e as Map<String, dynamic>)).toList(),
+        files: (json['files'] as List<dynamic>)
+            .map((e) => DuplicateFile.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 
   final int size;
@@ -516,15 +564,24 @@ class DuplicateGroup {
 }
 
 class DuplicateReport {
-  const DuplicateReport({required this.scanning, required this.done, required this.total, required this.scannedAt, required this.wastedBytes, required this.groups});
+  const DuplicateReport(
+      {required this.scanning,
+      required this.done,
+      required this.total,
+      required this.scannedAt,
+      required this.wastedBytes,
+      required this.groups});
 
-  factory DuplicateReport.fromJson(Map<String, dynamic> json) => DuplicateReport(
+  factory DuplicateReport.fromJson(Map<String, dynamic> json) =>
+      DuplicateReport(
         scanning: json['scanning'] as bool,
         done: (json['done'] as num).toInt(),
         total: (json['total'] as num).toInt(),
         scannedAt: json['scanned_at'] as String?,
         wastedBytes: (json['wasted_bytes'] as num).toInt(),
-        groups: (json['groups'] as List<dynamic>).map((e) => DuplicateGroup.fromJson(e as Map<String, dynamic>)).toList(),
+        groups: (json['groups'] as List<dynamic>)
+            .map((e) => DuplicateGroup.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 
   DuplicateReport withGroups(List<DuplicateGroup> groups) => DuplicateReport(
@@ -545,10 +602,13 @@ class DuplicateReport {
 }
 
 class CleanFailure {
-  const CleanFailure({required this.shareId, required this.path, required this.error});
+  const CleanFailure(
+      {required this.shareId, required this.path, required this.error});
 
-  factory CleanFailure.fromJson(Map<String, dynamic> json) =>
-      CleanFailure(shareId: (json['share_id'] as num).toInt(), path: json['path'] as String, error: json['error'] as String);
+  factory CleanFailure.fromJson(Map<String, dynamic> json) => CleanFailure(
+      shareId: (json['share_id'] as num).toInt(),
+      path: json['path'] as String,
+      error: json['error'] as String);
 
   final int shareId;
   final String path;
@@ -560,9 +620,340 @@ class CleanResult {
 
   factory CleanResult.fromJson(Map<String, dynamic> json) => CleanResult(
         trashed: (json['trashed'] as num).toInt(),
-        failed: (json['failed'] as List<dynamic>).map((e) => CleanFailure.fromJson(e as Map<String, dynamic>)).toList(),
+        failed: (json['failed'] as List<dynamic>)
+            .map((e) => CleanFailure.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 
   final int trashed;
   final List<CleanFailure> failed;
+}
+
+class PathFailure {
+  const PathFailure({required this.path, required this.error});
+
+  factory PathFailure.fromJson(Map<String, dynamic> json) =>
+      PathFailure(path: json['path'] as String, error: json['error'] as String);
+
+  final String path;
+  final String error;
+}
+
+class BulkDeleteResult {
+  const BulkDeleteResult({required this.trashed, required this.failed});
+
+  factory BulkDeleteResult.fromJson(Map<String, dynamic> json) =>
+      BulkDeleteResult(
+        trashed: (json['trashed'] as num).toInt(),
+        failed: (json['failed'] as List<dynamic>)
+            .map((e) => PathFailure.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+
+  final int trashed;
+  final List<PathFailure> failed;
+}
+
+class TransferSuccess {
+  const TransferSuccess({required this.from, required this.to});
+
+  factory TransferSuccess.fromJson(Map<String, dynamic> json) =>
+      TransferSuccess(from: json['from'] as String, to: json['to'] as String);
+
+  final String from;
+  final String to;
+}
+
+class BulkTransferResult {
+  const BulkTransferResult({required this.succeeded, required this.failed});
+
+  factory BulkTransferResult.fromJson(Map<String, dynamic> json) =>
+      BulkTransferResult(
+        succeeded: (json['succeeded'] as List<dynamic>)
+            .map((e) => TransferSuccess.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        failed: (json['failed'] as List<dynamic>)
+            .map((e) => PathFailure.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+
+  final List<TransferSuccess> succeeded;
+  final List<PathFailure> failed;
+}
+
+class FavoriteItem {
+  const FavoriteItem({
+    required this.shareId,
+    required this.shareName,
+    required this.path,
+    required this.name,
+    required this.isDir,
+    required this.size,
+    required this.modifiedAt,
+    required this.createdAt,
+  });
+
+  factory FavoriteItem.fromJson(Map<String, dynamic> json) => FavoriteItem(
+        shareId: (json['share_id'] as num).toInt(),
+        shareName: json['share_name'] as String,
+        path: json['path'] as String,
+        name: json['name'] as String,
+        isDir: json['is_dir'] as bool? ?? false,
+        size: (json['size'] as num?)?.toInt() ?? 0,
+        modifiedAt: json['modified_at'] as String? ?? '',
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final int shareId;
+  final String shareName;
+  final String path;
+  final String name;
+  final bool isDir;
+  final int size;
+  final String modifiedAt;
+  final String createdAt;
+
+  /// The folder this item sits in ('' for the share root).
+  String get parentPath {
+    final slash = path.lastIndexOf('/');
+    return slash < 0 ? '' : path.substring(0, slash);
+  }
+}
+
+class Tag {
+  const Tag(
+      {required this.id,
+      required this.name,
+      required this.color,
+      required this.count});
+
+  factory Tag.fromJson(Map<String, dynamic> json) => Tag(
+        id: (json['id'] as num).toInt(),
+        name: json['name'] as String,
+        color: json['color'] as String? ?? 'cobalt',
+        count: (json['count'] as num?)?.toInt() ?? 0,
+      );
+
+  final int id;
+  final String name;
+  final String color;
+  final int count;
+
+  Tag withCount(int value) =>
+      Tag(id: id, name: name, color: color, count: value);
+}
+
+class ItemTag {
+  const ItemTag({required this.id, required this.name, required this.color});
+
+  factory ItemTag.fromJson(Map<String, dynamic> json) => ItemTag(
+        id: (json['id'] as num).toInt(),
+        name: json['name'] as String,
+        color: json['color'] as String? ?? 'cobalt',
+      );
+
+  final int id;
+  final String name;
+  final String color;
+}
+
+class FolderMeta {
+  const FolderMeta({required this.favorites, required this.itemTags});
+
+  factory FolderMeta.fromJson(Map<String, dynamic> json) => FolderMeta(
+        favorites: ((json['favorites'] as List<dynamic>?) ?? const [])
+            .map((e) => e as String)
+            .toSet(),
+        itemTags: {
+          for (final e
+              in ((json['item_tags'] as Map<String, dynamic>?) ?? const {})
+                  .entries)
+            e.key: (e.value as List<dynamic>)
+                .map((t) => ItemTag.fromJson(t as Map<String, dynamic>))
+                .toList(),
+        },
+      );
+
+  final Set<String> favorites;
+  final Map<String, List<ItemTag>> itemTags;
+}
+
+class TagItems {
+  const TagItems({required this.tag, required this.items});
+
+  factory TagItems.fromJson(Map<String, dynamic> json) => TagItems(
+        tag: Tag.fromJson(json['tag'] as Map<String, dynamic>),
+        items: (json['items'] as List<dynamic>)
+            .map((e) => FavoriteItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+
+  final Tag tag;
+  final List<FavoriteItem> items;
+}
+
+class ShareLink {
+  const ShareLink({
+    required this.token,
+    required this.shareId,
+    required this.shareName,
+    required this.path,
+    required this.mode,
+    required this.hasPassword,
+    required this.expiresAt,
+    required this.downloads,
+    required this.createdAt,
+  });
+
+  factory ShareLink.fromJson(Map<String, dynamic> json) => ShareLink(
+        token: json['token'] as String,
+        shareId: (json['share_id'] as num).toInt(),
+        shareName: json['share_name'] as String? ?? '',
+        path: json['path'] as String? ?? '',
+        mode: json['mode'] as String? ?? 'download',
+        hasPassword: json['has_password'] as bool? ?? false,
+        expiresAt: json['expires_at'] as String?,
+        downloads: (json['downloads'] as num?)?.toInt() ?? 0,
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final String token;
+  final int shareId;
+  final String shareName;
+  final String path;
+  final String mode;
+  final bool hasPassword;
+  final String? expiresAt;
+  final int downloads;
+  final String createdAt;
+
+  bool get isUpload => mode == 'upload';
+
+  String get target => path.isEmpty ? '$shareName/(root)' : '$shareName/$path';
+}
+
+class Album {
+  const Album(
+      {required this.id,
+      required this.name,
+      required this.description,
+      required this.count,
+      required this.createdAt});
+
+  factory Album.fromJson(Map<String, dynamic> json) => Album(
+        id: (json['id'] as num).toInt(),
+        name: json['name'] as String,
+        description: json['description'] as String? ?? '',
+        count: (json['count'] as num?)?.toInt() ?? 0,
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final int id;
+  final String name;
+  final String description;
+  final int count;
+  final String createdAt;
+
+  Album withCount(int value) => Album(
+      id: id,
+      name: name,
+      description: description,
+      count: value,
+      createdAt: createdAt);
+}
+
+class AlbumItem {
+  const AlbumItem(
+      {required this.shareId,
+      required this.shareName,
+      required this.path,
+      required this.name,
+      required this.addedAt});
+
+  factory AlbumItem.fromJson(Map<String, dynamic> json) => AlbumItem(
+        shareId: (json['share_id'] as num).toInt(),
+        shareName: json['share_name'] as String? ?? '',
+        path: json['path'] as String,
+        name: json['name'] as String? ?? '',
+        addedAt: json['added_at'] as String? ?? '',
+      );
+
+  final int shareId;
+  final String shareName;
+  final String path;
+  final String name;
+  final String addedAt;
+}
+
+class Playlist {
+  const Playlist(
+      {required this.id,
+      required this.name,
+      required this.count,
+      required this.createdAt});
+
+  factory Playlist.fromJson(Map<String, dynamic> json) => Playlist(
+        id: (json['id'] as num).toInt(),
+        name: json['name'] as String,
+        count: (json['count'] as num?)?.toInt() ?? 0,
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final int id;
+  final String name;
+  final int count;
+  final String createdAt;
+
+  Playlist withCount(int value) =>
+      Playlist(id: id, name: name, count: value, createdAt: createdAt);
+}
+
+class PlaylistItem {
+  const PlaylistItem({
+    required this.id,
+    required this.shareId,
+    required this.shareName,
+    required this.path,
+    required this.name,
+    required this.position,
+  });
+
+  factory PlaylistItem.fromJson(Map<String, dynamic> json) => PlaylistItem(
+        id: (json['id'] as num).toInt(),
+        shareId: (json['share_id'] as num).toInt(),
+        shareName: json['share_name'] as String? ?? '',
+        path: json['path'] as String,
+        name: json['name'] as String? ?? '',
+        position: (json['position'] as num?)?.toInt() ?? 0,
+      );
+
+  final int id;
+  final int shareId;
+  final String shareName;
+  final String path;
+  final String name;
+  final int position;
+}
+
+class TextPreview {
+  const TextPreview(
+      {required this.name,
+      required this.path,
+      required this.size,
+      required this.truncated,
+      required this.content});
+
+  factory TextPreview.fromJson(Map<String, dynamic> json) => TextPreview(
+        name: json['name'] as String? ?? '',
+        path: json['path'] as String? ?? '',
+        size: (json['size'] as num?)?.toInt() ?? 0,
+        truncated: json['truncated'] as bool? ?? false,
+        content: json['content'] as String? ?? '',
+      );
+
+  final String name;
+  final String path;
+  final int size;
+  final bool truncated;
+  final String content;
 }

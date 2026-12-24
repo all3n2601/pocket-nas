@@ -16,18 +16,37 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
+import '../widgets/tag_dot.dart';
+import 'audio_player_screen.dart';
+import 'collections_screen.dart';
+import 'favorites_screen.dart';
+import 'folder_picker_screen.dart';
 import 'housekeeping_screen.dart';
 import 'search_screen.dart';
+import 'share_links_screen.dart';
+import 'text_preview_screen.dart';
 import 'trash_screen.dart';
 import 'video_player_screen.dart';
 
 class FilesScreen extends StatefulWidget {
-  const FilesScreen({super.key, required this.api, this.videoBackendFactory});
+  const FilesScreen({
+    super.key,
+    required this.api,
+    this.videoBackendFactory,
+    this.saveDirectory,
+    this.writeBytes,
+  });
 
   final PocketNasApi api;
 
   /// Replaces the real video player in tests.
   final VideoBackendFactory? videoBackendFactory;
+
+  /// Where downloads and zip archives are saved; defaults to the app documents folder.
+  final Future<Directory> Function()? saveDirectory;
+
+  /// Writes a zip archive to disk; replaced in tests so file IO runs with the test binding.
+  final Future<void> Function(String path, List<int> bytes)? writeBytes;
 
   @override
   State<FilesScreen> createState() => _FilesScreenState();
@@ -38,6 +57,10 @@ class _FilesScreenState extends State<FilesScreen> {
   PocketNasShare? _share;
   String _path = '';
   List<FileEntry> _entries = [];
+  Set<String> _favoritePaths = {};
+  Map<String, List<ItemTag>> _itemTags = {};
+  Set<String> _selected = {};
+  bool _busy = false;
   bool _loading = true;
   String? _error;
   // Cards fade in once per listing; tiles scrolled in later must not replay it.
@@ -68,8 +91,7 @@ class _FilesScreenState extends State<FilesScreen> {
     super.dispose();
   }
 
-  bool get _canMutate =>
-      _share != null && _share!.writable && _share!.online;
+  bool get _canMutate => _share != null && _share!.writable && _share!.online;
 
   Future<void> _loadShares() async {
     setState(() {
@@ -107,11 +129,21 @@ class _FilesScreenState extends State<FilesScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _selected = {};
     });
     try {
       final result = await widget.api.listFiles(share.id, path: _path);
+      FolderMeta? meta;
+      try {
+        meta = await widget.api.folderMeta(shareId: share.id, directory: _path);
+      } catch (_) {
+        // Older servers and tests without metadata still browse fine.
+      }
+      if (!mounted) return;
       setState(() {
         _entries = result.entries;
+        _favoritePaths = meta?.favorites ?? {};
+        _itemTags = meta?.itemTags ?? {};
         _loading = false;
         _stagger = true;
       });
@@ -135,7 +167,8 @@ class _FilesScreenState extends State<FilesScreen> {
     }
     if (isImageName(entry.name)) {
       try {
-        final bytes = await widget.api.fetchPreview(shareId: _share!.id, path: entry.path);
+        final bytes = await widget.api
+            .fetchPreview(shareId: _share!.id, path: entry.path);
         if (!mounted) {
           return;
         }
@@ -148,7 +181,9 @@ class _FilesScreenState extends State<FilesScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Image.memory(bytes, fit: BoxFit.contain),
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Close')),
               ],
             ),
           ),
@@ -157,7 +192,8 @@ class _FilesScreenState extends State<FilesScreen> {
         if (!mounted) {
           return;
         }
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
       return;
     }
@@ -180,12 +216,41 @@ class _FilesScreenState extends State<FilesScreen> {
       );
       return;
     }
+    if (isAudioName(entry.name)) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => AudioPlayerScreen(
+            api: widget.api,
+            shareId: _share!.id,
+            path: entry.path,
+            name: entry.name,
+            backendFactory: widget.videoBackendFactory,
+            onDownload: () => _download(entry),
+          ),
+        ),
+      );
+      return;
+    }
+    if (isTextPreviewName(entry.name)) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TextPreviewScreen(
+            api: widget.api,
+            shareId: _share!.id,
+            path: entry.path,
+            name: entry.name,
+          ),
+        ),
+      );
+      return;
+    }
     await _download(entry);
   }
 
   Future<void> _openSearch() async {
     final result = await Navigator.of(context).push<SearchResult>(
-      MaterialPageRoute<SearchResult>(builder: (_) => SearchScreen(api: widget.api)),
+      MaterialPageRoute<SearchResult>(
+          builder: (_) => SearchScreen(api: widget.api)),
     );
     if (result == null || !mounted) return;
     final share = _shares.where((s) => s.id == result.shareId).firstOrNull;
@@ -212,7 +277,8 @@ class _FilesScreenState extends State<FilesScreen> {
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          _crumb(_share?.name ?? 'Files', current: _path.isEmpty, onTap: () => _openCrumb('')),
+          _crumb(_share?.name ?? 'Files',
+              current: _path.isEmpty, onTap: () => _openCrumb('')),
           for (var i = 0; i < parts.length; i++) ...[
             Icon(Icons.chevron_right_rounded, size: 18, color: palette.muted),
             _crumb(
@@ -226,11 +292,13 @@ class _FilesScreenState extends State<FilesScreen> {
     );
   }
 
-  Widget _crumb(String label, {required bool current, required VoidCallback onTap}) {
+  Widget _crumb(String label,
+      {required bool current, required VoidCallback onTap}) {
     final palette = PocketNasScope.of(context);
     return Material(
       color: current ? palette.accentSoft : palette.surface,
-      shape: StadiumBorder(side: BorderSide(color: current ? Colors.transparent : palette.line)),
+      shape: StadiumBorder(
+          side: BorderSide(color: current ? Colors.transparent : palette.line)),
       child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: onTap,
@@ -257,41 +325,119 @@ class _FilesScreenState extends State<FilesScreen> {
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Row(
-                children: [
-                  Icon(kindIcon(fileKindOf(entry.name, isDir: entry.isDir)), color: kindColor(fileKindOf(entry.name, isDir: entry.isDir))),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
-                ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Row(
+                  children: [
+                    Icon(kindIcon(fileKindOf(entry.name, isDir: entry.isDir)),
+                        color: kindColor(
+                            fileKindOf(entry.name, isDir: entry.isDir))),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Text(entry.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w700))),
+                  ],
+                ),
               ),
-            ),
-            if (!entry.isDir)
-              ListTile(leading: const Icon(Icons.download_rounded), title: const Text('Download'), onTap: () => Navigator.pop(ctx, 'download')),
-            if (_canMutate)
-              ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename'), onTap: () => Navigator.pop(ctx, 'rename')),
-            if (_canMutate)
+              if (!entry.isDir)
+                ListTile(
+                    leading: const Icon(Icons.download_rounded),
+                    title: const Text('Download'),
+                    onTap: () => Navigator.pop(ctx, 'download')),
               ListTile(
-                leading: Icon(Icons.delete_outline, color: palette.danger),
-                title: Text('Delete', style: TextStyle(color: palette.danger)),
-                onTap: () => Navigator.pop(ctx, 'delete'),
+                  leading: const Icon(Icons.folder_zip_outlined),
+                  title: const Text('Download ZIP'),
+                  onTap: () => Navigator.pop(ctx, 'zip')),
+              ListTile(
+                leading: Icon(_favoritePaths.contains(entry.path)
+                    ? Icons.star_rounded
+                    : Icons.star_border_rounded),
+                title: Text(
+                    _favoritePaths.contains(entry.path) ? 'Unstar' : 'Star'),
+                onTap: () => Navigator.pop(ctx,
+                    _favoritePaths.contains(entry.path) ? 'unstar' : 'star'),
               ),
-          ],
+              ListTile(
+                leading: const Icon(Icons.sell_outlined),
+                title: const Text('Tags'),
+                onTap: () => Navigator.pop(ctx, 'tags'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.link_rounded),
+                title: const Text('Share link'),
+                onTap: () => Navigator.pop(ctx, 'link'),
+              ),
+              if (_canMutate)
+                ListTile(
+                    leading: const Icon(Icons.drive_file_move_outline),
+                    title: const Text('Move'),
+                    onTap: () => Navigator.pop(ctx, 'move')),
+              if (_share?.online ?? false)
+                ListTile(
+                    leading: const Icon(Icons.copy_outlined),
+                    title: const Text('Copy'),
+                    onTap: () => Navigator.pop(ctx, 'copy')),
+              if (_canMutate)
+                ListTile(
+                    leading: const Icon(Icons.edit_outlined),
+                    title: const Text('Rename'),
+                    onTap: () => Navigator.pop(ctx, 'rename')),
+              if (_canMutate)
+                ListTile(
+                  leading: Icon(Icons.delete_outline, color: palette.danger),
+                  title:
+                      Text('Delete', style: TextStyle(color: palette.danger)),
+                  onTap: () => Navigator.pop(ctx, 'delete'),
+                ),
+              if (!entry.isDir)
+                ListTile(
+                    leading: const Icon(Icons.photo_library_outlined),
+                    title: const Text('Add to album'),
+                    onTap: () => Navigator.pop(ctx, 'album')),
+              if (!entry.isDir)
+                ListTile(
+                    leading: const Icon(Icons.queue_music_rounded),
+                    title: const Text('Add to playlist'),
+                    onTap: () => Navigator.pop(ctx, 'playlist')),
+            ],
+          ),
         ),
       ),
     );
     switch (action) {
       case 'download':
         await _download(entry);
+      case 'zip':
+        await _zipPaths([entry.path], baseName: entry.name);
+      case 'star':
+        await _setFavorite([entry.path], star: true);
+      case 'unstar':
+        await _setFavorite([entry.path], star: false);
+      case 'tags':
+        await _showTagPicker([entry.path]);
+      case 'link':
+        await _createShareLink(entry);
+      case 'move':
+        await _moveOrCopy(copy: false, paths: [entry.path]);
+      case 'copy':
+        await _moveOrCopy(copy: true, paths: [entry.path]);
       case 'rename':
         await _rename(entry);
       case 'delete':
         await _delete(entry);
+      case 'album':
+        await _addToCollection(paths: [entry.path], album: true);
+      case 'playlist':
+        await _addToCollection(paths: [entry.path], album: false);
     }
   }
 
@@ -345,12 +491,17 @@ class _FilesScreenState extends State<FilesScreen> {
     }
   }
 
+  Future<Directory> _saveDirectory() async {
+    final custom = widget.saveDirectory;
+    return custom != null ? custom() : getApplicationDocumentsDirectory();
+  }
+
   Future<void> _download(FileEntry entry) async {
     if (entry.isDir) {
       return;
     }
-    final dir = await getApplicationDocumentsDirectory();
-  final savePath = p.join(dir.path, entry.name);
+    final dir = await _saveDirectory();
+    final savePath = p.join(dir.path, entry.name);
     try {
       await widget.api.downloadFile(
         shareId: _share!.id,
@@ -370,6 +521,472 @@ class _FilesScreenState extends State<FilesScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.message)),
       );
+    }
+  }
+
+  Future<void> _zipPaths(List<String> paths, {required String baseName}) async {
+    if (paths.isEmpty || _share == null) return;
+    setState(() => _busy = true);
+    try {
+      final dir = await _saveDirectory();
+      final cleaned =
+          baseName.trim().isEmpty ? 'pocket-nas-files' : baseName.trim();
+      final filename =
+          cleaned.toLowerCase().endsWith('.zip') ? cleaned : '$cleaned.zip';
+      final savePath = p.join(dir.path, filename);
+      final bytes = await widget.api
+          .zipPayload(shareId: _share!.id, paths: paths, name: cleaned);
+      final writer = widget.writeBytes ??
+          (String path, List<int> data) =>
+              File(path).writeAsBytes(data, flush: true);
+      await writer(savePath, bytes);
+      if (!mounted) return;
+      setState(() => _selected = {});
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Saved zip to $savePath')));
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _moveOrCopy(
+      {required bool copy, required List<String> paths}) async {
+    final share = _share;
+    if (share == null || paths.isEmpty) return;
+    if (!copy && !_canMutate) return;
+    final picked = await Navigator.of(context).push<PickedFolder>(
+      MaterialPageRoute<PickedFolder>(
+        builder: (_) => FolderPickerScreen(
+          api: widget.api,
+          title: copy ? 'Copy to' : 'Move to',
+          initialShareId: share.id,
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final result = copy
+          ? await widget.api.bulkCopy(share.id, paths,
+              destShareId: picked.shareId, destDir: picked.path)
+          : await widget.api.bulkMove(share.id, paths,
+              destShareId: picked.shareId, destDir: picked.path);
+      if (!mounted) return;
+      final verb = copy ? 'Copied' : 'Moved';
+      final count = result.succeeded.length;
+      final failed = result.failed;
+      final message = failed.isEmpty
+          ? '$verb $count ${count == 1 ? 'item' : 'items'}.'
+          : '$verb $count ${count == 1 ? 'item' : 'items'}; ${failed.length} failed: ${failed.first.error}';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+      await _loadFiles();
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _bulkDelete() async {
+    if (!_canMutate || _selected.isEmpty) return;
+    final paths = _selected.toList();
+    final ok = await confirmAction(
+      context,
+      title: 'Delete',
+      message:
+          'Delete ${paths.length == 1 ? '“${paths.first}”' : '${paths.length} items'}?',
+      confirmLabel: 'Delete',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.api.bulkDelete(_share!.id, paths);
+      if (!mounted) return;
+      final message = result.failed.isEmpty
+          ? 'Moved ${result.trashed} ${result.trashed == 1 ? 'item' : 'items'} to trash.'
+          : 'Moved ${result.trashed} to trash; ${result.failed.length} failed: ${result.failed.first.error}';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+      await _loadFiles();
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _toggleSelected(String path) {
+    setState(() {
+      _selected = {..._selected};
+      if (!_selected.remove(path)) _selected.add(path);
+    });
+  }
+
+  Future<void> _openFavorites() async {
+    final result = await Navigator.of(context).push<FavoriteItem>(
+      MaterialPageRoute<FavoriteItem>(
+          builder: (_) => FavoritesScreen(api: widget.api)),
+    );
+    if (!mounted) return;
+    if (result != null) {
+      final share = _shares.where((s) => s.id == result.shareId).firstOrNull;
+      if (share != null) {
+        setState(() {
+          _share = share;
+          _path = result.isDir ? result.path : result.parentPath;
+        });
+      }
+    }
+    await _loadFiles();
+  }
+
+  Future<void> _openCollections() async {
+    final result = await Navigator.of(context).push<CollectionTarget>(
+      MaterialPageRoute<CollectionTarget>(
+          builder: (_) => CollectionsScreen(api: widget.api)),
+    );
+    if (!mounted) return;
+    if (result != null) {
+      final share = _shares.where((s) => s.id == result.shareId).firstOrNull;
+      if (share != null) {
+        final slash = result.path.lastIndexOf('/');
+        setState(() {
+          _share = share;
+          _path = slash < 0 ? '' : result.path.substring(0, slash);
+        });
+      }
+    }
+    await _loadFiles();
+  }
+
+  Future<void> _addToCollection(
+      {required List<String> paths, required bool album}) async {
+    final share = _share;
+    if (share == null || paths.isEmpty) return;
+    final palette = PocketNasScope.of(context);
+    List<({int id, String name})> choices;
+    try {
+      if (album) {
+        choices = (await widget.api.listAlbums())
+            .map((a) => (id: a.id, name: a.name))
+            .toList();
+      } else {
+        choices = (await widget.api.listPlaylists())
+            .map((p) => (id: p.id, name: p.name))
+            .toList();
+      }
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final chosen = await showModalBottomSheet<({int id, String name})>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  album ? 'Add to album' : 'Add to playlist',
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: palette.text),
+                ),
+              ),
+              if (choices.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  child: Text(
+                    album
+                        ? 'No albums yet. Create one in Collections.'
+                        : 'No playlists yet. Create one in Collections.',
+                    style: TextStyle(color: palette.muted),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final choice in choices)
+                        ListTile(
+                          leading: Icon(album
+                              ? Icons.photo_library_outlined
+                              : Icons.queue_music_rounded),
+                          title: Text(choice.name),
+                          onTap: () => Navigator.pop(ctx, choice),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      for (final path in paths) {
+        if (album) {
+          await widget.api.addAlbumItem(chosen.id, share.id, path);
+        } else {
+          await widget.api.addPlaylistItem(chosen.id, share.id, path);
+        }
+      }
+      if (!mounted) return;
+      final count = paths.length;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(
+                'Added $count ${count == 1 ? 'item' : 'items'} to “${chosen.name}”.')),
+      );
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setFavorite(List<String> paths, {required bool star}) async {
+    final share = _share;
+    if (share == null || paths.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      for (final path in paths) {
+        if (star) {
+          await widget.api.addFavorite(share.id, path);
+        } else {
+          await widget.api.removeFavorite(share.id, path);
+        }
+      }
+      if (!mounted) return;
+      final count = paths.length;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(
+                '${star ? 'Starred' : 'Unstarred'} $count ${count == 1 ? 'item' : 'items'}.')),
+      );
+      await _loadFiles();
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showTagPicker(List<String> paths) async {
+    final share = _share;
+    if (share == null || paths.isEmpty) return;
+    final palette = PocketNasScope.of(context);
+    List<Tag> tags;
+    try {
+      tags = await widget.api.listTags();
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final chosen = await showModalBottomSheet<Tag>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text('Tags',
+                      style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: palette.text)),
+                ),
+                if (tags.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                    child: Text(
+                      'No tags yet. Create one in Favorites & tags.',
+                      style: TextStyle(color: palette.muted),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final tag in tags)
+                          ListTile(
+                            leading: TagDot(color: tag.color, size: 14),
+                            title: Text(tag.name),
+                            trailing: paths.every((p) =>
+                                    (_itemTags[p] ?? const <ItemTag>[])
+                                        .any((t) => t.id == tag.id))
+                                ? const Icon(Icons.check_rounded)
+                                : null,
+                            onTap: () => Navigator.pop(ctx, tag),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (chosen == null || !mounted) return;
+    final allTagged = paths.every((p) =>
+        (_itemTags[p] ?? const <ItemTag>[]).any((t) => t.id == chosen.id));
+    setState(() => _busy = true);
+    try {
+      for (final path in paths) {
+        if (allTagged) {
+          await widget.api.removeTagItem(chosen.id, share.id, path);
+        } else {
+          await widget.api.addTagItem(chosen.id, share.id, path);
+        }
+      }
+      if (!mounted) return;
+      final count = paths.length;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            allTagged
+                ? 'Removed tag “${chosen.name}” from $count ${count == 1 ? 'item' : 'items'}.'
+                : 'Tagged $count ${count == 1 ? 'item' : 'items'} with “${chosen.name}”.',
+          ),
+        ),
+      );
+      await _loadFiles();
+    } on PocketNasApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _createShareLink(FileEntry entry) async {
+    final share = _share;
+    if (share == null) return;
+    final initialMode = entry.isDir ? 'upload' : 'download';
+    final password = TextEditingController();
+    final hours = TextEditingController();
+    final result =
+        await showDialog<({String mode, String password, String hours})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          var mode = initialMode;
+          return AlertDialog(
+            title: const Text('Share link'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(entry.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 12),
+                DropdownButton<String>(
+                  value: mode,
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(
+                        value: 'download', child: Text('Download link')),
+                    DropdownMenuItem(
+                        value: 'upload', child: Text('Upload drop link')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setLocal(() => mode = value);
+                  },
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: password,
+                  decoration:
+                      const InputDecoration(hintText: 'Password (optional)'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: hours,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      hintText: 'Expires in hours (optional)'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx,
+                    (mode: mode, password: password.text, hours: hours.text)),
+                child: const Text('Create link'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (result == null || !mounted) return;
+    try {
+      final link = await widget.api.createShareLink(
+        shareId: share.id,
+        path: entry.path,
+        mode: result.mode,
+        password: result.password,
+        expiresInHours: int.tryParse(result.hours.trim()),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text('Created ${link.mode} link for “${entry.name}”.')),
+      );
+    } on PocketNasApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -408,12 +1025,9 @@ class _FilesScreenState extends State<FilesScreen> {
     if (newName == null || newName.trim().isEmpty) {
       return;
     }
-    final parent = entry.isDir
-        ? (_path.isEmpty ? '' : p.dirname(entry.path))
-        : p.dirname(entry.path);
-    final to = parent.isEmpty
-        ? newName.trim()
-        : '$parent/${newName.trim()}';
+    final slash = entry.path.lastIndexOf('/');
+    final parent = slash < 0 ? '' : entry.path.substring(0, slash);
+    final to = parent.isEmpty ? newName.trim() : '$parent/${newName.trim()}';
     try {
       await widget.api.rename(_share!.id, entry.path, to);
       await _loadFiles();
@@ -474,10 +1088,14 @@ class _FilesScreenState extends State<FilesScreen> {
                     showCheckmark: false,
                     selectedColor: palette.accent,
                     backgroundColor: palette.surface,
-                    side: BorderSide(color: share?.id == s.id ? Colors.transparent : palette.line),
+                    side: BorderSide(
+                        color: share?.id == s.id
+                            ? Colors.transparent
+                            : palette.line),
                     shape: const StadiumBorder(),
                     labelStyle: TextStyle(
-                      color: share?.id == s.id ? palette.onAccent : palette.text,
+                      color:
+                          share?.id == s.id ? palette.onAccent : palette.text,
                       fontWeight: FontWeight.w600,
                     ),
                     onSelected: (_) async {
@@ -497,23 +1115,57 @@ class _FilesScreenState extends State<FilesScreen> {
           child: Row(
             children: [
               const Spacer(),
-              IconButton(tooltip: 'Search', onPressed: _openSearch, icon: const Icon(Icons.search_rounded)),
+              IconButton(
+                  tooltip: 'Favorites',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _openFavorites,
+                  icon: const Icon(Icons.star_border_rounded)),
+              IconButton(
+                  tooltip: 'Collections',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _openCollections,
+                  icon: const Icon(Icons.collections_bookmark_outlined)),
+              IconButton(
+                  tooltip: 'Share links',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                          builder: (_) => ShareLinksScreen(api: widget.api))),
+                  icon: const Icon(Icons.link_rounded)),
+              IconButton(
+                  tooltip: 'Search',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _openSearch,
+                  icon: const Icon(Icons.search_rounded)),
               IconButton(
                 tooltip: 'Tidy up',
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HousekeepingScreen(api: widget.api))),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => HousekeepingScreen(api: widget.api))),
                 icon: const Icon(Icons.cleaning_services_outlined),
               ),
               IconButton(
                 tooltip: 'Trash',
+                visualDensity: VisualDensity.compact,
                 onPressed: () async {
-                  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TrashScreen(api: widget.api)));
+                  await Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => TrashScreen(api: widget.api)));
                   if (mounted) await _loadFiles();
                 },
                 icon: const Icon(Icons.delete_outline),
               ),
               if (_canMutate) ...[
-                IconButton(tooltip: 'Upload', onPressed: _upload, icon: const Icon(Icons.upload_file)),
-                IconButton(tooltip: 'New folder', onPressed: _mkdir, icon: const Icon(Icons.create_new_folder_outlined)),
+                IconButton(
+                    tooltip: 'Upload',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _upload,
+                    icon: const Icon(Icons.upload_file)),
+                IconButton(
+                    tooltip: 'New folder',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _mkdir,
+                    icon: const Icon(Icons.create_new_folder_outlined)),
               ],
             ],
           ),
@@ -522,33 +1174,161 @@ class _FilesScreenState extends State<FilesScreen> {
         if (share != null && !share.online)
           Padding(
             padding: const EdgeInsets.all(8),
-            child: Text('This share is offline. File changes are disabled.', style: TextStyle(color: palette.danger)),
+            child: Text('This share is offline. File changes are disabled.',
+                style: TextStyle(color: palette.danger)),
           ),
         if (share != null && !share.writable)
           Padding(
             padding: const EdgeInsets.all(8),
-            child: Text('This share is read-only.', style: TextStyle(color: palette.muted)),
+            child: Text('This share is read-only.',
+                style: TextStyle(color: palette.muted)),
           ),
         Expanded(
           child: _loading
               ? _loadingGrid()
               : _error != null
-                  ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)))
+                  ? Center(
+                      child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(_error!, textAlign: TextAlign.center)))
                   : _entries.isEmpty
-                      ? const Center(child: SingleChildScrollView(child: EmptyState(kind: EmptyKind.folder, message: 'This folder is empty.')))
+                      ? const Center(
+                          child: SingleChildScrollView(
+                              child: EmptyState(
+                                  kind: EmptyKind.folder,
+                                  message: 'This folder is empty.')))
                       : GridView.builder(
                           padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                          gridDelegate:
+                              const SliverGridDelegateWithMaxCrossAxisExtent(
                             maxCrossAxisExtent: 180,
                             mainAxisSpacing: 12,
                             crossAxisSpacing: 12,
                             childAspectRatio: 0.78,
                           ),
                           itemCount: _entries.length,
-                          itemBuilder: (context, i) => StaggerIn(index: math.min(i, 8), enabled: _stagger, child: _card(_entries[i])),
+                          itemBuilder: (context, i) => StaggerIn(
+                              index: math.min(i, 8),
+                              enabled: _stagger,
+                              child: _card(_entries[i])),
                         ),
         ),
+        if (_selected.isNotEmpty) _selectionBar(palette),
       ],
+    );
+  }
+
+  Widget _selectionBar(PocketNasPalette palette) {
+    final count = _selected.length;
+    final paths = _selected.toList();
+    return Material(
+      color: palette.surface,
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$count selected',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed:
+                        _busy ? null : () => setState(() => _selected = {}),
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Download ZIP',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy
+                          ? null
+                          : () => _zipPaths(paths,
+                              baseName: _share?.name ?? 'pocket-nas-files'),
+                      icon: const Icon(Icons.folder_zip_outlined),
+                    ),
+                    IconButton(
+                      tooltip: paths.every(_favoritePaths.contains)
+                          ? 'Unstar selected'
+                          : 'Star selected',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy
+                          ? null
+                          : () => _setFavorite(paths,
+                              star: !paths.every(_favoritePaths.contains)),
+                      icon: Icon(paths.every(_favoritePaths.contains)
+                          ? Icons.star_rounded
+                          : Icons.star_border_rounded),
+                    ),
+                    IconButton(
+                      tooltip: 'Tag selected',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy ? null : () => _showTagPicker(paths),
+                      icon: const Icon(Icons.sell_outlined),
+                    ),
+                    if (_canMutate)
+                      IconButton(
+                        tooltip: 'Move',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _busy
+                            ? null
+                            : () => _moveOrCopy(copy: false, paths: paths),
+                        icon: const Icon(Icons.drive_file_move_outline),
+                      ),
+                    if (_share?.online ?? false)
+                      IconButton(
+                        tooltip: 'Copy',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _busy
+                            ? null
+                            : () => _moveOrCopy(copy: true, paths: paths),
+                        icon: const Icon(Icons.copy_outlined),
+                      ),
+                    if (_canMutate)
+                      IconButton(
+                        tooltip: 'Delete selected',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _busy ? null : _bulkDelete,
+                        color: palette.danger,
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                    IconButton(
+                      tooltip: 'Add to album',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy
+                          ? null
+                          : () => _addToCollection(paths: paths, album: true),
+                      icon: const Icon(Icons.photo_library_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Add to playlist',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy
+                          ? null
+                          : () => _addToCollection(paths: paths, album: false),
+                      icon: const Icon(Icons.queue_music_rounded),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -568,40 +1348,103 @@ class _FilesScreenState extends State<FilesScreen> {
 
   Widget _card(FileEntry entry) {
     final palette = PocketNasScope.of(context);
-    return Pressable(
-      onTap: () => _openEntry(entry),
-      child: Container(
-        decoration: BoxDecoration(
-          color: palette.surface,
-          borderRadius: BorderRadius.circular(PocketNasRadius.md),
-          border: Border.all(color: palette.line),
-          boxShadow: palette.shadow,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: FileThumb(key: ValueKey(entry.path), api: widget.api, shareId: _share!.id, entry: entry),
+    final selected = _selected.contains(entry.path);
+    return Stack(
+      children: [
+        Pressable(
+          onTap: () => _openEntry(entry),
+          child: Container(
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(PocketNasRadius.md),
+              border: Border.all(
+                  color: selected ? palette.accent : palette.line,
+                  width: selected ? 1.5 : 1),
+              boxShadow: palette.shadow,
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 0, 8),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: FileThumb(
+                      key: ValueKey(entry.path),
+                      api: widget.api,
+                      shareId: _share!.id,
+                      entry: entry),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 0, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                          child: Text(entry.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600))),
+                      IconButton(
+                        tooltip: 'Actions for ${entry.name}',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.more_horiz, color: palette.muted),
+                        onPressed: () => _showActions(entry),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          left: 2,
+          top: 2,
+          child: Tooltip(
+            message: 'Select ${entry.name}',
+            child: Container(
+              decoration:
+                  BoxDecoration(color: palette.surface, shape: BoxShape.circle),
+              child: Checkbox(
+                value: selected,
+                onChanged: (_) => _toggleSelected(entry.path),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+        ),
+        if (_favoritePaths.contains(entry.path))
+          const Positioned(
+            right: 6,
+            top: 6,
+            child: Tooltip(
+              message: 'Starred',
+              child:
+                  Icon(Icons.star_rounded, size: 18, color: Color(0xFFF59E0B)),
+            ),
+          ),
+        if ((_itemTags[entry.path] ?? const <ItemTag>[]).isNotEmpty)
+          Positioned(
+            right: 8,
+            top: 30,
+            child: Tooltip(
+              message: (_itemTags[entry.path] ?? const <ItemTag>[])
+                  .map((t) => t.name)
+                  .join(', '),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
-                  if (!entry.isDir || _canMutate)
-                    IconButton(
-                      tooltip: 'Actions for ${entry.name}',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.more_horiz, color: palette.muted),
-                      onPressed: () => _showActions(entry),
+                  for (final tag
+                      in (_itemTags[entry.path] ?? const <ItemTag>[]).take(3))
+                    Padding(
+                      padding: const EdgeInsets.only(left: 3),
+                      child: TagDot(color: tag.color, size: 8),
                     ),
                 ],
               ),
             ),
-          ],
-        ),
-      ),
+          ),
+      ],
     );
   }
 }

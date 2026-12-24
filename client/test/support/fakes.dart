@@ -31,6 +31,15 @@ class FakeAdapter implements HttpClientAdapter {
     final handler = routes[key];
     final res = handler?.call(options) ?? const FakeResponse(404, {'error': 'not found'});
     await res.gate;
+    if (res.body is List<int>) {
+      return ResponseBody.fromBytes(
+        res.body as List<int>,
+        res.status,
+        headers: {
+          Headers.contentTypeHeader: ['application/zip'],
+        },
+      );
+    }
     final text = res.body == null ? '' : jsonEncode(res.body);
     return ResponseBody.fromString(
       text,
