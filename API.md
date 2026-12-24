@@ -41,6 +41,8 @@ Passwords: argon2 (`argon2` crate, default `Argon2` parameters). Never log passw
 
 SQLite file: `{data_dir}/hearth.db`. Partial uploads: `{data_dir}/uploads/{id}.partial`. Create `data_dir` at runtime.
 
+Converted video cache: `{data_dir}/transcode/{hash}.mp4`, with in-progress conversions written as `{hash}.part` and renamed when complete. Never write into a share. The cache is capped at 4 GiB; least-recently-used conversions are evicted, never the file currently being served, and stale `.part` files are removed. `ffmpeg` is resolved from `POCKET_NAS_FFMPEG` when that variable is non-empty (an invalid path means conversion is unavailable, with no fallback) and otherwise as the first `ffmpeg` on `PATH` (`ffmpeg.exe` or `ffmpeg` on Windows). When it is missing, video conversion is unavailable and download-only behavior is unchanged.
+
 Resolve `data_dir` only for the real server process:
 
 1. `POCKET_NAS_DATA_DIR` (or the older `HEARTH_DATA_DIR`, `NAS_DATA_DIR`) when it is non-empty.
@@ -362,6 +364,29 @@ Every file path is relative to that share's root.
 8. Follow symlinks via canonicalize. If the canonical path is outside the root, reject with `400` `{"error":"path escapes share"}`.
 
 Read-only shares (`writable: false`) reject upload, resumable upload, mkdir, rename, and delete with `403` `{"error":"share is read-only"}`. Backup upload writes through the backup share, so a read-only backup share is also `403`.
+
+## Capabilities and video conversion
+
+### `GET /api/v1/system/capabilities`
+
+Requires a session (`401` otherwise). `200`:
+
+```json
+{ "video_transcoding": true }
+```
+
+`video_transcoding` is `false` when `ffmpeg` is not available. Clients keep MKV, AVI and other non-direct formats download-only while it is `false`; requesting conversion directly answers `503` rather than an internal error.
+
+### `GET /api/v1/shares/:id/stream?path=`
+
+`path` is required and must be a file inside the share. Login, share, path-jail, reserved-name and directory/missing rules are the same as `download`. `200` streams a browser-safe, seekable MP4 (`Content-Type: video/mp4`, `Content-Disposition: inline`) for a video in any supported input container. H.264 video and AAC audio are remuxed without re-encoding; other video codecs (such as HEVC and AVI codecs) are transcoded to H.264, other audio to AAC, and the output is written with its index at the front for seeking. The result is cached under `{data_dir}/transcode/` keyed by the source path, size and modified time, and reused on later requests. At most two conversions run at once; simultaneous requests for the same file share one conversion.
+
+Range handling is the same as `download`, applied to the converted MP4: `Accept-Ranges: bytes`, `206` for a valid single range, `416` for an unsatisfiable range, and whole-file `200` when a range is ignored or `If-Range` is present.
+
+Errors:
+
+- `503` `{"error":"video conversion is not available"}` when `ffmpeg` is missing.
+- `422` `{"error":"could not convert video"}` when the source cannot be converted; no partial or cached output is left behind.
 
 ## Files
 

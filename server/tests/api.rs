@@ -1,10 +1,26 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use pocket_nas_server::build_app;
+use pocket_nas_server::{build_app, build_app_with_ffmpeg};
 
 struct Running {
     base: String,
     client: reqwest::Client,
+}
+
+async fn start_with_ffmpeg(data: &Path, ffmpeg: Option<PathBuf>) -> Running {
+    let app = build_app_with_ffmpeg(data.to_path_buf(), ffmpeg);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    Running {
+        base: format!("http://{addr}"),
+        client: reqwest::Client::builder()
+            .cookie_store(true)
+            .build()
+            .unwrap(),
+    }
 }
 
 async fn start(data: &Path) -> Running {
@@ -1315,6 +1331,392 @@ async fn webm_and_m4v_have_video_types() {
     std::fs::write(share_dir(&dir).join("b.m4v"), b"x").unwrap();
     assert_eq!(header(&get_clip(&server, None, &[], "a.webm").await, "content-type"), "video/webm");
     assert_eq!(header(&get_clip(&server, None, &[], "b.m4v").await, "content-type"), "video/x-m4v");
+}
+
+// ---- Video conversion (optional ffmpeg) ----
+
+fn find_test_ffmpeg() -> Option<PathBuf> {
+    if let Ok(raw) = std::env::var("POCKET_NAS_FFMPEG") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            let path = PathBuf::from(trimmed);
+            return path.is_file().then_some(path);
+        }
+    }
+    let names: &[&str] = if cfg!(windows) {
+        &["ffmpeg.exe", "ffmpeg"]
+    } else {
+        &["ffmpeg"]
+    };
+    for dir in std::env::split_paths(&std::env::var_os("PATH")?) {
+        for name in names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+async fn server_with_ffmpeg(ffmpeg: Option<PathBuf>) -> (tempfile::TempDir, Running) {
+    let dir = tempfile::tempdir().unwrap();
+    let share = dir.path().join("share");
+    std::fs::create_dir(&share).unwrap();
+    let server = start_with_ffmpeg(&dir.path().join("data"), ffmpeg).await;
+    setup(&server, &share, false).await;
+    (dir, server)
+}
+
+fn share_names(share: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(share)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn mp4_files(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().map(|ext| ext == "mp4").unwrap_or(false))
+        .collect();
+    files.sort();
+    files
+}
+
+fn make_clip(ffmpeg: &Path, dest: &Path, codec_args: &[&str]) {
+    let output = std::process::Command::new(ffmpeg)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x64:rate=5",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=44100",
+            "-t",
+            "0.4",
+        ])
+        .args(codec_args)
+        .arg(dest)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "ffmpeg fixture failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn probe_media(ffmpeg: &Path, path: &Path) -> String {
+    let output = std::process::Command::new(ffmpeg)
+        .args(["-hide_banner", "-nostdin", "-i"])
+        .arg(path)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[tokio::test]
+async fn capabilities_require_login_and_report_whether_ffmpeg_is_available() {
+    let dir = tempfile::tempdir().unwrap();
+    let share = dir.path().join("share");
+    std::fs::create_dir(&share).unwrap();
+    let server = start_with_ffmpeg(&dir.path().join("data"), None).await;
+    let url = format!("{}/api/v1/system/capabilities", server.base);
+    let anon = server.client.get(&url).send().await.unwrap();
+    assert_eq!(anon.status(), 401);
+
+    setup(&server, &share, false).await;
+    let response = server.client.get(&url).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let body: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(body["video_transcoding"], false);
+
+    if let Some(ffmpeg) = find_test_ffmpeg() {
+        let (_dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+        let body: serde_json::Value = server
+            .client
+            .get(format!("{}/api/v1/system/capabilities", server.base))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(body["video_transcoding"], true);
+    } else {
+        eprintln!("skipping available-ffmpeg capability check: ffmpeg not found");
+    }
+}
+
+#[tokio::test]
+async fn missing_ffmpeg_keeps_downloads_and_reports_stream_unavailable() {
+    let (dir, server) = server_with_ffmpeg(None).await;
+    let share = share_dir(&dir);
+    let raw = b"not really a video yet";
+    std::fs::write(share.join("clip.mkv"), raw).unwrap();
+
+    let download = server
+        .client
+        .get(format!("{}/api/v1/shares/1/download", server.base))
+        .query(&[("path", "clip.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(download.status(), 200);
+    assert_eq!(header(&download, "content-type"), "application/octet-stream");
+    assert!(header(&download, "content-disposition").starts_with("attachment"));
+    assert_eq!(download.bytes().await.unwrap().as_ref(), raw);
+
+    let stream = server
+        .client
+        .get(format!("{}/api/v1/shares/1/stream", server.base))
+        .query(&[("path", "clip.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), 503);
+    let body: serde_json::Value = stream.json().await.unwrap();
+    assert_eq!(body["error"], "video conversion is not available");
+    assert!(
+        !dir.path().join("data").join("transcode").exists(),
+        "no cache directory is created without a conversion"
+    );
+}
+
+#[tokio::test]
+async fn stream_enforces_login_path_jail_and_trash_rules() {
+    let (dir, server) = server_with_ffmpeg(None).await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("ok.mkv"), b"x").unwrap();
+    std::fs::create_dir(share.join("folder")).unwrap();
+    std::fs::write(dir.path().join("outside.mkv"), b"secret").unwrap();
+
+    let url = format!("{}/api/v1/shares/1/stream", server.base);
+    let anon = reqwest::Client::new()
+        .get(&url)
+        .query(&[("path", "ok.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anon.status(), 401);
+
+    for path in [
+        "../outside.mkv",
+        "folder/../../outside.mkv",
+        ".hearth-trash/anything.mkv",
+    ] {
+        let response = server
+            .client
+            .get(&url)
+            .query(&[("path", path)])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 400, "{path}");
+    }
+    for path in ["", "folder"] {
+        let response = server
+            .client
+            .get(&url)
+            .query(&[("path", path)])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 400, "{path}");
+    }
+    let missing = server
+        .client
+        .get(&url)
+        .query(&[("path", "nope.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+    let no_path = server.client.get(&url).send().await.unwrap();
+    assert_eq!(no_path.status(), 400);
+    let unknown_share = server
+        .client
+        .get(format!("{}/api/v1/shares/99/stream", server.base))
+        .query(&[("path", "ok.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown_share.status(), 404);
+}
+
+#[tokio::test]
+async fn ffmpeg_remuxes_mkv_and_transcodes_avi_in_cached_mp4() {
+    let Some(ffmpeg) = find_test_ffmpeg() else {
+        eprintln!("skipping video conversion test: ffmpeg not found");
+        return;
+    };
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg.clone())).await;
+    let share = share_dir(&dir);
+    make_clip(
+        &ffmpeg,
+        &share.join("clip.mkv"),
+        &[
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
+        ],
+    );
+    make_clip(
+        &ffmpeg,
+        &share.join("clip.avi"),
+        &["-c:v", "mpeg4", "-q:v", "5", "-c:a", "pcm_s16le"],
+    );
+    let before = share_names(&share);
+    assert_eq!(
+        before,
+        vec!["clip.avi".to_string(), "clip.mkv".to_string()]
+    );
+
+    let caps: serde_json::Value = server
+        .client
+        .get(format!("{}/api/v1/system/capabilities", server.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(caps["video_transcoding"], true);
+
+    let stream_url = format!("{}/api/v1/shares/1/stream", server.base);
+    let mkv = server
+        .client
+        .get(&stream_url)
+        .query(&[("path", "clip.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(mkv.status(), 200);
+    assert_eq!(header(&mkv, "content-type"), "video/mp4");
+    assert!(header(&mkv, "content-disposition").starts_with("inline"));
+    assert_eq!(header(&mkv, "accept-ranges"), "bytes");
+    let len: u64 = header(&mkv, "content-length").parse().unwrap();
+    let mkv_bytes = mkv.bytes().await.unwrap();
+    assert_eq!(mkv_bytes.len() as u64, len);
+    assert_eq!(&mkv_bytes[4..8], b"ftyp");
+    let moov = mkv_bytes
+        .windows(4)
+        .position(|window| window == b"moov")
+        .expect("moov atom");
+    let mdat = mkv_bytes
+        .windows(4)
+        .position(|window| window == b"mdat")
+        .expect("mdat atom");
+    assert!(moov < mdat, "the index should be at the front for seeking");
+
+    let ranged = server
+        .client
+        .get(&stream_url)
+        .query(&[("path", "clip.mkv")])
+        .header("Range", "bytes=0-9")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ranged.status(), 206);
+    assert_eq!(
+        header(&ranged, "content-range"),
+        format!("bytes 0-9/{len}")
+    );
+    assert_eq!(header(&ranged, "content-length"), "10");
+    assert_eq!(header(&ranged, "content-type"), "video/mp4");
+    assert!(header(&ranged, "content-disposition").starts_with("inline"));
+    assert_eq!(ranged.bytes().await.unwrap().as_ref(), &mkv_bytes[..10]);
+
+    let past = server
+        .client
+        .get(&stream_url)
+        .query(&[("path", "clip.mkv")])
+        .header("Range", format!("bytes={len}-"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(past.status(), 416);
+    assert_eq!(header(&past, "content-range"), format!("bytes */{len}"));
+    let past_body: serde_json::Value = past.json().await.unwrap();
+    assert!(past_body["error"].is_string());
+
+    let cache_dir = dir.path().join("data").join("transcode");
+    let mkv_cache = mp4_files(&cache_dir);
+    assert_eq!(mkv_cache.len(), 1, "one cached file for the mkv");
+    let mkv_probe = probe_media(&ffmpeg, &mkv_cache[0]);
+    assert!(mkv_probe.contains("Video: h264"), "{mkv_probe}");
+    assert!(mkv_probe.contains("Audio: aac"), "{mkv_probe}");
+
+    let again = server
+        .client
+        .get(&stream_url)
+        .query(&[("path", "clip.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(again.status(), 200);
+    assert_eq!(mp4_files(&cache_dir).len(), 1, "the cached file is reused");
+
+    let avi = server
+        .client
+        .get(&stream_url)
+        .query(&[("path", "clip.avi")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(avi.status(), 200);
+    assert_eq!(header(&avi, "content-type"), "video/mp4");
+    assert!(header(&avi, "content-disposition").starts_with("inline"));
+    let avi_bytes = avi.bytes().await.unwrap();
+    assert_eq!(&avi_bytes[4..8], b"ftyp");
+    let all_cache = mp4_files(&cache_dir);
+    assert_eq!(all_cache.len(), 2, "the avi gets its own cache entry");
+    let avi_cache = all_cache
+        .iter()
+        .find(|path| **path != mkv_cache[0])
+        .expect("avi cache file");
+    let avi_probe = probe_media(&ffmpeg, avi_cache);
+    assert!(avi_probe.contains("Video: h264"), "{avi_probe}");
+    assert!(avi_probe.contains("Audio: aac"), "{avi_probe}");
+
+    assert_eq!(
+        share_names(&share),
+        before,
+        "conversion never writes into the share"
+    );
+    assert!(!share.join("transcode").exists());
+
+    std::fs::write(share.join("broken.mkv"), b"this is not a video").unwrap();
+    let broken = server
+        .client
+        .get(&stream_url)
+        .query(&[("path", "broken.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(broken.status(), 422);
+    let broken_body: serde_json::Value = broken.json().await.unwrap();
+    assert_eq!(broken_body["error"], "could not convert video");
+    assert_eq!(mp4_files(&cache_dir).len(), 2);
+    let leftovers: Vec<String> = std::fs::read_dir(&cache_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".part"))
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "partial outputs are cleaned up: {leftovers:?}"
+    );
 }
 
 // ---- Search and index ----

@@ -287,8 +287,6 @@ pub async fn download(
         return Err(ApiError::bad("not a file"));
     }
     let resolved = paths::resolve_existing_file(Path::new(&share.path), &rel)?;
-    let mut file = tokio::fs::File::open(&resolved.absolute).await?;
-    let len = file.metadata().await?.len();
     let filename = resolved
         .relative
         .rsplit('/')
@@ -296,6 +294,27 @@ pub async fn download(
         .unwrap_or("download")
         .to_string();
     let preview = query.inline && is_previewable(&filename);
+    serve_file(
+        &resolved.absolute,
+        &filename,
+        paths::content_type_for(&filename),
+        preview,
+        &headers,
+    )
+    .await
+}
+
+/// Stream `path` with download semantics: `Accept-Ranges`, `Content-Type`, a
+/// disposition chosen by `inline`, and the existing Range / `If-Range` rules.
+pub(crate) async fn serve_file(
+    path: &Path,
+    filename: &str,
+    content_type: &str,
+    inline: bool,
+    headers: &HeaderMap,
+) -> Result<Response, ApiError> {
+    let mut file = tokio::fs::File::open(path).await?;
+    let len = file.metadata().await?.len();
 
     // A conditional range (`If-Range`) is not supported: answer it with the whole file.
     let outcome = if headers.contains_key(header::IF_RANGE) {
@@ -306,13 +325,13 @@ pub async fn download(
 
     let builder = Response::builder()
         .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::CONTENT_TYPE, paths::content_type_for(&filename))
+        .header(header::CONTENT_TYPE, content_type)
         .header(
             header::CONTENT_DISPOSITION,
-            if preview {
-                paths::inline_disposition(&filename)
+            if inline {
+                paths::inline_disposition(filename)
             } else {
-                paths::content_disposition(&filename)
+                paths::content_disposition(filename)
             },
         );
     let response = match outcome {
