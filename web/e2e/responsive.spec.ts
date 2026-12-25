@@ -106,7 +106,7 @@ for (const width of WIDTHS) {
 }
 
 test("login and setup-free pages render without overflow at 360px", async ({ browser }, info) => {
-  const context = await browser.newContext({ baseURL: info.project.use.baseURL, storageState: { cookies: [], origins: [] }, viewport: { width: 360, height: 740 }, colorScheme: info.project.use.colorScheme });
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL, storageState: { cookies: [], origins: [{ origin: new URL(String(info.project.use.baseURL)).origin, localStorage: [{ name: "pocket-nas-intro", value: "off" }] }] }, viewport: { width: 360, height: 740 }, colorScheme: info.project.use.colorScheme });
   const page = await context.newPage();
   await page.goto("/login");
   await page.getByRole("button", { name: "Sign in" }).waitFor();

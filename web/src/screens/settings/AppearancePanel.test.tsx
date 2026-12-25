@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { INTRO_PREF_KEY } from "../../intro";
 import { ShellContext } from "../../components/ShellContext";
 import type { ThemeName } from "../../theme";
 import { AppearancePanel } from "./AppearancePanel";
@@ -14,6 +15,8 @@ function setup(theme: ThemeName) {
   );
   return { onToggleTheme };
 }
+
+afterEach(() => localStorage.clear());
 
 describe("AppearancePanel", () => {
   it("reflects the current theme", () => {
@@ -33,5 +36,27 @@ describe("AppearancePanel", () => {
     const { onToggleTheme } = setup("dark");
     await userEvent.click(screen.getByRole("radio", { name: "Dark" }));
     expect(onToggleTheme).not.toHaveBeenCalled();
+  });
+
+  it("shows the intro animation switch on by default", () => {
+    setup("dark");
+    expect(screen.getByRole("switch", { name: "Show intro animation" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("persists turning the intro animation off and on", async () => {
+    setup("dark");
+    const toggle = screen.getByRole("switch", { name: "Show intro animation" });
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(localStorage.getItem(INTRO_PREF_KEY)).toBe("off");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(localStorage.getItem(INTRO_PREF_KEY)).toBe("on");
+  });
+
+  it("reads a saved off preference", () => {
+    localStorage.setItem(INTRO_PREF_KEY, "off");
+    setup("dark");
+    expect(screen.getByRole("switch", { name: "Show intro animation" })).toHaveAttribute("aria-checked", "false");
   });
 });

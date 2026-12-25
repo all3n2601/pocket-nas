@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiException, getMe, getSetupStatus, setUnauthorizedHandler } from "./api";
 import { Logo } from "./art/Logo";
+import { IntroSplash } from "./components/IntroSplash";
 import { ShellContext } from "./components/ShellContext";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Setup } from "./screens/Setup";
@@ -165,6 +166,7 @@ export function App() {
 
   return (
     <>
+      <IntroSplash />
       {!user && !booting && <ThemeToggle theme={theme} onToggle={toggleTheme} floating />}
       <ShellContext.Provider value={{ theme, onToggleTheme: toggleTheme, username: user?.username }}>
         {screen}

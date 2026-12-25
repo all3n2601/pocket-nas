@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { Icon } from "../../art/Icon";
 import { useShell } from "../../components/ShellContext";
+import { readIntroPref, writeIntroPref } from "../../intro";
 import type { ThemeName } from "../../theme";
+import { Switch } from "../../ui/Switch";
 
 const CHOICES: { id: ThemeName; label: string; icon: "sun" | "moon" }[] = [
   { id: "light", label: "Light", icon: "sun" },
@@ -9,6 +12,7 @@ const CHOICES: { id: ThemeName; label: string; icon: "sun" | "moon" }[] = [
 
 export function AppearancePanel() {
   const { theme, onToggleTheme } = useShell();
+  const [intro, setIntro] = useState(readIntroPref);
   return (
     <section className="st-section">
       <header className="st-section-head">
@@ -34,6 +38,20 @@ export function AppearancePanel() {
               {choice.label}
             </button>
           ))}
+        </div>
+        <div className="st-foot">
+          <span>
+            Show intro animation
+            <span className="muted"> A short animation when Pocket NAS opens.</span>
+          </span>
+          <Switch
+            checked={intro}
+            label="Show intro animation"
+            onChange={(next) => {
+              setIntro(next);
+              writeIntroPref(next);
+            }}
+          />
         </div>
       </div>
     </section>

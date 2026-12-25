@@ -3,6 +3,12 @@ import { dirsFor, instances, serverBin, sharedAuthFile } from "./e2e/paths.mjs";
 
 const url = (port: number) => `http://127.0.0.1:${port}`;
 
+// The launch intro would sit over the page for ~1.8 s and swallow clicks; e2e runs with it switched off.
+const introOff = (port: number) => ({
+  cookies: [],
+  origins: [{ origin: url(port), localStorage: [{ name: "pocket-nas-intro", value: "off" }] }],
+});
+
 function server(name: keyof typeof instances) {
   const { port } = instances[name];
   return {
@@ -29,32 +35,32 @@ export default defineConfig({
     {
       name: "flow-desktop",
       testMatch: /flow\.spec\.ts/,
-      use: { baseURL: url(instances.flowDesktop.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
+      use: { baseURL: url(instances.flowDesktop.port), storageState: introOff(instances.flowDesktop.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
     },
     {
       name: "flow-phone",
       testMatch: /flow\.spec\.ts/,
-      use: { baseURL: url(instances.flowPhone.port), viewport: { width: 390, height: 844 }, colorScheme: "dark" },
+      use: { baseURL: url(instances.flowPhone.port), storageState: introOff(instances.flowPhone.port), viewport: { width: 390, height: 844 }, colorScheme: "dark" },
     },
     {
       name: "safety",
       testMatch: /safety\.spec\.ts/,
-      use: { baseURL: url(instances.safety.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
+      use: { baseURL: url(instances.safety.port), storageState: introOff(instances.safety.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
     },
     {
       name: "stream",
       testMatch: /stream\.spec\.ts/,
-      use: { baseURL: url(instances.stream.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
+      use: { baseURL: url(instances.stream.port), storageState: introOff(instances.stream.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
     },
     {
       name: "search",
       testMatch: /search\.spec\.ts/,
-      use: { baseURL: url(instances.search.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
+      use: { baseURL: url(instances.search.port), storageState: introOff(instances.search.port), viewport: { width: 1280, height: 800 }, colorScheme: "light" },
     },
     {
       name: "tidy",
       testMatch: /housekeeping\.spec\.ts/,
-      use: { baseURL: url(instances.tidy.port), viewport: { width: 1280, height: 900 }, colorScheme: "light" },
+      use: { baseURL: url(instances.tidy.port), storageState: introOff(instances.tidy.port), viewport: { width: 1280, height: 900 }, colorScheme: "light" },
     },
     {
       name: "responsive-light",
