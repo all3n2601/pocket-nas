@@ -14,6 +14,7 @@ void main() {
   bulkTests();
   organizeTests();
   shareLinkTests();
+  usersActivityTests();
   collectionTests();
   group('lockoutMessage', () {
     test('matches the web wording', () {
@@ -554,6 +555,119 @@ void shareLinkTests() {
       expect(h.api.publicLinkUrl(upload),
           'http://pocket-nas.test/api/v1/public/links/tok2/upload');
       expect(upload.target, 'Media/(root)');
+    });
+  });
+}
+
+void usersActivityTests() {
+  group('users and activity', () {
+    test('listUsers parses accounts', () async {
+      final h = Harness({
+        'GET /api/v1/users': json({
+          'users': [
+            {
+              'id': 1,
+              'username': 'ada',
+              'role': 'owner',
+              'created_at': '2026-03-06T10:00:00Z',
+            },
+            {
+              'id': 2,
+              'username': 'sam',
+              'role': 'member',
+              'created_at': '2026-03-07T10:00:00Z',
+            },
+          ],
+        }),
+      });
+      final users = await h.api.listUsers();
+      expect(users, hasLength(2));
+      final ada = users.first;
+      expect((ada.id, ada.username, ada.role, ada.createdAt),
+          (1, 'ada', 'owner', '2026-03-06T10:00:00Z'));
+      expect(users[1].role, 'member');
+    });
+
+    test('createUser posts username, password and role', () async {
+      Object? body;
+      final h = Harness({
+        'POST /api/v1/users': (o) {
+          body = o.data;
+          return const FakeResponse(201, {
+            'id': 3,
+            'username': 'lee',
+            'role': 'admin',
+            'created_at': '2026-03-08T10:00:00Z',
+          });
+        },
+      });
+      final created =
+          await h.api.createUser('lee', 'longenough', role: 'admin');
+      expect(body,
+          {'username': 'lee', 'password': 'longenough', 'role': 'admin'});
+      expect((created.id, created.username, created.role),
+          (3, 'lee', 'admin'));
+    });
+
+    test('createUser defaults to the member role', () async {
+      Object? body;
+      final h = Harness({
+        'POST /api/v1/users': (o) {
+          body = o.data;
+          return const FakeResponse(201, {
+            'id': 4,
+            'username': 'lee',
+            'role': 'member',
+            'created_at': '2026-03-08T10:00:00Z',
+          });
+        },
+      });
+      await h.api.createUser('lee', 'longenough');
+      expect(body,
+          {'username': 'lee', 'password': 'longenough', 'role': 'member'});
+    });
+
+    test('deleteUser calls the id path', () async {
+      final h = Harness({
+        'DELETE /api/v1/users/2': json({'ok': true}),
+      });
+      await h.api.deleteUser(2);
+      expect(h.adapter.requests, contains('DELETE /api/v1/users/2'));
+    });
+
+    test('listActivity parses events', () async {
+      final h = Harness({
+        'GET /api/v1/activity': json({
+          'events': [
+            {
+              'id': 9,
+              'actor': 'ada',
+              'action': 'user_create',
+              'target': 'sam',
+              'detail': 'member',
+              'created_at': '2026-03-07T10:00:00Z',
+            },
+          ],
+        }),
+      });
+      final event = (await h.api.listActivity()).single;
+      expect(
+          (event.id, event.actor, event.action, event.target, event.detail),
+          (9, 'ada', 'user_create', 'sam', 'member'));
+      expect(event.createdAt, '2026-03-07T10:00:00Z');
+    });
+
+    test('a forbidden user call keeps its status code', () async {
+      final h = Harness({
+        'POST /api/v1/users':
+            json({'error': 'admin role required'}, 403),
+      });
+      final error = await h.api
+          .createUser('lee', 'longenough')
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      expect(error, isA<PocketNasApiException>());
+      expect((error as PocketNasApiException).statusCode, 403);
+      expect(error.message, 'admin role required');
     });
   });
 }

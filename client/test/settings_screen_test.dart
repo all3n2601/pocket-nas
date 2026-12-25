@@ -122,6 +122,30 @@ void main() {
     expect(calls.theme, 1);
   });
 
+  testWidgets('opens the users and activity screens', (tester) async {
+    final h = harness(extra: {
+      'GET /api/v1/users': (_) => const FakeResponse(200, {
+            'users': [
+              {'id': 1, 'username': 'ada', 'role': 'owner', 'created_at': '2026-03-06T10:00:00Z'},
+            ],
+          }),
+      'GET /api/v1/activity': (_) => const FakeResponse(200, {'events': <Object>[]}),
+    });
+    await pumpSettings(tester, h);
+    await tester.ensureVisible(find.text('Users'));
+    await tester.tap(find.text('Users'));
+    await tester.pumpAndSettle();
+    expect(find.text('Users'), findsOneWidget);
+    expect(find.byType(TextField), findsWidgets);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Activity log'));
+    await tester.tap(find.text('Activity log'));
+    await tester.pumpAndSettle();
+    expect(find.text('Activity log'), findsOneWidget);
+    expect(find.textContaining('No events logged yet'), findsOneWidget);
+  });
+
   testWidgets('shows the devices section', (tester) async {
     await pumpSettings(tester, harness());
     expect(find.text('Signed in'), findsOneWidget);

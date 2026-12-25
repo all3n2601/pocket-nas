@@ -832,6 +832,54 @@ class ShareLink {
   String get target => path.isEmpty ? '$shareName/(root)' : '$shareName/$path';
 }
 
+class UserAccount {
+  const UserAccount({
+    required this.id,
+    required this.username,
+    required this.role,
+    required this.createdAt,
+  });
+
+  factory UserAccount.fromJson(Map<String, dynamic> json) => UserAccount(
+        id: (json['id'] as num).toInt(),
+        username: json['username'] as String,
+        role: json['role'] as String? ?? 'member',
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final int id;
+  final String username;
+  final String role;
+  final String createdAt;
+}
+
+class ActivityEvent {
+  const ActivityEvent({
+    required this.id,
+    required this.actor,
+    required this.action,
+    required this.target,
+    required this.detail,
+    required this.createdAt,
+  });
+
+  factory ActivityEvent.fromJson(Map<String, dynamic> json) => ActivityEvent(
+        id: (json['id'] as num).toInt(),
+        actor: json['actor'] as String? ?? '',
+        action: json['action'] as String? ?? '',
+        target: json['target'] as String? ?? '',
+        detail: json['detail'] as String? ?? '',
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final int id;
+  final String actor;
+  final String action;
+  final String target;
+  final String detail;
+  final String createdAt;
+}
+
 class Album {
   const Album(
       {required this.id,

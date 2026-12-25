@@ -5,7 +5,9 @@ import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
 import '../widgets/group_card.dart';
+import 'activity_screen.dart';
 import 'devices_screen.dart';
+import 'users_screen.dart';
 
 /// Account, appearance, folders and devices in one place. Folders are read-only here; they are
 /// added, renamed and removed from the web page on the computer that hosts them.
@@ -190,6 +192,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
               ],
             ),
+          const SizedBox(height: 24),
+          Text('People & safety', style: titleStyle),
+          const SizedBox(height: 10),
+          GroupCard(
+            children: [
+              ListTile(
+                leading: Icon(Icons.people_outline, color: palette.accent),
+                title: const Text('Users'),
+                subtitle: Text('Accounts and roles',
+                    style: TextStyle(color: palette.muted, fontSize: 13)),
+                trailing: Icon(Icons.chevron_right, color: palette.muted),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => UsersScreen(
+                        api: widget.api,
+                        currentUsername: widget.username))),
+              ),
+              ListTile(
+                leading:
+                    Icon(Icons.receipt_long_outlined, color: palette.accent),
+                title: const Text('Activity log'),
+                subtitle: Text('Recent account and file activity',
+                    style: TextStyle(color: palette.muted, fontSize: 13)),
+                trailing: Icon(Icons.chevron_right, color: palette.muted),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => ActivityScreen(api: widget.api))),
+              ),
+            ],
+          ),
           const SizedBox(height: 24),
           DevicesSection(key: _devicesKey, api: widget.api, active: widget.active),
         ],
