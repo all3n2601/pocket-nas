@@ -286,7 +286,8 @@ class PocketNasApi {
 
   /// Address of the server-converted MP4 stream for formats the player can't decode.
   Uri convertedStreamUri(int shareId, String path) =>
-      Uri.parse('$baseUrl/api/v1/shares/$shareId/stream').replace(queryParameters: {'path': path});
+      Uri.parse('$baseUrl/api/v1/shares/$shareId/stream')
+          .replace(queryParameters: {'path': path});
 
   /// What optional features this server offers (such as video conversion).
   Future<Capabilities> capabilities() async {
@@ -614,7 +615,8 @@ class PocketNasApi {
     int? expiresInHours,
   }) async {
     if (expiresInHours != null && expiresInHours <= 0) {
-      throw ArgumentError.value(expiresInHours, 'expiresInHours', 'must be positive');
+      throw ArgumentError.value(
+          expiresInHours, 'expiresInHours', 'must be positive');
     }
     try {
       final response = await _dio.post<Map<String, dynamic>>(
@@ -1023,6 +1025,114 @@ class PocketNasApi {
         onSendProgress: onProgress,
       );
       return response.data!;
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  /// Addresses other devices can use to reach this server.
+  Future<ConnectInfo> connectInfo() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/system/connect',
+      );
+      return ConnectInfo.fromJson(response.data ?? const {});
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  /// Runtime diagnostics for this server (version, counts, data directory).
+  Future<SystemInfo> systemInfo() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/system/info',
+      );
+      return SystemInfo.fromJson(response.data ?? const {});
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  /// Assistant settings. The response never contains a stored API key.
+  Future<AiSettings> aiSettings() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/ai/settings',
+      );
+      return AiSettings.fromJson(response.data ?? const {});
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  /// Saves assistant settings. A blank [apiKey] keeps the stored key; [clearKey]
+  /// removes it without sending a replacement.
+  Future<void> putAiSettings({
+    required String provider,
+    required String model,
+    required String baseUrl,
+    String? apiKey,
+    required List<int> allowedShareIds,
+    bool clearKey = false,
+  }) async {
+    try {
+      await _dio.put<void>(
+        '${this.baseUrl}/api/v1/ai/settings',
+        data: {
+          'provider': provider,
+          'model': model,
+          'base_url': baseUrl,
+          if (!clearKey && apiKey != null && apiKey.trim().isNotEmpty)
+            'api_key': apiKey.trim(),
+          'allowed_share_ids': allowedShareIds,
+          if (clearKey) 'clear_key': true,
+        },
+        options: Options(contentType: Headers.jsonContentType),
+      );
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<AiChatResponse> aiChat(String prompt) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/ai/chat',
+        data: {'prompt': prompt},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return AiChatResponse.fromJson(response.data ?? const {});
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  /// Runs a set of proposed operations the user approved, as one batch.
+  Future<AiBatchResult> applyAiBatch({
+    required String summary,
+    required List<AiProposedOp> ops,
+  }) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/ai/batches/apply',
+        data: {
+          'summary': summary,
+          'ops': ops.map((e) => e.toJson()).toList(),
+        },
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return AiBatchResult.fromJson(response.data ?? const {});
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> undoAiBatch(String id) async {
+    try {
+      await _dio.post<void>(
+        '$baseUrl/api/v1/ai/batches/${Uri.encodeComponent(id)}/undo',
+      );
     } on DioException catch (e) {
       throw PocketNasApiException.fromDio(e);
     }

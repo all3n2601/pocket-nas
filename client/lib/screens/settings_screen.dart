@@ -5,6 +5,8 @@ import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
 import '../widgets/group_card.dart';
+import 'assistant_screen.dart';
+import 'connect_screen.dart';
 import 'devices_screen.dart';
 
 /// Account, appearance, folders and devices in one place. Folders are read-only here; they are
@@ -78,7 +80,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : widget.username.substring(0, 1).toUpperCase();
     final shares = _shares;
     return RefreshIndicator(
-      onRefresh: () => Future.wait([_loadShares(), _devicesKey.currentState?.reload() ?? Future<void>.value()]),
+      onRefresh: () => Future.wait([
+        _loadShares(),
+        _devicesKey.currentState?.reload() ?? Future<void>.value()
+      ]),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
@@ -191,7 +196,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           const SizedBox(height: 24),
-          DevicesSection(key: _devicesKey, api: widget.api, active: widget.active),
+          Text('Connect & assistant', style: titleStyle),
+          const SizedBox(height: 10),
+          GroupCard(
+            children: [
+              InkWell(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                      builder: (_) => ConnectScreen(api: widget.api)),
+                ),
+                child: const GroupRow(
+                  icon: Icons.link_rounded,
+                  title: 'Connect',
+                  subtitle: 'Server addresses for other devices',
+                  trailing: Icon(Icons.chevron_right_rounded),
+                ),
+              ),
+              InkWell(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                      builder: (_) => AssistantScreen(api: widget.api)),
+                ),
+                child: const GroupRow(
+                  icon: Icons.auto_awesome_outlined,
+                  title: 'Assistant',
+                  subtitle: 'Ask about your files, with your own AI key',
+                  trailing: Icon(Icons.chevron_right_rounded),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          DevicesSection(
+              key: _devicesKey, api: widget.api, active: widget.active),
         ],
       ),
     );

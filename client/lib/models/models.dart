@@ -957,3 +957,307 @@ class TextPreview {
   final bool truncated;
   final String content;
 }
+
+class ConnectUrl {
+  const ConnectUrl(
+      {required this.label, required this.kind, required this.url});
+
+  factory ConnectUrl.fromJson(Map<String, dynamic> json) => ConnectUrl(
+        label: json['label'] as String? ?? '',
+        kind: json['kind'] as String? ?? '',
+        url: json['url'] as String? ?? '',
+      );
+
+  final String label;
+  final String kind;
+  final String url;
+}
+
+class TailscaleInfo {
+  const TailscaleInfo({required this.installed, this.ip, this.url});
+
+  factory TailscaleInfo.fromJson(Map<String, dynamic> json) => TailscaleInfo(
+        installed: json['installed'] as bool? ?? false,
+        ip: json['ip'] as String?,
+        url: json['url'] as String?,
+      );
+
+  final bool installed;
+  final String? ip;
+  final String? url;
+}
+
+class WebdavInfo {
+  const WebdavInfo({required this.enabled, required this.url});
+
+  factory WebdavInfo.fromJson(Map<String, dynamic> json) => WebdavInfo(
+        enabled: json['enabled'] as bool? ?? false,
+        url: json['url'] as String? ?? '',
+      );
+
+  final bool enabled;
+  final String url;
+}
+
+class ConnectInfo {
+  const ConnectInfo({
+    required this.primaryUrl,
+    required this.port,
+    required this.hostname,
+    required this.mdns,
+    this.lanIp,
+    required this.tailscale,
+    required this.webdav,
+    required this.shares,
+    required this.urls,
+  });
+
+  factory ConnectInfo.fromJson(Map<String, dynamic> json) => ConnectInfo(
+        primaryUrl: json['primary_url'] as String? ?? '',
+        port: (json['port'] as num?)?.toInt() ?? 8787,
+        hostname: json['hostname'] as String? ?? '',
+        mdns: json['mdns'] as String? ?? '',
+        lanIp: json['lan_ip'] as String?,
+        tailscale: json['tailscale'] is Map<String, dynamic>
+            ? TailscaleInfo.fromJson(json['tailscale'] as Map<String, dynamic>)
+            : const TailscaleInfo(installed: false),
+        webdav: json['webdav'] is Map<String, dynamic>
+            ? WebdavInfo.fromJson(json['webdav'] as Map<String, dynamic>)
+            : const WebdavInfo(enabled: false, url: ''),
+        shares: (json['shares'] as num?)?.toInt() ?? 0,
+        urls: ((json['urls'] as List<dynamic>?) ?? const [])
+            .map((e) => ConnectUrl.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+
+  final String primaryUrl;
+  final int port;
+  final String hostname;
+  final String mdns;
+  final String? lanIp;
+  final TailscaleInfo tailscale;
+  final WebdavInfo webdav;
+  final int shares;
+  final List<ConnectUrl> urls;
+}
+
+class SystemInfo {
+  const SystemInfo({
+    required this.version,
+    required this.os,
+    required this.arch,
+    required this.dataDir,
+    required this.dbBytes,
+    required this.shares,
+    required this.users,
+    required this.indexedEntries,
+    required this.trashItems,
+  });
+
+  factory SystemInfo.fromJson(Map<String, dynamic> json) => SystemInfo(
+        version: json['version'] as String? ?? '',
+        os: json['os'] as String? ?? '',
+        arch: json['arch'] as String? ?? '',
+        dataDir: json['data_dir'] as String? ?? '',
+        dbBytes: (json['db_bytes'] as num?)?.toInt() ?? 0,
+        shares: (json['shares'] as num?)?.toInt() ?? 0,
+        users: (json['users'] as num?)?.toInt() ?? 0,
+        indexedEntries: (json['indexed_entries'] as num?)?.toInt() ?? 0,
+        trashItems: (json['trash_items'] as num?)?.toInt() ?? 0,
+      );
+
+  final String version;
+  final String os;
+  final String arch;
+  final String dataDir;
+  final int dbBytes;
+  final int shares;
+  final int users;
+  final int indexedEntries;
+  final int trashItems;
+}
+
+/// The server never returns a stored API key (only whether one exists), so there
+/// is deliberately no key field here to display.
+class AiSettings {
+  const AiSettings({
+    required this.provider,
+    required this.model,
+    required this.baseUrl,
+    required this.hasApiKey,
+    required this.allowedShareIds,
+    required this.providers,
+  });
+
+  factory AiSettings.fromJson(Map<String, dynamic> json) => AiSettings(
+        provider: json['provider'] as String? ?? 'openai',
+        model: json['model'] as String? ?? '',
+        baseUrl: json['base_url'] as String? ?? '',
+        hasApiKey: json['has_api_key'] as bool? ?? false,
+        allowedShareIds:
+            ((json['allowed_share_ids'] as List<dynamic>?) ?? const [])
+                .map((e) => (e as num).toInt())
+                .toList(),
+        providers: ((json['providers'] as List<dynamic>?) ?? const [])
+            .map((e) => AiProviderOption.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+
+  final String provider;
+  final String model;
+  final String baseUrl;
+  final bool hasApiKey;
+  final List<int> allowedShareIds;
+  final List<AiProviderOption> providers;
+}
+
+class AiProviderOption {
+  const AiProviderOption({
+    required this.id,
+    required this.label,
+    required this.defaultModel,
+  });
+
+  factory AiProviderOption.fromJson(Map<String, dynamic> json) =>
+      AiProviderOption(
+        id: json['id'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+        defaultModel: json['default_model'] as String? ?? '',
+      );
+
+  final String id;
+  final String label;
+  final String defaultModel;
+}
+
+class AiMatch {
+  const AiMatch({
+    required this.shareId,
+    required this.shareName,
+    required this.path,
+    required this.name,
+    required this.size,
+    required this.kind,
+    required this.isDir,
+  });
+
+  factory AiMatch.fromJson(Map<String, dynamic> json) => AiMatch(
+        shareId: (json['share_id'] as num?)?.toInt() ?? 0,
+        shareName: json['share_name'] as String? ?? '',
+        path: json['path'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        size: (json['size'] as num?)?.toInt() ?? 0,
+        kind: json['kind'] as String? ?? '',
+        isDir: json['is_dir'] as bool? ?? false,
+      );
+
+  final int shareId;
+  final String shareName;
+  final String path;
+  final String name;
+  final int size;
+  final String kind;
+  final bool isDir;
+}
+
+/// One exact change the assistant proposes ("mkdir" | "rename" | "trash").
+class AiProposedOp {
+  const AiProposedOp({
+    required this.op,
+    required this.shareId,
+    required this.path,
+    this.to,
+    this.reason = '',
+  });
+
+  factory AiProposedOp.fromJson(Map<String, dynamic> json) => AiProposedOp(
+        op: json['op'] as String? ?? '',
+        shareId: (json['share_id'] as num?)?.toInt() ?? 0,
+        path: json['path'] as String? ?? '',
+        to: json['to'] as String?,
+        reason: json['reason'] as String? ?? '',
+      );
+
+  final String op;
+  final int shareId;
+  final String path;
+  final String? to;
+  final String reason;
+
+  Map<String, dynamic> toJson() => {
+        'op': op,
+        'share_id': shareId,
+        'path': path,
+        if (to != null && to!.isNotEmpty) 'to': to,
+        if (reason.isNotEmpty) 'reason': reason,
+      };
+}
+
+class AiChatResponse {
+  const AiChatResponse({
+    required this.reply,
+    required this.matches,
+    required this.proposals,
+    required this.provider,
+  });
+
+  factory AiChatResponse.fromJson(Map<String, dynamic> json) => AiChatResponse(
+        reply: json['reply'] as String? ?? '',
+        matches: ((json['matches'] as List<dynamic>?) ?? const [])
+            .map((e) => AiMatch.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        proposals: ((json['proposals'] as List<dynamic>?) ?? const [])
+            .map((e) => AiProposedOp.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        provider: json['provider'] as String? ?? '',
+      );
+
+  final String reply;
+  final List<AiMatch> matches;
+  final List<AiProposedOp> proposals;
+  final String provider;
+}
+
+class AiExecutedOp {
+  const AiExecutedOp({
+    required this.op,
+    required this.shareId,
+    this.path,
+    this.from,
+    this.to,
+  });
+
+  factory AiExecutedOp.fromJson(Map<String, dynamic> json) => AiExecutedOp(
+        op: json['op'] as String? ?? '',
+        shareId: (json['share_id'] as num?)?.toInt() ?? 0,
+        path: json['path'] as String?,
+        from: json['from'] as String?,
+        to: json['to'] as String?,
+      );
+
+  final String op;
+  final int shareId;
+  final String? path;
+  final String? from;
+  final String? to;
+}
+
+class AiBatchResult {
+  const AiBatchResult({
+    required this.id,
+    required this.executed,
+    required this.canUndo,
+  });
+
+  factory AiBatchResult.fromJson(Map<String, dynamic> json) => AiBatchResult(
+        id: json['id'] as String? ?? '',
+        executed: ((json['executed'] as List<dynamic>?) ?? const [])
+            .map((e) => AiExecutedOp.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        canUndo: json['can_undo'] as bool? ?? false,
+      );
+
+  final String id;
+  final List<AiExecutedOp> executed;
+  final bool canUndo;
+}

@@ -4,10 +4,18 @@ import 'package:pocket_nas/screens/settings_screen.dart';
 
 import 'support/fakes.dart';
 
-Map<String, Object?> share(int id, String name, String path, {bool writable = true, bool online = true}) =>
-    {'id': id, 'name': name, 'path': path, 'writable': writable, 'online': online};
+Map<String, Object?> share(int id, String name, String path,
+        {bool writable = true, bool online = true}) =>
+    {
+      'id': id,
+      'name': name,
+      'path': path,
+      'writable': writable,
+      'online': online
+    };
 
-Map<String, Object?> session(String id, String name, {bool current = false}) => {
+Map<String, Object?> session(String id, String name, {bool current = false}) =>
+    {
       'id': id,
       'device_name': name,
       'ip': '10.0.0.5',
@@ -16,9 +24,16 @@ Map<String, Object?> session(String id, String name, {bool current = false}) => 
       'current': current,
     };
 
-Harness harness({Object? shares, Map<String, FakeResponse Function(dynamic)> extra = const {}}) => Harness({
-      'GET /api/v1/shares': shares is FakeResponse Function(dynamic) ? shares : json(shares ?? <Object>[]),
-      'GET /api/v1/sessions': json({'sessions': [session('s1', 'This Mac', current: true)]}),
+Harness harness(
+        {Object? shares,
+        Map<String, FakeResponse Function(dynamic)> extra = const {}}) =>
+    Harness({
+      'GET /api/v1/shares': shares is FakeResponse Function(dynamic)
+          ? shares
+          : json(shares ?? <Object>[]),
+      'GET /api/v1/sessions': json({
+        'sessions': [session('s1', 'This Mac', current: true)]
+      }),
       'GET /api/v1/backup/devices': json({'devices': <Object>[]}),
       ...extra.map((k, v) => MapEntry(k, (o) => v(o))),
     });
@@ -65,13 +80,21 @@ void main() {
     expect(calls.signOut, 1);
   });
 
-  testWidgets('while signing out the button is a spinner and cannot be tapped', (tester) async {
+  testWidgets('while signing out the button is a spinner and cannot be tapped',
+      (tester) async {
     phoneSize(tester);
     reduceMotion(tester);
     var taps = 0;
     final h = harness();
     await tester.pumpWidget(app(Scaffold(
-      body: SettingsScreen(api: h.api, username: 'ada', dark: false, onToggleTheme: () {}, onSignOut: () => taps++, signingOut: true, active: true),
+      body: SettingsScreen(
+          api: h.api,
+          username: 'ada',
+          dark: false,
+          onToggleTheme: () {},
+          onSignOut: () => taps++,
+          signingOut: true,
+          active: true),
     )));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -80,16 +103,23 @@ void main() {
     expect(taps, 0);
   });
 
-  testWidgets('the Dark mode switch reflects the theme and calls the callback', (tester) async {
+  testWidgets('the Dark mode switch reflects the theme and calls the callback',
+      (tester) async {
     final calls = await pumpSettings(tester, harness(), dark: true);
-    final tile = tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Dark mode'));
+    final tile = tester.widget<SwitchListTile>(
+        find.widgetWithText(SwitchListTile, 'Dark mode'));
     expect(tile.value, isTrue);
     await tester.tap(find.widgetWithText(SwitchListTile, 'Dark mode'));
     expect(calls.theme, 1);
   });
 
   testWidgets('lists folders with their state', (tester) async {
-    await pumpSettings(tester, harness(shares: [share(1, 'Media', 'D:/media'), share(2, 'Archive', 'E:/archive', writable: false, online: false)]));
+    await pumpSettings(
+        tester,
+        harness(shares: [
+          share(1, 'Media', 'D:/media'),
+          share(2, 'Archive', 'E:/archive', writable: false, online: false)
+        ]));
     expect(find.text('Media'), findsOneWidget);
     expect(find.text('D:/media'), findsOneWidget);
     expect(find.text('Online'), findsOneWidget);
@@ -98,7 +128,8 @@ void main() {
     expect(find.text('Read only'), findsOneWidget);
   });
 
-  testWidgets('a very long folder path wraps without overflowing', (tester) async {
+  testWidgets('a very long folder path wraps without overflowing',
+      (tester) async {
     final long = 'D:/${'deep-folder-name/' * 10}end';
     await pumpSettings(tester, harness(shares: [share(1, 'Media', long)]));
     expect(tester.takeException(), isNull);
@@ -107,11 +138,14 @@ void main() {
 
   testWidgets('says when there are no folders', (tester) async {
     await pumpSettings(tester, harness());
-    expect(find.text('No folders yet. Add one from the web page.'), findsOneWidget);
+    expect(find.text('No folders yet. Add one from the web page.'),
+        findsOneWidget);
   });
 
-  testWidgets('a failed folder load shows its error while the rest still works', (tester) async {
-    final h = harness(shares: (_) => const FakeResponse(500, {'error': 'disk exploded'}));
+  testWidgets('a failed folder load shows its error while the rest still works',
+      (tester) async {
+    final h = harness(
+        shares: (_) => const FakeResponse(500, {'error': 'disk exploded'}));
     final calls = await pumpSettings(tester, h);
     expect(find.textContaining('disk exploded'), findsOneWidget);
     expect(find.text('ada'), findsOneWidget);
@@ -128,10 +162,59 @@ void main() {
     expect(find.text('This device'), findsOneWidget);
   });
 
+  testWidgets('Connect and Assistant rows are listed and open their screens',
+      (tester) async {
+    final h = harness(extra: {
+      'GET /api/v1/system/connect': (_) => const FakeResponse(200, {
+            'primary_url': 'http://192.168.1.20:8787',
+            'port': 8787,
+            'hostname': 'MacBox',
+            'mdns': 'macbox.local',
+            'lan_ip': '192.168.1.20',
+            'tailscale': {'installed': false, 'ip': null, 'url': null},
+            'webdav': {
+              'enabled': true,
+              'url': 'http://192.168.1.20:8787/webdav/'
+            },
+            'shares': 0,
+            'urls': [
+              {
+                'label': 'Home Wi-Fi (LAN)',
+                'kind': 'lan',
+                'url': 'http://192.168.1.20:8787'
+              },
+            ],
+          }),
+      'GET /api/v1/system/info': (_) =>
+          const FakeResponse(500, {'error': 'nope'}),
+      'GET /api/v1/ai/settings': (_) => const FakeResponse(200, {
+            'provider': 'openai',
+            'model': 'gpt-4o-mini',
+            'base_url': '',
+            'has_api_key': false,
+            'allowed_share_ids': <int>[],
+            'providers': <Object>[],
+          }),
+    });
+    await pumpSettings(tester, h);
+    await tester.ensureVisible(find.text('Connect'));
+    expect(find.text('Assistant'), findsOneWidget);
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(find.text('http://192.168.1.20:8787'), findsWidgets);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Assistant'));
+    await tester.tap(find.text('Assistant'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Every share starts disabled'), findsOneWidget);
+  });
+
   testWidgets('pull to refresh reloads folders and devices', (tester) async {
     final h = harness();
     await pumpSettings(tester, h);
-    int count(String route) => h.adapter.requests.where((r) => r == route).length;
+    int count(String route) =>
+        h.adapter.requests.where((r) => r == route).length;
     final sessionsBefore = count('GET /api/v1/sessions');
     final sharesBefore = count('GET /api/v1/shares');
     await tester.fling(find.byType(ListView).first, const Offset(0, 400), 1000);
