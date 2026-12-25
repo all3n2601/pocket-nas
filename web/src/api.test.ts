@@ -8,6 +8,9 @@ import {
   getCapabilities,
   getSessions,
   getTrash,
+  getTunnel,
+  startTunnel,
+  stopTunnel,
   postLogin,
   restoreTrash,
   revokeOtherSessions,
@@ -135,5 +138,30 @@ describe("api", () => {
       fetchMock.mockResolvedValue(reply(401, { error: "unauthorized" }));
       await expect(getSessions()).rejects.toBeInstanceOf(ApiException);
     });
+  });
+
+  it("reads, starts and stops the public tunnel", async () => {
+    const off = { state: "off", url: null, error: null, cloudflared_installed: true };
+    fetchMock.mockResolvedValueOnce(reply(200, off));
+    expect(await getTunnel()).toEqual(off);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/system/tunnel");
+
+    const starting = { ...off, state: "starting" };
+    fetchMock.mockResolvedValueOnce(reply(200, starting));
+    expect(await startTunnel()).toEqual(starting);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/system/tunnel/start");
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "POST" });
+
+    fetchMock.mockResolvedValueOnce(reply(200, off));
+    await stopTunnel();
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/v1/system/tunnel/stop");
+    expect(fetchMock.mock.calls[2][1]).toMatchObject({ method: "POST" });
+  });
+
+  it("surfaces a 403 from the tunnel as an ApiException", async () => {
+    fetchMock.mockResolvedValue(reply(403, { error: "admin only" }));
+    const err = await startTunnel().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiException);
+    expect((err as ApiException).status).toBe(403);
   });
 });

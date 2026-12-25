@@ -249,6 +249,16 @@ export interface ConnectUrl {
   url: string;
 }
 
+export type TunnelState = "off" | "starting" | "on" | "error";
+
+/** One-click public link (Cloudflare quick tunnel). Absent on older servers. */
+export interface TunnelInfo {
+  state: TunnelState;
+  url: string | null;
+  error: string | null;
+  cloudflared_installed: boolean;
+}
+
 export interface ConnectInfo {
   primary_url: string;
   port: number;
@@ -264,6 +274,7 @@ export interface ConnectInfo {
   trust_proxy?: boolean;
   cloudflared?: { installed: boolean };
   remote_warnings?: string[];
+  tunnel?: TunnelInfo;
 }
 
 export interface HealthAlert {

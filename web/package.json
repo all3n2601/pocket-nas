@@ -11,6 +11,7 @@
     "pretest:e2e": "npm run build && node e2e/prepare.mjs && cargo build --manifest-path ../server/Cargo.toml"
   },
   "dependencies": {
+    "qrcode-generator": "^2.0.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

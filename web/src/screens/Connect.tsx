@@ -3,6 +3,8 @@ import { ApiException, createShareLink, deleteShareLink, getConnectInfo, getShar
 import { Icon } from "../art/Icon";
 import { ConnectArt } from "../art/Illustrations";
 import { AppShell } from "../components/AppShell";
+import { ConnectWizard } from "../components/ConnectWizard";
+import { QrCode } from "../components/QrCode";
 import { RemoteAccessGuide } from "../components/RemoteAccessGuide";
 import { SharePathPickerModal } from "../components/SharePathPickerModal";
 import type { ConnectInfo, Share, ShareLink } from "../types";
@@ -10,40 +12,6 @@ import { navigate, timeAgo } from "../utils";
 import "./features.css";
 
 type Props = { onLogout: () => void };
-
-function deterministicQrGrid(text: string): boolean[][] {
-  // Compact visual finder-pattern matrix encoding the URL deterministically
-  const size = 21;
-  const grid = Array.from({ length: size }, () => Array(size).fill(false));
-  const finder = (ox: number, oy: number) => {
-    for (let y = 0; y < 7; y++) {
-      for (let x = 0; x < 7; x++) {
-        const edge = x === 0 || x === 6 || y === 0 || y === 6;
-        const core = x >= 2 && x <= 4 && y >= 2 && y <= 4;
-        grid[oy + y][ox + x] = edge || core;
-      }
-    }
-  };
-  finder(0, 0);
-  finder(size - 7, 0);
-  finder(0, size - 7);
-  let seed = 2166136261;
-  for (let i = 0; i < text.length; i++) {
-    seed ^= text.charCodeAt(i);
-    seed = Math.imul(seed, 16777619) >>> 0;
-  }
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const inFinder = (x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8);
-      if (inFinder) continue;
-      seed ^= seed << 13;
-      seed ^= seed >>> 17;
-      seed ^= seed << 5;
-      grid[y][x] = (seed >>> 0) % 2 === 0;
-    }
-  }
-  return grid;
-}
 
 export function Connect({ onLogout }: Props) {
   const [shares, setShares] = useState<Share[]>([]);
@@ -59,6 +27,7 @@ export function Connect({ onLogout }: Props) {
   const [password, setPassword] = useState("");
   const [hours, setHours] = useState("24");
   const [pickingPath, setPickingPath] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -121,8 +90,6 @@ export function Connect({ onLogout }: Props) {
     onLogout();
   }
 
-  const qr = info ? deterministicQrGrid(info.primary_url) : null;
-
   return (
     <AppShell shares={shares} onSelectShare={(id) => navigate(`/files?share=${id}`)} currentPath="/connect" onLogout={() => void handleLogout()}>
       <header className="st-hero reveal">
@@ -142,6 +109,17 @@ export function Connect({ onLogout }: Props) {
       {error && <p className="st-banner error" role="alert"><Icon name="warning" size={16} />{error}</p>}
       {notice && <p className="st-banner notice" role="status"><Icon name="check" size={16} />{notice}</p>}
 
+      <section className="cw-hero card reveal" aria-labelledby="cw-hero-title">
+        <div>
+          <h2 id="cw-hero-title">Away from home?</h2>
+          <p className="muted">A few guided steps get your phone connected from anywhere. You will pick a way, and we tick each step off for you.</p>
+        </div>
+        <button type="button" className="primary cw-hero-btn" onClick={() => setWizardOpen(true)}>
+          <Icon name="phone" size={20} />
+          Connect my phone from anywhere
+        </button>
+      </section>
+
       <div className="feat-grid">
         <section className="feat-card card">
           <div className="feat-card-head">
@@ -151,19 +129,13 @@ export function Connect({ onLogout }: Props) {
             </div>
           </div>
 
-          {info && qr && (
+          {info && (
             <div className="cn-qr-box">
-              <svg className="cn-qr-svg" viewBox="0 0 21 21" role="img" aria-label={`Pairing preview for ${info.primary_url}`}>
-                {qr.flatMap((row, y) =>
-                  row.map((on, x) =>
-                    on ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="#111318" /> : null,
-                  ),
-                )}
-              </svg>
+              <QrCode value={info.primary_url} className="cn-qr-svg" label={`QR code for ${info.primary_url}`} />
               <div className="feat-row-copy">
                 <span className="eyebrow">Primary LAN address</span>
                 <strong className="num">{info.primary_url}</strong>
-                <span className="small muted">Hostname: {info.mdns} · Visual preview (type URL in app)</span>
+                <span className="small muted">Hostname: {info.mdns} · Scan with your phone, or type it in the app</span>
                 <div>
                   <button type="button" className="cn-copy-btn" onClick={() => void copyText(info.primary_url, "primary")}>
                     <Icon name="copy" size={14} />
@@ -286,7 +258,18 @@ export function Connect({ onLogout }: Props) {
         </section>
       </div>
 
-      {info && <RemoteAccessGuide info={info} copied={copied} onCopy={(text, label) => void copyText(text, label)} />}
+      {info && (
+        <details className="cw-advanced">
+          <summary>
+            <span className="cw-chevron"><Icon name="chevron-right" size={16} /></span>
+            Advanced
+            <span className="small muted">Every remote access option, with commands</span>
+          </summary>
+          <RemoteAccessGuide info={info} copied={copied} onCopy={(text, label) => void copyText(text, label)} />
+        </details>
+      )}
+
+      {wizardOpen && <ConnectWizard info={info} onClose={() => setWizardOpen(false)} />}
 
       {pickingPath && shares.length > 0 && (
         <SharePathPickerModal
