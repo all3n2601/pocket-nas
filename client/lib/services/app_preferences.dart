@@ -7,6 +7,7 @@ abstract final class PrefsKeys {
   static const deviceId = 'device_id';
   static const deviceName = 'device_name';
   static const darkMode = 'dark_mode';
+  static const showIntro = 'show_intro';
 }
 
 class AppPreferences {
@@ -27,6 +28,11 @@ class AppPreferences {
   bool get darkMode => _prefs.getBool(PrefsKeys.darkMode) ?? false;
 
   Future<void> setDarkMode(bool value) => _prefs.setBool(PrefsKeys.darkMode, value);
+
+  /// Whether the launch intro animation plays. On unless turned off.
+  bool get showIntro => _prefs.getBool(PrefsKeys.showIntro) ?? true;
+
+  Future<void> setShowIntro(bool value) => _prefs.setBool(PrefsKeys.showIntro, value);
 
   bool get wifiOnly => _prefs.getBool(PrefsKeys.wifiOnly) ?? true;
 

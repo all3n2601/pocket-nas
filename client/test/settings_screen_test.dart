@@ -41,12 +41,14 @@ Harness harness(
 class Calls {
   int signOut = 0;
   int theme = 0;
+  int intro = 0;
 }
 
 Future<Calls> pumpSettings(
   WidgetTester tester,
   Harness h, {
   bool dark = false,
+  bool showIntro = true,
   bool signingOut = false,
   double height = 2400,
 }) async {
@@ -59,6 +61,8 @@ Future<Calls> pumpSettings(
       username: 'ada',
       dark: dark,
       onToggleTheme: () => calls.theme++,
+      showIntro: showIntro,
+      onToggleIntro: () => calls.intro++,
       onSignOut: () => calls.signOut++,
       signingOut: signingOut,
       active: true,
@@ -93,6 +97,8 @@ void main() {
           username: 'ada',
           dark: false,
           onToggleTheme: () {},
+          showIntro: true,
+          onToggleIntro: () {},
           onSignOut: () => taps++,
           signingOut: true,
           active: true),
@@ -112,6 +118,20 @@ void main() {
     expect(tile.value, isTrue);
     await tester.tap(find.widgetWithText(SwitchListTile, 'Dark mode'));
     expect(calls.theme, 1);
+  });
+
+  testWidgets(
+      'the Show intro animation switch reflects the setting and calls the callback',
+      (tester) async {
+    for (final on in [true, false]) {
+      final calls = await pumpSettings(tester, harness(), showIntro: on);
+      final tile = tester.widget<SwitchListTile>(
+          find.widgetWithText(SwitchListTile, 'Show intro animation'));
+      expect(tile.value, on);
+      await tester.tap(find.widgetWithText(SwitchListTile, 'Show intro animation'));
+      expect(calls.intro, 1);
+      expect(calls.theme, 0);
+    }
   });
 
   testWidgets('lists folders with their state', (tester) async {

@@ -21,6 +21,8 @@ class SettingsScreen extends StatefulWidget {
     required this.username,
     required this.dark,
     required this.onToggleTheme,
+    required this.showIntro,
+    required this.onToggleIntro,
     required this.onSignOut,
     required this.signingOut,
     required this.active,
@@ -30,6 +32,10 @@ class SettingsScreen extends StatefulWidget {
   final String username;
   final bool dark;
   final VoidCallback onToggleTheme;
+
+  /// Whether the launch intro animation is on, and how to flip it.
+  final bool showIntro;
+  final VoidCallback onToggleIntro;
   final VoidCallback onSignOut;
   final bool signingOut;
 
@@ -151,6 +157,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: const Text('Dark mode'),
                 value: widget.dark,
                 onChanged: (_) => widget.onToggleTheme(),
+              ),
+              SwitchListTile(
+                title: const Text('Show intro animation'),
+                subtitle: const Text('Plays when the app opens'),
+                value: widget.showIntro,
+                onChanged: (_) => widget.onToggleIntro(),
               ),
             ],
           ),

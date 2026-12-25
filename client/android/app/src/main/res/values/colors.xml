@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PocketNasPalette.light.bg: the launch screen sits on the same colour as the Flutter intro. -->
+    <color name="pocket_launch_background">#F6F7F9</color>
+</resources>

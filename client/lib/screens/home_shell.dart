@@ -19,6 +19,8 @@ class HomeShell extends StatefulWidget {
     required this.onLoggedOut,
     required this.dark,
     required this.onToggleTheme,
+    required this.showIntro,
+    required this.onToggleIntro,
   });
 
   final PocketNasApi api;
@@ -27,6 +29,8 @@ class HomeShell extends StatefulWidget {
   final VoidCallback onLoggedOut;
   final bool dark;
   final VoidCallback onToggleTheme;
+  final bool showIntro;
+  final VoidCallback onToggleIntro;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -89,6 +93,8 @@ class _HomeShellState extends State<HomeShell> {
         username: widget.username,
         dark: widget.dark,
         onToggleTheme: widget.onToggleTheme,
+        showIntro: widget.showIntro,
+        onToggleIntro: widget.onToggleIntro,
         onSignOut: _logout,
         signingOut: _loggingOut,
         active: _index == 3,
