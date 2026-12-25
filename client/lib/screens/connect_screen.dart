@@ -7,6 +7,7 @@ import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
 import '../widgets/group_card.dart';
 import '../widgets/motion.dart';
+import 'connect_wizard_screen.dart';
 
 /// Shows the addresses other devices can use to reach this server, with copy buttons.
 class ConnectScreen extends StatefulWidget {
@@ -73,6 +74,60 @@ class _ConnectScreenState extends State<ConnectScreen> {
         const SnackBar(content: Text('Could not copy to clipboard.')),
       );
     }
+  }
+
+  Future<void> _openWizard() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) =>
+          ConnectWizardScreen(api: widget.api, copyText: widget.copyText),
+    ));
+    if (mounted) _load();
+  }
+
+  /// The big entry point to the guided "Connect from anywhere" flow.
+  Widget _wizardButton(PocketNasPalette palette) {
+    return Pressable(
+      onTap: _openWizard,
+      borderRadius: PocketNasRadius.lg,
+      child: Semantics(
+        button: true,
+        label: 'Connect from anywhere',
+        child: ExcludeSemantics(
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: palette.accentGradient,
+              borderRadius: BorderRadius.circular(PocketNasRadius.lg),
+              boxShadow: palette.shadow,
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.travel_explore_rounded,
+                    color: palette.onAccent, size: 30),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Connect from anywhere',
+                          style: TextStyle(
+                              color: palette.onAccent,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 17)),
+                      const SizedBox(height: 2),
+                      Text('A few simple steps. We will guide you.',
+                          style: TextStyle(
+                              color: palette.onAccent, fontSize: 13)),
+                    ],
+                  ),
+                ),
+                Icon(Icons.arrow_forward_rounded, color: palette.onAccent),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   IconData _iconFor(String kind) {
@@ -358,6 +413,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
           ? ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
+                _wizardButton(palette),
+                const SizedBox(height: 16),
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
@@ -387,6 +444,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
+                _wizardButton(palette),
+                const SizedBox(height: 16),
                 Text(
                   'Enter any address below inside the Pocket NAS app on another device.',
                   style: TextStyle(color: palette.muted),
@@ -484,7 +543,24 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     style: TextStyle(color: palette.muted, fontSize: 13),
                   ),
                 ],
-                _remoteSection(palette, info),
+                const SizedBox(height: 16),
+                GroupCard(
+                  children: [
+                    ExpansionTile(
+                      leading: _leadingTile(palette, Icons.tune_rounded),
+                      title: const Text('Advanced',
+                          style: TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: _noteText(palette,
+                          'Manual ways to reach it from anywhere'),
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                          child: _remoteSection(palette, info),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ],
             ),
     );

@@ -1044,6 +1044,33 @@ class CloudflaredInfo {
   final bool installed;
 }
 
+/// State of the one-click public link (a Cloudflare quick tunnel).
+class TunnelState {
+  const TunnelState({
+    this.state = 'off',
+    this.url,
+    this.error,
+    this.cloudflaredInstalled = false,
+  });
+
+  factory TunnelState.fromJson(Map<String, dynamic> json) => TunnelState(
+        state: json['state'] as String? ?? 'off',
+        url: json['url'] as String?,
+        error: json['error'] as String?,
+        cloudflaredInstalled: json['cloudflared_installed'] as bool? ?? false,
+      );
+
+  /// "off", "starting", "on" or "error".
+  final String state;
+  final String? url;
+  final String? error;
+  final bool cloudflaredInstalled;
+
+  bool get isStarting => state == 'starting';
+  bool get isError => state == 'error';
+  bool get isOn => state == 'on' && (url?.isNotEmpty ?? false);
+}
+
 class WebdavInfo {
   const WebdavInfo({required this.enabled, required this.url});
 
@@ -1071,6 +1098,7 @@ class ConnectInfo {
     this.trustProxy = false,
     this.cloudflared = const CloudflaredInfo(),
     this.remoteWarnings = const [],
+    this.tunnel,
   });
 
   factory ConnectInfo.fromJson(Map<String, dynamic> json) => ConnectInfo(
@@ -1100,6 +1128,9 @@ class ConnectInfo {
             ((json['remote_warnings'] as List<dynamic>?) ?? const [])
                 .map((e) => e as String)
                 .toList(),
+        tunnel: json['tunnel'] is Map<String, dynamic>
+            ? TunnelState.fromJson(json['tunnel'] as Map<String, dynamic>)
+            : null,
       );
 
   final String primaryUrl;
@@ -1115,6 +1146,9 @@ class ConnectInfo {
   final bool trustProxy;
   final CloudflaredInfo cloudflared;
   final List<String> remoteWarnings;
+
+  /// One-click public link state; null on servers that do not send it.
+  final TunnelState? tunnel;
 }
 
 class SystemInfo {

@@ -93,11 +93,13 @@ Future<void> pumpConnect(
   Harness h, {
   Future<void> Function(String text)? copyText,
   double height = 800,
+  bool advanced = false,
 }) async {
   phoneSize(tester, height: height);
   reduceMotion(tester);
   await tester.pumpWidget(app(ConnectScreen(api: h.api, copyText: copyText)));
   await tester.pumpAndSettle();
+  if (advanced) await expandSection(tester, 'Advanced');
 }
 
 Future<void> expandSection(WidgetTester tester, String title) async {
@@ -190,7 +192,7 @@ void main() {
       'GET /api/v1/system/info': json(systemJson()),
     });
     await pumpConnect(tester, h,
-        copyText: (t) async => copied.add(t), height: 2400);
+        copyText: (t) async => copied.add(t), height: 2400, advanced: true);
     expect(find.text('Reach it from anywhere'), findsOneWidget);
     expect(find.text('Tailscale'), findsOneWidget);
     expect(find.text('Recommended'), findsOneWidget);
@@ -222,7 +224,7 @@ void main() {
       )),
       'GET /api/v1/system/info': json(systemJson()),
     });
-    await pumpConnect(tester, h, height: 2400);
+    await pumpConnect(tester, h, height: 2400, advanced: true);
     expect(find.text('Installed, not connected'), findsOneWidget);
     expect(find.text('Ready'), findsNothing);
   });
@@ -236,7 +238,7 @@ void main() {
       )),
       'GET /api/v1/system/info': json(systemJson()),
     });
-    await pumpConnect(tester, h, height: 2400);
+    await pumpConnect(tester, h, height: 2400, advanced: true);
     expect(find.text('Not installed'), findsWidgets);
     await expandSection(tester, 'Tailscale');
     expect(find.byTooltip('Copy Tailscale address'), findsNothing);
@@ -255,7 +257,7 @@ void main() {
       'GET /api/v1/system/info': json(systemJson()),
     });
     await pumpConnect(tester, h,
-        copyText: (t) async => copied.add(t), height: 2400);
+        copyText: (t) async => copied.add(t), height: 2400, advanced: true);
     // The public kind arrives in the existing address list too.
     expect(find.text('Public (HTTPS)'), findsOneWidget);
     expect(find.text('Public URL set'), findsOneWidget);
@@ -288,7 +290,7 @@ void main() {
       )),
       'GET /api/v1/system/info': json(systemJson()),
     });
-    await pumpConnect(tester, h, height: 2400);
+    await pumpConnect(tester, h, height: 2400, advanced: true);
     expect(find.text('Installed'), findsOneWidget);
     expect(find.text('Public URL set'), findsNothing);
     await expandSection(tester, 'Cloudflare Tunnel');
@@ -307,7 +309,7 @@ void main() {
       )),
       'GET /api/v1/system/info': json(systemJson()),
     });
-    await pumpConnect(tester, h, height: 2400);
+    await pumpConnect(tester, h, height: 2400, advanced: true);
     // Both Tailscale and Cloudflare report "Not installed".
     expect(find.text('Not installed'), findsNWidgets(2));
     await expandSection(tester, 'Cloudflare Tunnel');
@@ -322,7 +324,7 @@ void main() {
       'GET /api/v1/system/info': json(systemJson()),
     });
     await pumpConnect(tester, h,
-        copyText: (t) async => copied.add(t), height: 2800);
+        copyText: (t) async => copied.add(t), height: 2800, advanced: true);
 
     await expandSection(tester, 'Own reverse proxy / HTTPS');
     expect(find.text('nas.example.com { reverse_proxy 127.0.0.1:8787 }'),
@@ -347,7 +349,7 @@ void main() {
       ])),
       'GET /api/v1/system/info': json(systemJson()),
     });
-    await pumpConnect(tester, h, height: 2400);
+    await pumpConnect(tester, h, height: 2400, advanced: true);
     expect(find.text('Remote access warnings'), findsOneWidget);
     expect(find.text('The login page is reachable from the internet.'),
         findsOneWidget);
@@ -362,7 +364,7 @@ void main() {
           json(remoteConnectJson(includeRemote: false)),
       'GET /api/v1/system/info': json(systemJson()),
     });
-    await pumpConnect(tester, h, height: 2400);
+    await pumpConnect(tester, h, height: 2400, advanced: true);
     expect(find.text('Reach it from anywhere'), findsOneWidget);
     // Tailscale data was already in the old payload; cloudflared defaults off.
     expect(find.text('Ready'), findsOneWidget);
@@ -371,5 +373,29 @@ void main() {
     expect(find.text('cloudflared tunnel --url http://127.0.0.1:8787'),
         findsOneWidget);
     expect(find.byTooltip('Copy public URL'), findsNothing);
+  });
+
+  testWidgets('a prominent button opens the wizard; manual tiles sit under Advanced',
+      (tester) async {
+    final h = Harness({
+      'GET /api/v1/system/connect': json(remoteConnectJson()),
+      'GET /api/v1/system/info': json(systemJson()),
+      'GET /api/v1/system/tunnel': json({
+        'state': 'off',
+        'url': null,
+        'error': null,
+        'cloudflared_installed': false,
+      }),
+    });
+    await pumpConnect(tester, h, height: 2400);
+    expect(find.text('Connect from anywhere'), findsOneWidget);
+    // Collapsed by default.
+    expect(find.text('Advanced'), findsOneWidget);
+    expect(find.text('Cloudflare Tunnel'), findsNothing);
+
+    await tester.tap(find.text('Connect from anywhere'));
+    await tester.pumpAndSettle();
+    expect(find.text('How do you want to connect?'), findsOneWidget);
+    expect(find.text('Private with Tailscale'), findsOneWidget);
   });
 }

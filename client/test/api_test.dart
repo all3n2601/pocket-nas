@@ -17,6 +17,7 @@ void main() {
   shareLinkTests();
   usersActivityTests();
   collectionTests();
+  tunnelTests();
   group('lockoutMessage', () {
     test('matches the web wording', () {
       expect(lockoutMessage(0), 'Too many attempts. Try again in a minute.');
@@ -1668,6 +1669,70 @@ void connectAndAiTests() {
           allowedShareIds: const []).then<Object?>((_) => null, onError: (Object e) => e);
       expect((e1 as PocketNasApiException).message, 'prompt is required');
       expect((e2 as PocketNasApiException).message, 'unsupported AI provider');
+    });
+  });
+}
+
+void tunnelTests() {
+  group('tunnel', () {
+    test('status, start and stop parse the tunnel object', () async {
+      final h = Harness({
+        'GET /api/v1/system/tunnel': json({
+          'state': 'on',
+          'url': 'https://a.trycloudflare.com',
+          'error': null,
+          'cloudflared_installed': true,
+        }),
+        'POST /api/v1/system/tunnel/start': json({
+          'state': 'starting',
+          'url': null,
+          'error': null,
+          'cloudflared_installed': true,
+        }),
+        'POST /api/v1/system/tunnel/stop': json({
+          'state': 'off',
+          'url': null,
+          'error': null,
+          'cloudflared_installed': true,
+        }),
+      });
+      final on = await h.api.tunnelStatus();
+      expect(on.isOn, isTrue);
+      expect(on.url, 'https://a.trycloudflare.com');
+      expect(on.cloudflaredInstalled, isTrue);
+      expect((await h.api.startTunnel()).isStarting, isTrue);
+      final off = await h.api.stopTunnel();
+      expect(off.state, 'off');
+      expect(off.isOn, isFalse);
+    });
+
+    test('an error state carries its message; a 404 keeps its status',
+        () async {
+      final h = Harness({
+        'GET /api/v1/system/tunnel': json({
+          'state': 'error',
+          'url': null,
+          'error': 'cloudflared exited',
+          'cloudflared_installed': true,
+        }),
+      });
+      final t = await h.api.tunnelStatus();
+      expect(t.isError, isTrue);
+      expect(t.error, 'cloudflared exited');
+      final e = await h.api
+          .startTunnel()
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      expect((e as PocketNasApiException).statusCode, 404);
+    });
+
+    test('connect info carries the optional tunnel object', () {
+      final without = ConnectInfo.fromJson({'primary_url': 'http://x'});
+      expect(without.tunnel, isNull);
+      final withTunnel = ConnectInfo.fromJson({
+        'primary_url': 'http://x',
+        'tunnel': {'state': 'starting'},
+      });
+      expect(withTunnel.tunnel!.isStarting, isTrue);
     });
   });
 }
