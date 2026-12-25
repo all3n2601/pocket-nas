@@ -272,7 +272,7 @@ void main() {
 
   testWidgets('pull to refresh reloads folders and devices', (tester) async {
     final h = harness();
-    await pumpSettings(tester, h);
+    await pumpSettings(tester, h, height: 1300);
     int count(String route) =>
         h.adapter.requests.where((r) => r == route).length;
     final sessionsBefore = count('GET /api/v1/sessions');
