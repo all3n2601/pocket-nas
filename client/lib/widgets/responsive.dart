@@ -39,13 +39,17 @@ abstract final class ContentWidth {
 /// Centres [child] and stops it from growing wider than [maxWidth]. Narrower than that (every
 /// phone) it returns [child] untouched, so compact layouts are exactly what they were.
 class ContentFrame extends StatelessWidget {
-  const ContentFrame({super.key, required this.child, this.maxWidth = ContentWidth.reading});
+  const ContentFrame({super.key, required this.child, this.maxWidth = ContentWidth.reading, this.selectable = false});
 
   final Widget child;
   final double maxWidth;
 
+  /// Lets a mouse select the text inside (addresses, URLs) on a wide window. Phones keep taps.
+  final bool selectable;
+
   @override
   Widget build(BuildContext context) {
+    final child = selectable && context.isWideWindow ? SelectionArea(child: this.child) : this.child;
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth <= maxWidth) return child;

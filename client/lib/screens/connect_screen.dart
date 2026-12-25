@@ -410,7 +410,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           ),
         ],
       ),
-      body: ContentFrame(child: info == null
+      body: ContentFrame(selectable: true, child: info == null
           ? ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [

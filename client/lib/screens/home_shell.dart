@@ -31,6 +31,7 @@ class HomeShell extends StatefulWidget {
     required this.onLoggedOut,
     required this.dark,
     required this.onToggleTheme,
+    this.initialIndex = 0,
   });
 
   final PocketNasApi api;
@@ -40,12 +41,15 @@ class HomeShell extends StatefulWidget {
   final bool dark;
   final VoidCallback onToggleTheme;
 
+  /// The tab shown first.
+  final int initialIndex;
+
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = 0;
+  late int _index = widget.initialIndex;
   bool _loggingOut = false;
   bool _sessionEndedHandled = false;
   final _files = FilesController();

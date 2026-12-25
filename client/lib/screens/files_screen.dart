@@ -311,7 +311,7 @@ class _FilesScreenState extends State<FilesScreen> {
   Widget _folderCrumbs() {
     final palette = PocketNasScope.of(context);
     final parts = _path.isEmpty ? <String>[] : _path.split('/');
-    return Padding(
+    final crumbs = Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Wrap(
         spacing: 4,
@@ -331,6 +331,8 @@ class _FilesScreenState extends State<FilesScreen> {
         ],
       ),
     );
+    // A phone keeps the trail centred as before; a wide window reads left to right.
+    return context.isWideWindow ? Align(alignment: Alignment.centerLeft, child: crumbs) : crumbs;
   }
 
   Widget _crumb(String label,

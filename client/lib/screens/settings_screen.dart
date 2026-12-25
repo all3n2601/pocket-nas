@@ -5,12 +5,16 @@ import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
 import '../widgets/group_card.dart';
+import '../widgets/responsive.dart';
 import 'activity_screen.dart';
 import 'assistant_screen.dart';
 import 'connect_screen.dart';
 import 'devices_screen.dart';
 import 'users_screen.dart';
 import 'disk_health_screen.dart';
+
+Widget _wideAlign(BuildContext context, Widget child) =>
+    context.isWideWindow ? Align(alignment: Alignment.centerLeft, child: child) : child;
 
 /// Account, appearance, folders and devices in one place. Folders are read-only here; they are
 /// added, renamed and removed from the web page on the computer that hosts them.
@@ -134,9 +138,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               height: 22,
                               child: CircularProgressIndicator(strokeWidth: 2)))
                     else
-                      OutlinedButton(
-                          onPressed: widget.onSignOut,
-                          child: const Text('Sign out')),
+                      // Stretched on a phone; a natural-width button on a wide window.
+                      _wideAlign(
+                          context,
+                          OutlinedButton(
+                              onPressed: widget.onSignOut,
+                              child: const Text('Sign out'))),
                   ],
                 ),
               ),

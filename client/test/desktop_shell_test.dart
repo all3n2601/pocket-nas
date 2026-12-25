@@ -149,7 +149,7 @@ void main() {
       await pumpShell(tester, 800);
       await tester.tap(find.byTooltip('Tools'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Trash'));
+      await tester.tap(find.descendant(of: find.byType(PopupMenuItem<NavTool>), matching: find.text('Trash')));
       await tester.pumpAndSettle();
       expect(find.byType(TrashScreen), findsOneWidget);
     });

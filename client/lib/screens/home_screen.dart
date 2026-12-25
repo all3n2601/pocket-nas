@@ -43,7 +43,7 @@ class HomeScreen extends StatefulWidget {
 const double _gridMinWidth = 600;
 
 int _columnsFor(double width, {required int max}) {
-  final fit = (width / 220).floor();
+  final fit = (width / 200).floor();
   return fit.clamp(2, max);
 }
 
