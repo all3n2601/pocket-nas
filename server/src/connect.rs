@@ -5,6 +5,8 @@ use std::fs;
 use std::net::{IpAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
@@ -145,16 +147,105 @@ fn detect_hostname() -> String {
         .unwrap_or_else(|| "pocket-nas".to_string())
 }
 
-fn detect_tailscale_ip() -> Option<String> {
-    let output = Command::new("tailscale").args(["ip", "-4"]).output().ok()?;
+/// How long a `tailscale` / `cloudflared` probe may take before it is treated as missing.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// `installed` is true when the `tailscale` binary runs at all; `ip` is set only when it
+/// reports an IPv4 address (not signed in or stopped gives `None`).
+fn detect_tailscale() -> (bool, Option<String>) {
+    let Ok(output) = Command::new("tailscale").args(["ip", "-4"]).output() else {
+        return (false, None);
+    };
     if !output.status.success() {
-        return None;
+        return (true, None);
     }
-    String::from_utf8_lossy(&output.stdout)
+    let ip = String::from_utf8_lossy(&output.stdout)
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
-        .map(str::to_string)
+        .map(str::to_string);
+    (true, ip)
+}
+
+fn detect_cloudflared() -> bool {
+    Command::new("cloudflared")
+        .arg("--version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+/// Runs a blocking probe off the async runtime, giving up after [`PROBE_TIMEOUT`].
+async fn probe<T: Send + 'static>(f: fn() -> T, fallback: T) -> T {
+    match tokio::time::timeout(PROBE_TIMEOUT, tokio::task::spawn_blocking(f)).await {
+        Ok(Ok(value)) => value,
+        _ => fallback,
+    }
+}
+
+static PUBLIC_URL_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// `POCKET_NAS_PUBLIC_URL` when it is an http(s) URL with a host, without a trailing `/`.
+fn public_url() -> Option<String> {
+    let raw = std::env::var("POCKET_NAS_PUBLIC_URL").ok()?;
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let parsed = parse_public_url(raw);
+    if parsed.is_none() && !PUBLIC_URL_WARNED.swap(true, Ordering::Relaxed) {
+        tracing::warn!("ignoring POCKET_NAS_PUBLIC_URL: expected an http:// or https:// URL with a host");
+    }
+    parsed
+}
+
+fn parse_public_url(raw: &str) -> Option<String> {
+    let (scheme, rest) = raw.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or("");
+    let host = if let Some(v6) = host_port.strip_prefix('[') {
+        v6.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    if host.is_empty() || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    Some(raw.trim_end_matches('/').to_string())
+}
+
+/// The configured bind address, in the same precedence order `main` uses.
+fn bind_address() -> String {
+    ["POCKET_NAS_BIND", "HEARTH_BIND", "NAS_BIND"]
+        .into_iter()
+        .find_map(|key| {
+            std::env::var(key)
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        })
+        .unwrap_or_else(|| "0.0.0.0:8787".to_string())
+}
+
+fn binds_all_interfaces(bind: &str) -> bool {
+    let host = bind.rsplit_once(':').map_or(bind, |(host, _)| host);
+    matches!(host.trim_matches(['[', ']']), "0.0.0.0" | "::")
+}
+
+fn remote_warnings(public_url: Option<&str>, trust_proxy: bool, bind: &str) -> Vec<&'static str> {
+    let mut warnings = Vec::new();
+    if public_url.is_some() {
+        if !trust_proxy {
+            warnings.push("Set POCKET_NAS_TRUST_PROXY=1 so login lockout sees real client addresses");
+        }
+        if binds_all_interfaces(bind) {
+            warnings.push("Bind to 127.0.0.1 so only your tunnel can reach the server");
+        }
+    }
+    warnings
 }
 
 fn server_port() -> u16 {
@@ -171,10 +262,10 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
     let lan_ip = detect_lan_ip();
     let hostname = detect_hostname();
     let mdns = format!("{}.local", hostname.to_ascii_lowercase());
-    let tailscale_ip = tokio::task::spawn_blocking(detect_tailscale_ip)
-        .await
-        .ok()
-        .flatten();
+    let (tailscale_installed, tailscale_ip) = probe(detect_tailscale, (false, None)).await;
+    let cloudflared_installed = probe(detect_cloudflared, false).await;
+    let public_url = public_url();
+    let warnings = remote_warnings(public_url.as_deref(), state.trust_proxy, &bind_address());
     let primary_url = lan_ip
         .as_deref()
         .map(|ip| format!("http://{ip}:{port}"))
@@ -205,6 +296,13 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
             "url": format!("http://{ts}:{port}"),
         }));
     }
+    if let Some(url) = &public_url {
+        urls.push(json!({
+            "label": "Public address",
+            "kind": "public",
+            "url": url,
+        }));
+    }
 
     Ok(Json(json!({
         "primary_url": primary_url,
@@ -213,10 +311,14 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
         "mdns": mdns,
         "lan_ip": lan_ip,
         "tailscale": {
-            "installed": tailscale_ip.is_some(),
+            "installed": tailscale_installed,
             "ip": tailscale_ip,
             "url": tailscale_ip.as_deref().map(|ip| format!("http://{ip}:{port}")),
         },
+        "cloudflared": { "installed": cloudflared_installed },
+        "public_url": public_url,
+        "trust_proxy": state.trust_proxy,
+        "remote_warnings": warnings,
         "webdav": {
             "enabled": true,
             "url": format!("{primary_url}/webdav/"),

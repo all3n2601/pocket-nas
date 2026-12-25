@@ -86,7 +86,10 @@ pub async fn revoke(
     let removed = state.with_conn(|conn| db::delete_session_by_id(conn, user.id, &id))?;
     match removed {
         None => Err(ApiError::not_found("not found")),
-        Some(hash) if hash == current => Ok((StatusCode::NO_CONTENT, auth::clear_cookies()).into_response()),
+        Some(hash) if hash == current => {
+            let secure = auth::should_mark_secure_cookie(&headers, state.trust_proxy);
+            Ok((StatusCode::NO_CONTENT, auth::clear_cookies(secure)).into_response())
+        }
         Some(_) => Ok(StatusCode::NO_CONTENT.into_response()),
     }
 }

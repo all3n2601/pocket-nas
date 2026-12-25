@@ -3031,3 +3031,170 @@ async fn system_health_and_connect_info() {
     let roots = get_json(&server, "/api/v1/system/browse").await;
     assert!(roots["entries"].is_array());
 }
+
+// ---- Remote access info and secure cookies behind an HTTPS proxy ----
+
+static REMOTE_ACCESS_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Saves the env vars remote-access tests touch and restores them on drop,
+/// so parallel tests never see a half-set environment.
+struct RemoteAccessEnv {
+    saved: Vec<(&'static str, Option<String>)>,
+}
+
+impl RemoteAccessEnv {
+    fn capture() -> Self {
+        let saved = [
+            "POCKET_NAS_PUBLIC_URL",
+            "POCKET_NAS_TRUST_PROXY",
+            "HEARTH_TRUST_PROXY",
+            "POCKET_NAS_BIND",
+            "HEARTH_BIND",
+            "NAS_BIND",
+        ]
+        .into_iter()
+        .map(|key| (key, std::env::var(key).ok()))
+        .collect();
+        Self { saved }
+    }
+
+    fn set(&self, key: &str, value: Option<&str>) {
+        match value {
+            Some(value) => std::env::set_var(key, value),
+            None => std::env::remove_var(key),
+        }
+    }
+}
+
+impl Drop for RemoteAccessEnv {
+    fn drop(&mut self) {
+        for (key, value) in &self.saved {
+            match value {
+                Some(value) => std::env::set_var(key, value.clone()),
+                None => std::env::remove_var(key),
+            }
+        }
+    }
+}
+
+fn set_cookie_headers(response: &reqwest::Response) -> Vec<String> {
+    response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .map(|v| v.to_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn connect_remote_access_fields_and_secure_cookies() {
+    let _lock = REMOTE_ACCESS_ENV_LOCK.lock().await;
+    let env = RemoteAccessEnv::capture();
+    // Start untrusted, wildcard-bound, with no public address.
+    env.set("POCKET_NAS_PUBLIC_URL", None);
+    env.set("POCKET_NAS_TRUST_PROXY", None);
+    env.set("HEARTH_TRUST_PROXY", None);
+    env.set("POCKET_NAS_BIND", Some("0.0.0.0:8787"));
+    env.set("HEARTH_BIND", None);
+    env.set("NAS_BIND", None);
+    let (_dir, server) = fresh_server().await;
+
+    let connect = get_json(&server, "/api/v1/system/connect").await;
+    assert!(connect["public_url"].is_null(), "{connect}");
+    assert_eq!(connect["trust_proxy"], false);
+    assert!(connect["cloudflared"]["installed"].is_boolean(), "{connect}");
+    assert!(connect["tailscale"]["installed"].is_boolean(), "{connect}");
+    assert!(connect["tailscale"]["ip"].is_null() || connect["tailscale"]["ip"].is_string());
+    assert_eq!(connect["remote_warnings"], serde_json::json!([]));
+    let urls = connect["urls"].as_array().unwrap();
+    assert!(!urls.iter().any(|u| u["kind"] == "public"), "{urls:?}");
+
+    // Plain-HTTP LAN login never gets Secure, even with a spoofed proto header,
+    // because the proxy is not trusted.
+    let anon = reqwest::Client::new();
+    let login = anon
+        .post(format!("{}/api/v1/login", server.base))
+        .header("x-forwarded-proto", "https")
+        .json(&serde_json::json!({ "username": "ada", "password": "correct horse" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(login.status(), 200);
+    let cookies = set_cookie_headers(&login);
+    assert!(cookies.iter().any(|c| c.starts_with("pocket_nas_session=")), "{cookies:?}");
+    assert!(!cookies.iter().any(|c| c.contains("Secure")), "{cookies:?}");
+
+    // A valid public URL is reported without its trailing slash, gains a
+    // "public" url entry last, and warns about trust-proxy and wildcard bind.
+    env.set("POCKET_NAS_PUBLIC_URL", Some("https://nas.example.com/"));
+    let connect = get_json(&server, "/api/v1/system/connect").await;
+    assert_eq!(connect["public_url"], "https://nas.example.com");
+    let urls = connect["urls"].as_array().unwrap();
+    assert_eq!(urls.last().unwrap()["kind"], "public");
+    assert_eq!(urls.last().unwrap()["label"], "Public address");
+    assert_eq!(urls.last().unwrap()["url"], "https://nas.example.com");
+    let warnings = connect["remote_warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.as_str().unwrap().contains("POCKET_NAS_TRUST_PROXY=1")));
+    assert!(warnings.iter().any(|w| w.as_str().unwrap().contains("127.0.0.1")));
+
+    // Binding to loopback removes only the bind warning.
+    env.set("POCKET_NAS_BIND", Some("127.0.0.1:8787"));
+    let connect = get_json(&server, "/api/v1/system/connect").await;
+    let warnings = connect["remote_warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].as_str().unwrap().contains("POCKET_NAS_TRUST_PROXY=1"));
+
+    // An invalid public URL is ignored (null, no public entry, no warnings).
+    env.set("POCKET_NAS_PUBLIC_URL", Some("ftp://nas.example.com"));
+    let connect = get_json(&server, "/api/v1/system/connect").await;
+    assert!(connect["public_url"].is_null(), "{connect}");
+    assert_eq!(connect["remote_warnings"], serde_json::json!([]));
+
+    // Behind a trusted HTTPS proxy the session cookie is Secure on login and
+    // on logout clearing, and trust_proxy is reported.
+    env.set("POCKET_NAS_TRUST_PROXY", Some("1"));
+    env.set("POCKET_NAS_PUBLIC_URL", Some("https://nas.example.com"));
+    let (_dir2, proxied) = fresh_server().await;
+    let connect = get_json(&proxied, "/api/v1/system/connect").await;
+    assert_eq!(connect["trust_proxy"], true);
+    assert_eq!(connect["public_url"], "https://nas.example.com");
+    // Trusted proxy: only the loopback-bind warning may remain (bind is loopback here).
+    assert_eq!(connect["remote_warnings"], serde_json::json!([]), "{connect}");
+
+    let login = anon
+        .post(format!("{}/api/v1/login", proxied.base))
+        .header("x-forwarded-proto", "https")
+        .json(&serde_json::json!({ "username": "ada", "password": "correct horse" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(login.status(), 200);
+    let cookies = set_cookie_headers(&login);
+    assert!(cookies.iter().any(|c| c.starts_with("pocket_nas_session=") && c.contains("Secure")), "{cookies:?}");
+
+    // No https proto (plain HTTP through the trusted proxy): no Secure.
+    let login = anon
+        .post(format!("{}/api/v1/login", proxied.base))
+        .header("x-forwarded-proto", "http")
+        .json(&serde_json::json!({ "username": "ada", "password": "correct horse" }))
+        .send()
+        .await
+        .unwrap();
+    let cookies = set_cookie_headers(&login);
+    assert!(!cookies.iter().any(|c| c.contains("Secure")), "{cookies:?}");
+
+    // Logout clearing over trusted https also carries Secure.
+    let logout = anon
+        .post(format!("{}/api/v1/logout", proxied.base))
+        .header("x-forwarded-proto", "https")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), 204);
+    let cookies = set_cookie_headers(&logout);
+    assert!(
+        cookies.iter().any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Secure")),
+        "{cookies:?}"
+    );
+}
