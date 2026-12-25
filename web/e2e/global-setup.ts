@@ -34,5 +34,9 @@ export default async function globalSetup() {
   }
   fs.mkdirSync(path.dirname(sharedAuthFile), { recursive: true });
   await ctx.storageState({ path: sharedAuthFile });
+  // Keep the launch intro out of the way of the responsive and motion specs.
+  const auth = JSON.parse(fs.readFileSync(sharedAuthFile, "utf8"));
+  auth.origins.push({ origin: `http://127.0.0.1:${instances.shared.port}`, localStorage: [{ name: "pocket-nas-intro", value: "off" }] });
+  fs.writeFileSync(sharedAuthFile, JSON.stringify(auth));
   await ctx.dispose();
 }

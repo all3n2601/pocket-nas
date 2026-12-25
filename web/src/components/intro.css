@@ -1,0 +1,92 @@
+/* Launch intro. Tokens only; CSS-only motion; skipped entirely under reduced motion. Total budget ~1.8 s. */
+@keyframes intro-mark-in { from { opacity: 0; transform: scale(0.72); } to { opacity: 1; transform: none; } }
+@keyframes intro-draw { from { stroke-dashoffset: 80; } to { stroke-dashoffset: 0; } }
+@keyframes intro-ring { from { opacity: 0.55; transform: scale(0.5); } to { opacity: 0; transform: scale(2.6); } }
+@keyframes intro-glow { 0% { opacity: 0; transform: scale(0.5); } 40% { opacity: 1; } 100% { opacity: 0.55; transform: scale(1.15); } }
+@keyframes intro-rise { from { opacity: 0; transform: translateY(0.55em); } to { opacity: 1; transform: none; } }
+@keyframes intro-tag-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes intro-out { from { opacity: 1; } to { opacity: 0; } }
+
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  overflow: hidden;
+}
+.intro.is-leaving { animation: intro-out 300ms var(--ease-out) forwards; }
+.intro.is-skipping { animation: intro-out 140ms var(--ease-out) forwards; }
+
+.intro-stage {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 1.1rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.intro-glow,
+.intro-ring {
+  position: absolute;
+  top: 3.6rem;
+  left: 50%;
+  width: 17rem;
+  height: 17rem;
+  margin: -8.5rem 0 0 -8.5rem;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.intro-glow {
+  background: radial-gradient(circle, var(--accent-glow) 0%, transparent 68%);
+  animation: intro-glow 1100ms var(--ease-out) 100ms backwards;
+}
+.intro-ring {
+  border: 1.5px solid var(--accent);
+  animation: intro-ring 950ms var(--ease-out) 250ms backwards;
+}
+.intro-ring-late { animation-delay: 520ms; }
+
+.intro-mark {
+  position: relative;
+  line-height: 0;
+  filter: drop-shadow(var(--shadow-accent));
+  animation: intro-mark-in 520ms var(--ease-spring) backwards;
+}
+.intro-mark .logo-mark path {
+  stroke-dasharray: 80;
+  animation: intro-draw 620ms var(--ease-out) 180ms backwards;
+}
+
+.intro-word {
+  position: relative;
+  display: flex;
+  gap: 0.28em;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 7vw, 2.9rem);
+  font-weight: 720;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+.intro-w { display: inline-flex; }
+.intro-l {
+  display: inline-block;
+  animation: intro-rise 480ms var(--ease-out) calc(520ms + var(--i, 0) * 45ms) backwards;
+}
+
+.intro-tag {
+  position: relative;
+  margin: 0;
+  color: var(--muted);
+  font-size: 1rem;
+  letter-spacing: 0.01em;
+  animation: intro-tag-in 420ms var(--ease-out) 1000ms backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro { display: none; }
+}
