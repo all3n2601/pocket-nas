@@ -105,12 +105,32 @@ pub fn validate_password(password: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn set_cookie(token: &str) -> String {
-    format!("{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000")
+fn set_cookie(token: &str, secure: bool) -> String {
+    let secure = if secure { "; Secure" } else { "" };
+    format!("{COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000{secure}")
 }
 
-fn clear_cookie() -> String {
-    format!("{COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0")
+fn clear_cookie(secure: bool) -> String {
+    let secure = if secure { "; Secure" } else { "" };
+    format!("{COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{secure}")
+}
+
+/// The session cookie is `Secure` only when the request arrived over HTTPS
+/// through a trusted proxy: `POCKET_NAS_TRUST_PROXY=1` and the last
+/// `X-Forwarded-Proto` value is `https`. Plain-HTTP LAN access keeps working
+/// without it.
+pub(crate) fn should_mark_secure_cookie(headers: &HeaderMap, trust_proxy: bool) -> bool {
+    if !trust_proxy {
+        return false;
+    }
+    headers
+        .get_all("x-forwarded-proto")
+        .iter()
+        .next_back()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next())
+        .map(|v| v.trim())
+        .is_some_and(|proto| proto.eq_ignore_ascii_case("https"))
 }
 
 pub fn session_cookie(headers: &HeaderMap) -> Option<String> {
@@ -168,14 +188,14 @@ pub fn require_session(state: &AppState, headers: &HeaderMap) -> Result<(UserOut
     found.ok_or_else(ApiError::unauthorized)
 }
 
-fn auth_response(status: StatusCode, token: &str, user: UserOut) -> Response {
+fn auth_response(status: StatusCode, token: &str, user: UserOut, secure: bool) -> Response {
     let body = serde_json::json!({
         "token": token,
         "user": { "id": user.id, "username": user.username }
     });
     (
         status,
-        [(header::SET_COOKIE, set_cookie(token))],
+        [(header::SET_COOKIE, set_cookie(token, secure))],
         Json(body),
     )
         .into_response()
@@ -313,7 +333,8 @@ pub async fn setup(
             },
         ))
     })?;
-    Ok(auth_response(StatusCode::CREATED, &token, user))
+    let secure = should_mark_secure_cookie(&headers, state.trust_proxy);
+    Ok(auth_response(StatusCode::CREATED, &token, user, secure))
 }
 
 /// The TCP peer address, when the server was started with connect info.
@@ -424,6 +445,7 @@ pub async fn login(
     state.limiter.finish_success(&username, &ip);
     let info = new_session_info(body.device_name.as_deref(), &headers, ip);
     let token = state.with_conn(|conn| issue_session(conn, user.id, &info))?;
+    let secure = should_mark_secure_cookie(&headers, state.trust_proxy);
     Ok(auth_response(
         StatusCode::OK,
         &token,
@@ -431,21 +453,23 @@ pub async fn login(
             id: user.id,
             username: user.username,
         },
+        secure,
     ))
 }
 
 /// `Set-Cookie` headers that remove the session cookie (and the pre-rename ones).
-pub(crate) fn clear_cookies() -> axum::response::AppendHeaders<[(header::HeaderName, String); 3]> {
+pub(crate) fn clear_cookies(secure: bool) -> axum::response::AppendHeaders<[(header::HeaderName, String); 3]> {
     // AppendHeaders, not a plain array: a plain array would keep only the last Set-Cookie.
+    let secure_suffix = if secure { "; Secure" } else { "" };
     axum::response::AppendHeaders([
-        (header::SET_COOKIE, clear_cookie()),
+        (header::SET_COOKIE, clear_cookie(secure)),
         (
             header::SET_COOKIE,
-            "hearth_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0".to_string(),
+            format!("hearth_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{secure_suffix}"),
         ),
         (
             header::SET_COOKIE,
-            "nas_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0".to_string(),
+            format!("nas_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0{secure_suffix}"),
         ),
     ])
 }
@@ -464,7 +488,8 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Respon
         }
         Ok(())
     });
-    (StatusCode::NO_CONTENT, clear_cookies()).into_response()
+    let secure = should_mark_secure_cookie(&headers, state.trust_proxy);
+    (StatusCode::NO_CONTENT, clear_cookies(secure)).into_response()
 }
 
 pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<UserOut>, ApiError> {

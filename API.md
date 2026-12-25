@@ -18,7 +18,7 @@ Timestamps are RFC3339 UTC (`2026-06-02T15:04:05Z`). Sizes and ids that are inte
 
 No accounts exist until setup succeeds.
 
-- Browser: HTTP-only cookie `pocket_nas_session`. Attributes: `HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`. Do not set `Secure` (the LAN may be plain HTTP). Do not put the token in `localStorage`.
+- Browser: HTTP-only cookie `pocket_nas_session`. Attributes: `HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`. `Secure` is added (on login, setup, and the cookies cleared by logout or by revoking the current session) only when `POCKET_NAS_TRUST_PROXY=1` and the request's last `X-Forwarded-Proto` value is `https`; otherwise it is never set, so plain-HTTP LAN access keeps working. Do not put the token in `localStorage`.
 - Apps: `Authorization: Bearer <token>`.
 - Same account table for both.
 
@@ -364,6 +364,32 @@ Every file path is relative to that share's root.
 8. Follow symlinks via canonicalize. If the canonical path is outside the root, reject with `400` `{"error":"path escapes share"}`.
 
 Read-only shares (`writable: false`) reject upload, resumable upload, mkdir, rename, and delete with `403` `{"error":"share is read-only"}`. Backup upload writes through the backup share, so a read-only backup share is also `403`.
+
+## Remote access
+
+### `GET /api/v1/system/connect`
+
+Requires a session (`401` otherwise). Lists ways to reach the server. Existing fields (`primary_url`, `port`, `hostname`, `mdns`, `lan_ip`, `webdav`, `shares`, `urls`) are unchanged; remote access adds:
+
+```json
+{
+  "tailscale": { "installed": true, "ip": "100.64.0.7", "url": "http://100.64.0.7:8787" },
+  "cloudflared": { "installed": false },
+  "public_url": "https://nas.example.com",
+  "trust_proxy": true,
+  "remote_warnings": [],
+  "urls": [ { "label": "Public address", "kind": "public", "url": "https://nas.example.com" } ]
+}
+```
+
+- `public_url`: from `POCKET_NAS_PUBLIC_URL`. Only `http`/`https` URLs with a host are accepted; a trailing `/` is removed. Anything else gives `null` (logged once as a warning).
+- `trust_proxy`: whether `POCKET_NAS_TRUST_PROXY=1` was set when the server started.
+- `cloudflared.installed`: `true` when `cloudflared --version` runs successfully.
+- `tailscale.installed`: `true` when the `tailscale` binary runs, even if it is signed out or stopped; `ip` and `url` are then `null`.
+- `urls` gets `{"label":"Public address","kind":"public","url":public_url}` after the LAN and Tailscale entries when `public_url` is set.
+- `remote_warnings`: strings. Only produced when `public_url` is set: `Set POCKET_NAS_TRUST_PROXY=1 so login lockout sees real client addresses` when `trust_proxy` is `false`, and `Bind to 127.0.0.1 so only your tunnel can reach the server` when the bind address (`POCKET_NAS_BIND`) is `0.0.0.0` or `::`.
+
+Run the server behind a tunnel or HTTPS proxy with `POCKET_NAS_BIND=127.0.0.1:8787`, `POCKET_NAS_TRUST_PROXY=1`, and `POCKET_NAS_PUBLIC_URL=https://...`. The proxy must send `X-Forwarded-For` and `X-Forwarded-Proto`, and must overwrite any values the client supplied.
 
 ## Capabilities and video conversion
 
