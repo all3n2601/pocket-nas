@@ -9,6 +9,7 @@ import 'support/fakes.dart';
 
 void main() {
   streamingTests();
+  connectAndAiTests();
   searchTests();
   housekeepingTests();
   bulkTests();
@@ -207,7 +208,8 @@ void streamingTests() {
       expect(h.apiFor('http://pocket-nas.test').streamHeaders, isEmpty);
     });
 
-    test('convertedStreamUri points at the stream route with just the path', () {
+    test('convertedStreamUri points at the stream route with just the path',
+        () {
       final uri = Harness({}).api.convertedStreamUri(3, 'Movies/film mkv');
       expect(uri.path, '/api/v1/shares/3/stream');
       expect(uri.queryParameters, {'path': 'Movies/film mkv'});
@@ -227,8 +229,12 @@ void streamingTests() {
     });
 
     test('capabilities errors become PocketNasApiException', () async {
-      final h = Harness({'GET /api/v1/system/capabilities': json({'error': 'nope'}, 500)});
-      final error = await h.api.capabilities().then<Object?>((_) => null, onError: (Object e) => e);
+      final h = Harness({
+        'GET /api/v1/system/capabilities': json({'error': 'nope'}, 500)
+      });
+      final error = await h.api
+          .capabilities()
+          .then<Object?>((_) => null, onError: (Object e) => e);
       expect((error as PocketNasApiException).message, 'nope');
     });
   });
@@ -497,15 +503,14 @@ void shareLinkTests() {
           password: ' secret ',
           expiresInHours: 24);
       await h.api.createShareLink(
-          shareId: 1,
-          path: 'Docs',
-          mode: 'upload',
-          password: '   ');
+          shareId: 1, path: 'Docs', mode: 'upload', password: '   ');
       expect(
-          () => h.api.createShareLink(shareId: 1, path: 'Docs', expiresInHours: 0),
+          () => h.api
+              .createShareLink(shareId: 1, path: 'Docs', expiresInHours: 0),
           throwsArgumentError);
       expect(
-          () => h.api.createShareLink(shareId: 1, path: 'Docs', expiresInHours: -3),
+          () => h.api
+              .createShareLink(shareId: 1, path: 'Docs', expiresInHours: -3),
           throwsArgumentError);
       expect(bodies, [
         {
@@ -1222,6 +1227,371 @@ void collectionTests() {
       expect((e1 as PocketNasApiException).message, 'album name is required');
       expect((e2 as PocketNasApiException).message,
           'binary file cannot be previewed as text');
+    });
+  });
+}
+
+Map<String, Object?> connectJson() => {
+      'primary_url': 'http://192.168.1.20:8787',
+      'port': 8787,
+      'hostname': 'MacBox',
+      'mdns': 'macbox.local',
+      'lan_ip': '192.168.1.20',
+      'tailscale': {
+        'installed': true,
+        'ip': '100.64.0.2',
+        'url': 'http://100.64.0.2:8787',
+      },
+      'webdav': {'enabled': true, 'url': 'http://192.168.1.20:8787/webdav/'},
+      'shares': 2,
+      'urls': [
+        {
+          'label': 'This computer',
+          'kind': 'local',
+          'url': 'http://127.0.0.1:8787'
+        },
+        {
+          'label': 'Home Wi-Fi (LAN)',
+          'kind': 'lan',
+          'url': 'http://192.168.1.20:8787'
+        },
+        {
+          'label': 'Hostname (mDNS)',
+          'kind': 'mdns',
+          'url': 'http://macbox.local:8787'
+        },
+        {
+          'label': 'Tailscale (Anywhere)',
+          'kind': 'tailscale',
+          'url': 'http://100.64.0.2:8787'
+        },
+      ],
+    };
+
+Map<String, Object?> aiSettingsJson({bool hasKey = true}) => {
+      'provider': 'anthropic',
+      'model': 'claude-3-5-sonnet-latest',
+      'base_url': '',
+      'has_api_key': hasKey,
+      'allowed_share_ids': [1, 3],
+      'providers': [
+        {'id': 'openai', 'label': 'OpenAI', 'default_model': 'gpt-4o-mini'},
+        {
+          'id': 'compatible',
+          'label': 'OpenAI-compatible (Ollama / LM Studio)',
+          'default_model': 'llama3.2',
+        },
+      ],
+    };
+
+void connectAndAiTests() {
+  group('connect', () {
+    test('connectInfo parses addresses, tailscale and webdav', () async {
+      final h = Harness({'GET /api/v1/system/connect': json(connectJson())});
+      final info = await h.api.connectInfo();
+      expect((
+        info.primaryUrl,
+        info.port,
+        info.hostname,
+        info.mdns,
+        info.lanIp,
+        info.shares,
+      ), (
+        'http://192.168.1.20:8787',
+        8787,
+        'MacBox',
+        'macbox.local',
+        '192.168.1.20',
+        2,
+      ));
+      expect((info.tailscale.installed, info.tailscale.ip, info.tailscale.url),
+          (true, '100.64.0.2', 'http://100.64.0.2:8787'));
+      expect((info.webdav.enabled, info.webdav.url),
+          (true, 'http://192.168.1.20:8787/webdav/'));
+      expect(info.urls.map((u) => (u.label, u.kind, u.url)).toList(), [
+        ('This computer', 'local', 'http://127.0.0.1:8787'),
+        ('Home Wi-Fi (LAN)', 'lan', 'http://192.168.1.20:8787'),
+        ('Hostname (mDNS)', 'mdns', 'http://macbox.local:8787'),
+        ('Tailscale (Anywhere)', 'tailscale', 'http://100.64.0.2:8787'),
+      ]);
+    });
+
+    test('connectInfo tolerates a missing lan ip and tailscale', () async {
+      final h = Harness({
+        'GET /api/v1/system/connect': json({
+          'primary_url': 'http://127.0.0.1:8787',
+          'port': 8787,
+          'hostname': 'box',
+          'mdns': 'box.local',
+          'lan_ip': null,
+          'tailscale': {'installed': false, 'ip': null, 'url': null},
+          'webdav': {'enabled': true, 'url': 'http://127.0.0.1:8787/webdav/'},
+          'shares': 0,
+          'urls': <Object>[],
+        }),
+      });
+      final info = await h.api.connectInfo();
+      expect(info.lanIp, isNull);
+      expect(info.tailscale.installed, isFalse);
+      expect(info.urls, isEmpty);
+    });
+
+    test('systemInfo parses diagnostics', () async {
+      final h = Harness({
+        'GET /api/v1/system/info': json({
+          'version': '1.2.3',
+          'os': 'macos',
+          'arch': 'aarch64',
+          'data_dir': '/nas/data',
+          'db_bytes': 4096,
+          'shares': 2,
+          'users': 1,
+          'indexed_entries': 42,
+          'trash_items': 3,
+        }),
+      });
+      final info = await h.api.systemInfo();
+      expect((info.version, info.os, info.arch, info.dataDir, info.dbBytes),
+          ('1.2.3', 'macos', 'aarch64', '/nas/data', 4096));
+      expect((info.shares, info.users, info.indexedEntries, info.trashItems),
+          (2, 1, 42, 3));
+    });
+
+    test('connect errors become PocketNasApiException', () async {
+      final h = Harness({
+        'GET /api/v1/system/connect': json({'error': 'unauthorized'}, 401),
+      });
+      final error = await h.api
+          .connectInfo()
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      expect((error as PocketNasApiException).message, 'unauthorized');
+    });
+  });
+
+  group('ai', () {
+    test('aiSettings parses flags and providers without any key field',
+        () async {
+      // Even if a stray key were present it must not be parsed or exposed.
+      final body = {...aiSettingsJson(), 'api_key': 'sk-must-not-appear'};
+      final h = Harness({'GET /api/v1/ai/settings': json(body)});
+      final settings = await h.api.aiSettings();
+      expect((
+        settings.provider,
+        settings.model,
+        settings.baseUrl,
+        settings.hasApiKey,
+      ), (
+        'anthropic',
+        'claude-3-5-sonnet-latest',
+        '',
+        true
+      ));
+      expect(settings.allowedShareIds, [1, 3]);
+      expect(
+          settings.providers
+              .map((p) => (p.id, p.label, p.defaultModel))
+              .toList(),
+          [
+            ('openai', 'OpenAI', 'gpt-4o-mini'),
+            (
+              'compatible',
+              'OpenAI-compatible (Ollama / LM Studio)',
+              'llama3.2'
+            ),
+          ]);
+    });
+
+    test('putAiSettings sends a trimmed key only when one is given', () async {
+      final bodies = <Object?>[];
+      final h = Harness({
+        'PUT /api/v1/ai/settings': (o) {
+          bodies.add(o.data);
+          return const FakeResponse(200, {'ok': true});
+        },
+      });
+      await h.api.putAiSettings(
+        provider: 'openai',
+        model: 'gpt-4o-mini',
+        baseUrl: '',
+        apiKey: ' sk-test ',
+        allowedShareIds: [1],
+      );
+      await h.api.putAiSettings(
+        provider: 'compatible',
+        model: 'llama3.2',
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        apiKey: '   ',
+        allowedShareIds: const [],
+      );
+      expect(bodies, [
+        {
+          'provider': 'openai',
+          'model': 'gpt-4o-mini',
+          'base_url': '',
+          'api_key': 'sk-test',
+          'allowed_share_ids': [1],
+        },
+        {
+          'provider': 'compatible',
+          'model': 'llama3.2',
+          'base_url': 'http://127.0.0.1:11434/v1',
+          'allowed_share_ids': <int>[],
+        },
+      ]);
+    });
+
+    test('putAiSettings clearKey sends clear_key and no replacement key',
+        () async {
+      Object? body;
+      final h = Harness({
+        'PUT /api/v1/ai/settings': (o) {
+          body = o.data;
+          return const FakeResponse(200, {'ok': true});
+        },
+      });
+      await h.api.putAiSettings(
+        provider: 'openai',
+        model: 'gpt-4o-mini',
+        baseUrl: '',
+        apiKey: 'sk-ignored',
+        allowedShareIds: [2],
+        clearKey: true,
+      );
+      expect(body, {
+        'provider': 'openai',
+        'model': 'gpt-4o-mini',
+        'base_url': '',
+        'allowed_share_ids': [2],
+        'clear_key': true,
+      });
+    });
+
+    test('aiChat sends the prompt and parses reply, matches and proposals',
+        () async {
+      Object? body;
+      final h = Harness({
+        'POST /api/v1/ai/chat': (o) {
+          body = o.data;
+          return const FakeResponse(200, {
+            'reply': 'Found it.',
+            'matches': [
+              {
+                'share_id': 1,
+                'share_name': 'Media',
+                'path': 'Docs/tax.pdf',
+                'name': 'tax.pdf',
+                'size': 10,
+                'kind': 'doc',
+                'is_dir': false,
+              },
+            ],
+            'proposals': [
+              {
+                'op': 'rename',
+                'share_id': 1,
+                'path': 'Docs/tax.pdf',
+                'to': 'Docs/taxes-2026.pdf',
+                'reason': 'Clearer name',
+              },
+              {'op': 'mkdir', 'share_id': 1, 'path': 'Docs/2026'},
+            ],
+            'provider': 'openai',
+          });
+        },
+      });
+      final res = await h.api.aiChat('find my tax pdf');
+      expect(body, {'prompt': 'find my tax pdf'});
+      expect((res.reply, res.provider), ('Found it.', 'openai'));
+      final match = res.matches.single;
+      expect(
+          (match.shareId, match.shareName, match.path, match.name, match.isDir),
+          (1, 'Media', 'Docs/tax.pdf', 'tax.pdf', false));
+      expect(res.proposals, hasLength(2));
+      expect((
+        res.proposals[0].op,
+        res.proposals[0].to,
+        res.proposals[0].reason,
+      ), (
+        'rename',
+        'Docs/taxes-2026.pdf',
+        'Clearer name'
+      ));
+      expect(res.proposals[1].to, isNull);
+    });
+
+    test('applyAiBatch sends summary and exact ops and parses the result',
+        () async {
+      Object? body;
+      final h = Harness({
+        'POST /api/v1/ai/batches/apply': (o) {
+          body = o.data;
+          return const FakeResponse(200, {
+            'id': 'batch1',
+            'executed': [
+              {'op': 'rename', 'share_id': 1, 'from': 'a.txt', 'to': 'b.txt'},
+              {'op': 'mkdir', 'share_id': 1, 'path': 'New'},
+            ],
+            'can_undo': true,
+          });
+        },
+      });
+      final result = await h.api.applyAiBatch(
+        summary: 'tidy up',
+        ops: const [
+          AiProposedOp(
+              op: 'rename',
+              shareId: 1,
+              path: 'a.txt',
+              to: 'b.txt',
+              reason: 'tidier'),
+          AiProposedOp(op: 'mkdir', shareId: 1, path: 'New'),
+          AiProposedOp(op: 'trash', shareId: 2, path: 'old.log'),
+        ],
+      );
+      expect(body, {
+        'summary': 'tidy up',
+        'ops': [
+          {
+            'op': 'rename',
+            'share_id': 1,
+            'path': 'a.txt',
+            'to': 'b.txt',
+            'reason': 'tidier',
+          },
+          {'op': 'mkdir', 'share_id': 1, 'path': 'New'},
+          {'op': 'trash', 'share_id': 2, 'path': 'old.log'},
+        ],
+      });
+      expect((result.id, result.canUndo), ('batch1', true));
+      expect(result.executed.map((e) => e.op).toList(), ['rename', 'mkdir']);
+      expect((result.executed.first.from, result.executed.first.to),
+          ('a.txt', 'b.txt'));
+    });
+
+    test('undoAiBatch posts to the encoded batch id', () async {
+      final h = Harness({
+        'POST /api/v1/ai/batches/batch1/undo': json({'ok': true}),
+      });
+      await h.api.undoAiBatch('batch1');
+      expect(h.adapter.requests, ['POST /api/v1/ai/batches/batch1/undo']);
+    });
+
+    test('ai errors become PocketNasApiException', () async {
+      final h = Harness({
+        'POST /api/v1/ai/chat': json({'error': 'prompt is required'}, 400),
+        'PUT /api/v1/ai/settings':
+            json({'error': 'unsupported AI provider'}, 400),
+      });
+      final e1 = await h.api
+          .aiChat('')
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      final e2 = await h.api.putAiSettings(
+          provider: 'nope',
+          model: '',
+          baseUrl: '',
+          allowedShareIds: const []).then<Object?>((_) => null, onError: (Object e) => e);
+      expect((e1 as PocketNasApiException).message, 'prompt is required');
+      expect((e2 as PocketNasApiException).message, 'unsupported AI provider');
     });
   });
 }
