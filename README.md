@@ -63,7 +63,9 @@ The web UI does everything. The phone and Mac app now covers most of it; users, 
 | Text and audio preview | ✅ | ✅ |
 | Albums and playlists | ⚙️ server API | ✅ |
 | Users, activity log | ✅ | 🔜 |
-| File versions, disk health, Connect page, assistant | ✅ | 🔜 |
+| File versions | ✅ | ✅ |
+| Disk health | ✅ | ✅ |
+| Connect page, assistant | ✅ | 🔜 |
 
 ✅ available · 🔜 not yet · ⚙️ no screen yet, or a setting
 

@@ -128,6 +128,33 @@ void main() {
     expect(find.text('This device'), findsOneWidget);
   });
 
+  testWidgets('shows disk health entry and opens it', (tester) async {
+    final h = Harness({
+      'GET /api/v1/shares': json(<Object>[]),
+      'GET /api/v1/sessions': json({'sessions': [session('s1', 'This Mac', current: true)]}),
+      'GET /api/v1/backup/devices': json({'devices': <Object>[]}),
+      'GET /api/v1/system/health': json({
+        'status': 'healthy',
+        'alerts': <Object>[],
+        'summary': {
+          'disks_total': 1,
+          'disks_online': 1,
+          'shares_total': 1,
+          'shares_online': 1,
+          'trash_items': 0,
+          'trash_bytes': 0,
+          'version_snapshots': 0,
+        }
+      }),
+      'GET /api/v1/disks': json([disk('Disk 1', 1000, 400)]),
+    });
+    await pumpSettings(tester, h);
+    expect(find.text('Disk health'), findsOneWidget);
+    await tester.tap(find.text('Disk health'));
+    await tester.pumpAndSettle();
+    expect(find.text('All systems healthy'), findsOneWidget);
+  });
+
   testWidgets('pull to refresh reloads folders and devices', (tester) async {
     final h = harness();
     await pumpSettings(tester, h);

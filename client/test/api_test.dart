@@ -186,6 +186,65 @@ void main() {
       expect(await h.api.emptyTrash(), 4);
     });
   });
+
+  group('health and versions', () {
+    test('gets system health', () async {
+      final h = Harness({
+        'GET /api/v1/system/health': json({
+          'status': 'warning',
+          'alerts': [
+            {'level': 'warning', 'kind': 'disk_space', 'title': 'Disk is 85% full', 'detail': '10 GB left'}
+          ],
+          'summary': {
+            'disks_total': 2,
+            'disks_online': 1,
+            'shares_total': 3,
+            'shares_online': 2,
+            'trash_items': 4,
+            'trash_bytes': 100,
+            'version_snapshots': 7,
+          }
+        }),
+      });
+      final report = await h.api.systemHealth();
+      expect(report.status, 'warning');
+      expect(report.alerts.single.title, 'Disk is 85% full');
+      expect(report.summary.disksOnline, 1);
+      expect(report.summary.versionSnapshots, 7);
+    });
+
+    test('lists, creates, and restores versions', () async {
+      Object? createBody;
+      final h = Harness({
+        'GET /api/v1/versions': (RequestOptions o) {
+          expect(o.queryParameters['share_id'], 1);
+          expect(o.queryParameters['path'], 'docs/a.txt');
+          return const FakeResponse(200, {
+            'versions': [
+              {'id': 'v1', 'share_id': 1, 'path': 'docs/a.txt', 'size': 12, 'note': 'manual', 'created_at': '2026-05-01T12:00:00Z'}
+            ]
+          });
+        },
+        'POST /api/v1/versions': (RequestOptions o) {
+          createBody = o.data;
+          return const FakeResponse(200, {
+            'id': 'v2', 'share_id': 1, 'path': 'docs/a.txt', 'size': 12, 'note': 'before edit', 'created_at': '2026-05-02T12:00:00Z'
+          });
+        },
+        'POST /api/v1/versions/v1/restore': json({'ok': true, 'path': 'docs/a.txt'}),
+      });
+      final versions = await h.api.listVersions(1, 'docs/a.txt');
+      expect(versions.single.id, 'v1');
+      expect(versions.single.note, 'manual');
+
+      final created = await h.api.createVersion(1, 'docs/a.txt', note: 'before edit');
+      expect(created.id, 'v2');
+      expect(createBody, {'share_id': 1, 'path': 'docs/a.txt', 'note': 'before edit'});
+
+      await h.api.restoreVersion('v1');
+      expect(h.adapter.requests, contains('POST /api/v1/versions/v1/restore'));
+    });
+  });
 }
 
 void streamingTests() {

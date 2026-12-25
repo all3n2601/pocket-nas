@@ -26,6 +26,7 @@ import 'search_screen.dart';
 import 'share_links_screen.dart';
 import 'text_preview_screen.dart';
 import 'trash_screen.dart';
+import 'versions_screen.dart';
 import 'video_player_screen.dart';
 
 class FilesScreen extends StatefulWidget {
@@ -399,6 +400,11 @@ class _FilesScreenState extends State<FilesScreen> {
                 ),
               if (!entry.isDir)
                 ListTile(
+                    leading: const Icon(Icons.history_rounded),
+                    title: const Text('Versions'),
+                    onTap: () => Navigator.pop(ctx, 'versions')),
+              if (!entry.isDir)
+                ListTile(
                     leading: const Icon(Icons.photo_library_outlined),
                     title: const Text('Add to album'),
                     onTap: () => Navigator.pop(ctx, 'album')),
@@ -425,6 +431,8 @@ class _FilesScreenState extends State<FilesScreen> {
         await _showTagPicker([entry.path]);
       case 'link':
         await _createShareLink(entry);
+      case 'versions':
+        await _openVersions(entry);
       case 'move':
         await _moveOrCopy(copy: false, paths: [entry.path]);
       case 'copy':
@@ -1083,6 +1091,22 @@ class _FilesScreenState extends State<FilesScreen> {
         SnackBar(content: Text(e.message)),
       );
     }
+  }
+
+  Future<void> _openVersions(FileEntry entry) async {
+    final share = _share;
+    if (share == null || entry.isDir) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => VersionsScreen(
+          api: widget.api,
+          shareId: share.id,
+          shareName: share.name,
+          path: entry.path,
+          canRestore: share.online && share.writable,
+        ),
+      ),
+    );
   }
 
   @override
