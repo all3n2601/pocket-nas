@@ -1,14 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../models/models.dart';
 import '../services/app_preferences.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/desktop_nav.dart';
 import '../widgets/pocket_nas_art.dart';
+import '../widgets/responsive.dart';
+import 'assistant_screen.dart';
 import 'backup_screen.dart';
+import 'collections_screen.dart';
+import 'connect_screen.dart';
+import 'favorites_screen.dart';
 import 'files_screen.dart';
 import 'home_screen.dart';
+import 'housekeeping_screen.dart';
+import 'search_screen.dart';
 import 'settings_screen.dart';
+import 'share_links_screen.dart';
+import 'trash_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({
@@ -36,6 +48,20 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   bool _loggingOut = false;
   bool _sessionEndedHandled = false;
+  final _files = FilesController();
+
+  // Keyed so the pages keep their state when the window crosses a layout breakpoint.
+  final List<GlobalKey> _pageKeys = List.generate(_tabs.length, (_) => GlobalKey());
+
+  static const _tabs = [
+    NavTab(label: 'Home', icon: Icons.home_outlined, selectedIcon: Icons.home),
+    NavTab(label: 'Files', icon: Icons.folder_outlined, selectedIcon: Icons.folder),
+    NavTab(label: 'Backup', icon: Icons.photo_outlined, selectedIcon: Icons.photo),
+    NavTab(label: 'Settings', icon: Icons.tune_outlined, selectedIcon: Icons.tune),
+  ];
+
+  // How wide each tab's content may grow on a big window.
+  static const _frameWidths = [ContentWidth.wide, ContentWidth.wide, ContentWidth.reading, ContentWidth.reading];
 
   @override
   void initState() {
@@ -73,6 +99,86 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  void _select(int i) => setState(() => _index = i);
+
+  /// Cmd+R: reload what is showing. Backup keeps running work in its screen, so it is left alone.
+  void _refresh() {
+    if (_index == 1) {
+      _files.refresh();
+    } else if (_index != 2) {
+      setState(() => _pageKeys[_index] = GlobalKey());
+    }
+  }
+
+  /// Opens a screen on top of the shell. A result that names a folder is shown in Files.
+  Future<void> _push<T extends Object?>(Widget screen, {String? Function(T result)? reveal}) async {
+    final result = await Navigator.of(context).push<T>(MaterialPageRoute<T>(builder: (_) => screen));
+    if (!mounted) return;
+    final target = result == null ? null : reveal?.call(result);
+    if (target != null) setState(() => _index = 1);
+    await _files.refresh();
+  }
+
+  Future<void> _openSearch() => _push<SearchResult>(
+        SearchScreen(api: widget.api),
+        reveal: (r) {
+          _files.reveal(r.shareId, r.isDir ? r.path : r.parentPath);
+          return r.path;
+        },
+      );
+
+  List<NavTool> _tools() => [
+        NavTool(
+          label: 'Favorites',
+          icon: Icons.star_border_rounded,
+          onOpen: () => _push<FavoriteItem>(FavoritesScreen(api: widget.api), reveal: (r) {
+            _files.reveal(r.shareId, r.isDir ? r.path : r.parentPath);
+            return r.path;
+          }),
+        ),
+        NavTool(label: 'Search', icon: Icons.search_rounded, shortcut: '${shortcutPrefix}F', onOpen: _openSearch),
+        NavTool(
+          label: 'Tidy up',
+          icon: Icons.cleaning_services_outlined,
+          onOpen: () => _push<void>(HousekeepingScreen(api: widget.api)),
+        ),
+        NavTool(label: 'Trash', icon: Icons.delete_outline, onOpen: () => _push<void>(TrashScreen(api: widget.api))),
+        NavTool(
+          label: 'Collections',
+          icon: Icons.collections_bookmark_outlined,
+          onOpen: () => _push<CollectionTarget>(CollectionsScreen(api: widget.api), reveal: (r) {
+            final slash = r.path.lastIndexOf('/');
+            _files.reveal(r.shareId, slash < 0 ? '' : r.path.substring(0, slash));
+            return r.path;
+          }),
+        ),
+        NavTool(
+          label: 'Share links',
+          icon: Icons.link_rounded,
+          onOpen: () => _push<void>(ShareLinksScreen(api: widget.api)),
+        ),
+        NavTool(
+          label: 'Assistant',
+          icon: Icons.auto_awesome_outlined,
+          onOpen: () => _push<void>(AssistantScreen(api: widget.api)),
+        ),
+        NavTool(label: 'Connect', icon: Icons.cast_connected_outlined, onOpen: () => _push<void>(ConnectScreen(api: widget.api))),
+      ];
+
+  Map<ShortcutActivator, VoidCallback> _bindings() {
+    final bindings = <ShortcutActivator, VoidCallback>{};
+    for (final modifier in [(meta: true, control: false), (meta: false, control: true)]) {
+      SingleActivator key(LogicalKeyboardKey k) => SingleActivator(k, meta: modifier.meta, control: modifier.control);
+      bindings[key(LogicalKeyboardKey.digit1)] = () => _select(0);
+      bindings[key(LogicalKeyboardKey.digit2)] = () => _select(1);
+      bindings[key(LogicalKeyboardKey.digit3)] = () => _select(2);
+      bindings[key(LogicalKeyboardKey.digit4)] = () => _select(3);
+      bindings[key(LogicalKeyboardKey.keyF)] = _openSearch;
+      bindings[key(LogicalKeyboardKey.keyR)] = _refresh;
+    }
+    return bindings;
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
@@ -82,7 +188,7 @@ class _HomeShellState extends State<HomeShell> {
         onOpenFiles: () => setState(() => _index = 1),
         onOpenBackup: () => setState(() => _index = 2),
       ),
-      FilesScreen(api: widget.api),
+      FilesScreen(api: widget.api, controller: _files),
       BackupScreen(api: widget.api, preferences: widget.preferences),
       SettingsScreen(
         api: widget.api,
@@ -94,7 +200,21 @@ class _HomeShellState extends State<HomeShell> {
         active: _index == 3,
       ),
     ];
+    final keyed = [for (var i = 0; i < pages.length; i++) KeyedSubtree(key: _pageKeys[i], child: pages[i])];
 
+    final size = context.screenSize;
+    // The shortcuts sit above the focus node so they fire even when nothing else is focused.
+    return CallbackShortcuts(
+      bindings: _bindings(),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        child: size == ScreenSize.compact ? _compact(keyed) : _wide(keyed, size),
+      ),
+    );
+  }
+
+  Widget _compact(List<Widget> pages) {
     return Scaffold(
       appBar: AppBar(
         title: const Row(
@@ -112,27 +232,86 @@ class _HomeShellState extends State<HomeShell> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.folder_outlined),
-            selectedIcon: Icon(Icons.folder),
-            label: 'Files',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.photo_outlined),
-            selectedIcon: Icon(Icons.photo),
-            label: 'Backup',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune),
-            label: 'Settings',
+        onDestinationSelected: _select,
+        destinations: [
+          for (final tab in _tabs)
+            NavigationDestination(icon: Icon(tab.icon), selectedIcon: Icon(tab.selectedIcon), label: tab.label),
+        ],
+      ),
+    );
+  }
+
+  Widget _wide(List<Widget> pages, ScreenSize size) {
+    final palette = PocketNasScope.of(context);
+    final tools = _tools();
+    final nav = size == ScreenSize.expanded
+        ? DesktopSidebar(
+            key: const Key('desktop-sidebar'),
+            tabs: _tabs,
+            selectedIndex: _index,
+            onSelect: _select,
+            tools: tools,
+            username: widget.username,
+            onSignOut: _logout,
+            signingOut: _loggingOut,
+          )
+        : DesktopRail(
+            key: const Key('desktop-rail'),
+            tabs: _tabs,
+            selectedIndex: _index,
+            onSelect: _select,
+            tools: tools,
+            username: widget.username,
+            onSignOut: _logout,
+            signingOut: _loggingOut,
+          );
+    return Scaffold(
+      body: Row(
+        children: [
+          nav,
+          Expanded(
+            child: Column(
+              children: [
+                ContentFrame(
+                  maxWidth: _frameWidths[_index],
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(32, 24, 24, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _tabs[_index].label,
+                            key: const Key('page-title'),
+                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontSize: 30),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Refresh  ${shortcutPrefix}R',
+                          icon: Icon(Icons.refresh_rounded, color: palette.muted),
+                          mouseCursor: SystemMouseCursors.click,
+                          onPressed: _refresh,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: _FadeOnChange(
+                    index: _index,
+                    child: IndexedStack(
+                      index: _index,
+                      children: [
+                        for (var i = 0; i < pages.length; i++)
+                          ContentFrame(
+                            maxWidth: _frameWidths[i],
+                            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: pages[i]),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

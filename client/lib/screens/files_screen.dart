@@ -29,16 +29,29 @@ import 'trash_screen.dart';
 import 'versions_screen.dart';
 import 'video_player_screen.dart';
 
+/// Lets the shell (sidebar tools, keyboard shortcuts) drive a [FilesScreen] it does not own.
+class FilesController {
+  _FilesScreenState? _state;
+
+  /// Reloads the folder that is showing.
+  Future<void> refresh() async => _state?._loadFiles();
+
+  /// Shows the folder [path] of share [shareId], if that share is known.
+  Future<void> reveal(int shareId, String path) async => _state?._reveal(shareId, path);
+}
+
 class FilesScreen extends StatefulWidget {
   const FilesScreen({
     super.key,
     required this.api,
+    this.controller,
     this.videoBackendFactory,
     this.saveDirectory,
     this.writeBytes,
   });
 
   final PocketNasApi api;
+  final FilesController? controller;
 
   /// Replaces the real video player in tests.
   final VideoBackendFactory? videoBackendFactory;
@@ -72,8 +85,28 @@ class _FilesScreenState extends State<FilesScreen> {
   @override
   void initState() {
     super.initState();
+    widget.controller?._state = this;
     _loadCapabilities();
     _loadShares();
+  }
+
+  @override
+  void didUpdateWidget(FilesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      if (oldWidget.controller?._state == this) oldWidget.controller?._state = null;
+      widget.controller?._state = this;
+    }
+  }
+
+  Future<void> _reveal(int shareId, String path) async {
+    final share = _shares.where((s) => s.id == shareId).firstOrNull;
+    if (share == null || !mounted) return;
+    setState(() {
+      _share = share;
+      _path = path;
+    });
+    await _loadFiles();
   }
 
   Future<void> _loadCapabilities() async {
@@ -88,6 +121,7 @@ class _FilesScreenState extends State<FilesScreen> {
 
   @override
   void dispose() {
+    if (widget.controller?._state == this) widget.controller?._state = null;
     _staggerTimer?.cancel();
     super.dispose();
   }

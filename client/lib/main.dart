@@ -7,6 +7,7 @@ import 'services/app_preferences.dart';
 import 'services/pocket_nas_api.dart';
 import 'services/pocket_nas_api_error.dart';
 import 'theme/pocket_nas_theme.dart';
+import 'widgets/responsive.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -90,6 +91,7 @@ class _PocketNasAppState extends State<PocketNasApp> {
       child: MaterialApp(
         title: 'Pocket NAS',
         theme: buildPocketNasTheme(dark: _dark),
+        builder: (context, child) => DesktopChrome(child: child!),
         home: _bootstrapping
             ? const Scaffold(
                 body: Center(child: CircularProgressIndicator()),

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pocket_nas/services/pocket_nas_api.dart';
 import 'package:pocket_nas/services/token_storage.dart';
 import 'package:pocket_nas/theme/pocket_nas_theme.dart';
+import 'package:pocket_nas/widgets/responsive.dart';
 
 class FakeResponse {
   const FakeResponse(this.status, [this.body, this.gate]);
@@ -124,6 +125,7 @@ Widget app(Widget child, {bool dark = false}) {
     palette: dark ? PocketNasPalette.night : PocketNasPalette.light,
     child: MaterialApp(
       theme: buildPocketNasTheme(dark: dark),
+      builder: (context, child) => DesktopChrome(child: child!),
       home: child,
     ),
   );
@@ -131,6 +133,13 @@ Widget app(Widget child, {bool dark = false}) {
 
 void phoneSize(WidgetTester tester, {double height = 800}) {
   tester.view.physicalSize = Size(360, height);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+/// A desktop-sized window, for the sidebar, rail and wide-screen layouts.
+void desktopSize(WidgetTester tester, double width, [double height = 800]) {
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 }
