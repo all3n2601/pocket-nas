@@ -1139,6 +1139,28 @@ class PocketNasApi {
     }
   }
 
+  /// Current state of the one-click public link. A server without the
+  /// feature answers 404, which surfaces as a [PocketNasApiException].
+  Future<TunnelState> tunnelStatus() => _tunnelCall('GET', 'tunnel');
+
+  /// Starts the one-click public link (admin only).
+  Future<TunnelState> startTunnel() => _tunnelCall('POST', 'tunnel/start');
+
+  /// Stops the one-click public link (admin only).
+  Future<TunnelState> stopTunnel() => _tunnelCall('POST', 'tunnel/stop');
+
+  Future<TunnelState> _tunnelCall(String method, String path) async {
+    try {
+      final response = await _dio.request<Map<String, dynamic>>(
+        '$baseUrl/api/v1/system/$path',
+        options: Options(method: method),
+      );
+      return TunnelState.fromJson(response.data ?? const {});
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
   /// Runtime diagnostics for this server (version, counts, data directory).
   Future<SystemInfo> systemInfo() async {
     try {
