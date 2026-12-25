@@ -187,3 +187,34 @@ describe("Connect remote access guide", () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("https://nas.example.com");
   });
 });
+
+describe("Connect wizard entry and advanced guide", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("opens the wizard from the hero button and closes it with Escape, returning focus", async () => {
+    renderConnect();
+    const hero = await screen.findByRole("button", { name: /connect my phone from anywhere/i });
+    await userEvent.click(hero);
+    expect(screen.getByRole("dialog", { name: /connect from anywhere/i })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(hero).toHaveFocus();
+  });
+
+  it("keeps the reference guide under a collapsed Advanced disclosure", async () => {
+    renderConnect();
+    await screen.findByText("Reach it from anywhere");
+    const details = screen.getByText("Advanced").closest("details") as HTMLDetailsElement;
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    expect(details).toContainElement(screen.getByText("Reach it from anywhere"));
+  });
+
+  it("shows a scannable QR code for the primary address", async () => {
+    renderConnect();
+    expect(await screen.findByRole("img", { name: "QR code for http://192.168.1.10:8787" })).toBeInTheDocument();
+  });
+});
+

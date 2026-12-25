@@ -18,6 +18,7 @@ import type {
   IndexStatus,
   SearchResponse,
   Tag,
+  TunnelInfo,
   TagColor,
   TextPreview,
   UserAccount,
@@ -446,6 +447,19 @@ export function folderZipUrl(shareId: number, path: string): string {
 
 export function getConnectInfo(): Promise<ConnectInfo> {
   return request<ConnectInfo>("/system/connect").then((r) => r.data);
+}
+
+// One-click public link. Older servers answer 404 for these.
+export function getTunnel(): Promise<TunnelInfo> {
+  return request<TunnelInfo>("/system/tunnel").then((r) => r.data);
+}
+
+export function startTunnel(): Promise<TunnelInfo> {
+  return request<TunnelInfo>("/system/tunnel/start", { method: "POST" }).then((r) => r.data);
+}
+
+export function stopTunnel(): Promise<TunnelInfo> {
+  return request<TunnelInfo>("/system/tunnel/stop", { method: "POST" }).then((r) => r.data);
 }
 
 export interface HostBrowseResult {

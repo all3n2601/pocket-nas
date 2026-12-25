@@ -57,11 +57,11 @@
   border: 1px solid var(--line);
 }
 .cn-qr-svg {
-  width: 132px;
-  height: 132px;
-  padding: 10px;
+  width: 148px;
+  height: 148px;
+  padding: 4px;
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--qr-bg);
   border: 1px solid var(--line);
   flex: none;
   box-shadow: var(--shadow-1);

@@ -35,6 +35,10 @@
   --dur-med: 260ms;
   --dur-slow: 900ms;
 
+  /* QR codes must stay dark-on-light in both themes, or phones cannot scan them. */
+  --qr-bg: #FFFFFF;
+  --qr-fg: #111318;
+
   --focus-ring: 0 0 0 3px var(--bg), 0 0 0 5px var(--accent);
   --font: "Inter", "Segoe UI Variable Text", "SF Pro Text", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-display: "Inter", "Segoe UI Variable Display", "SF Pro Display", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
