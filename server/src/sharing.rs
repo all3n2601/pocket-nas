@@ -29,7 +29,7 @@ fn link_password<'a>(headers: &'a HeaderMap, query: &'a LinkAccessQuery) -> Opti
         .or_else(|| query.password.as_deref())
 }
 
-fn require_admin(state: &AppState, user_id: i64) -> Result<(), ApiError> {
+pub(crate) fn require_admin(state: &AppState, user_id: i64) -> Result<(), ApiError> {
     let role: String = state.with_conn(|conn| {
         conn.query_row("SELECT role FROM users WHERE id = ?1", params![user_id], |r| r.get(0))
             .optional()

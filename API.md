@@ -18,7 +18,7 @@ Timestamps are RFC3339 UTC (`2026-06-02T15:04:05Z`). Sizes and ids that are inte
 
 No accounts exist until setup succeeds.
 
-- Browser: HTTP-only cookie `pocket_nas_session`. Attributes: `HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`. `Secure` is added (on login, setup, and the cookies cleared by logout or by revoking the current session) only when `POCKET_NAS_TRUST_PROXY=1` and the request's last `X-Forwarded-Proto` value is `https`; otherwise it is never set, so plain-HTTP LAN access keeps working. Do not put the token in `localStorage`.
+- Browser: HTTP-only cookie `pocket_nas_session`. Attributes: `HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`. `Secure` is added (on login, setup, and the cookies cleared by logout or by revoking the current session) only when the request came through a trusted proxy (`POCKET_NAS_TRUST_PROXY=1`, or the built-in Cloudflare tunnel's `cloudflared` while it is on, see [Cloudflare quick tunnel](#cloudflare-quick-tunnel)) and its last `X-Forwarded-Proto` value is `https`; otherwise it is never set, so plain-HTTP LAN access keeps working. Do not put the token in `localStorage`.
 - Apps: `Authorization: Bearer <token>`.
 - Same account table for both.
 
@@ -244,7 +244,7 @@ Rules:
 
 `device_name` (optional, string) names this device in the session list: trimmed, 1 to 64 characters, no control characters. When it is missing or invalid the server derives a label such as "Chrome on macOS" from `User-Agent`. `POST /api/v1/setup` accepts the same field.
 
-**Lockout.** A failed login (wrong password or unknown user) counts against the lowercased username and against the client address. 5 failures lock that username for 15 minutes from the failure that triggered the lock. 20 failures from one address block that address for 15 minutes. A successful login clears the username's counter (not the address's). While locked the server answers `429` `{"error":"too many attempts","retry_after_seconds":N}` with a `Retry-After: N` header, even when the password is right. Counters live in memory and reset when the server restarts. Attempts are counted before the password is checked, so simultaneous guesses cannot outrun the lock (a good login gives its count back to the address). The client address is the TCP peer, with IPv6 grouped by /48 (a customer's usual allocation; such addresses appear as `2001:db8:1::/48` in the session list); the last `X-Forwarded-For` entry (the one a trusted proxy appends) is used only when the environment variable `POCKET_NAS_TRUST_PROXY=1` is set and it parses as an IP address. If the in-memory tracker is full of live entries, logins from names it is not already tracking are refused (`429`) until entries expire rather than forgetting anyone's count. Unknown usernames are checked against a dummy hash so timing does not reveal whether an account exists.
+**Lockout.** A failed login (wrong password or unknown user) counts against the lowercased username and against the client address. 5 failures lock that username for 15 minutes from the failure that triggered the lock. 20 failures from one address block that address for 15 minutes. A successful login clears the username's counter (not the address's). While locked the server answers `429` `{"error":"too many attempts","retry_after_seconds":N}` with a `Retry-After: N` header, even when the password is right. Counters live in memory and reset when the server restarts. Attempts are counted before the password is checked, so simultaneous guesses cannot outrun the lock (a good login gives its count back to the address). The client address is the TCP peer, with IPv6 grouped by /48 (a customer's usual allocation; such addresses appear as `2001:db8:1::/48` in the session list); the last `X-Forwarded-For` entry (the one a trusted proxy appends) is used only when the environment variable `POCKET_NAS_TRUST_PROXY=1` is set and it parses as an IP address. While the built-in Cloudflare tunnel is on and `POCKET_NAS_TRUST_PROXY` is not set, a request from a loopback TCP peer (that is `cloudflared`) uses `CF-Connecting-IP`, else the last `X-Forwarded-For` entry; requests from any other peer ignore those headers. If the in-memory tracker is full of live entries, logins from names it is not already tracking are refused (`429`) until entries expire rather than forgetting anyone's count. Unknown usernames are checked against a dummy hash so timing does not reveal whether an account exists.
 
 ### `POST /api/v1/logout`
 
@@ -376,20 +376,47 @@ Requires a session (`401` otherwise). Lists ways to reach the server. Existing f
   "tailscale": { "installed": true, "ip": "100.64.0.7", "url": "http://100.64.0.7:8787" },
   "cloudflared": { "installed": false },
   "public_url": "https://nas.example.com",
+  "tunnel": { "state": "off", "url": null, "error": null, "cloudflared_installed": false },
   "trust_proxy": true,
   "remote_warnings": [],
   "urls": [ { "label": "Public address", "kind": "public", "url": "https://nas.example.com" } ]
 }
 ```
 
-- `public_url`: from `POCKET_NAS_PUBLIC_URL`. Only `http`/`https` URLs with a host are accepted; a trailing `/` is removed. Anything else gives `null` (logged once as a warning).
+- `public_url`: from `POCKET_NAS_PUBLIC_URL` when set. Only `http`/`https` URLs with a host are accepted; a trailing `/` is removed. Anything else is ignored (logged once as a warning). When it is not set and the built-in Cloudflare tunnel is on, it is the tunnel's `https://….trycloudflare.com` link; otherwise `null`.
+- `tunnel`: the same object as `GET /api/v1/system/tunnel` (see below).
 - `trust_proxy`: whether `POCKET_NAS_TRUST_PROXY=1` was set when the server started.
-- `cloudflared.installed`: `true` when `cloudflared --version` runs successfully.
+- `cloudflared.installed`: `true` when a `cloudflared` executable is found (`POCKET_NAS_CLOUDFLARED` when set, otherwise on `PATH`).
 - `tailscale.installed`: `true` when the `tailscale` binary runs, even if it is signed out or stopped; `ip` and `url` are then `null`.
-- `urls` gets `{"label":"Public address","kind":"public","url":public_url}` after the LAN and Tailscale entries when `public_url` is set.
-- `remote_warnings`: strings. Only produced when `public_url` is set: `Set POCKET_NAS_TRUST_PROXY=1 so login lockout sees real client addresses` when `trust_proxy` is `false`, and `Bind to 127.0.0.1 so only your tunnel can reach the server` when the bind address (`POCKET_NAS_BIND`) is `0.0.0.0` or `::`.
+- `urls` gets `{"label":"Public address","kind":"public","url":public_url}` after the LAN and Tailscale entries when `public_url` is set (labelled `Public link (Cloudflare tunnel)` when it is the tunnel's link).
+- `remote_warnings`: strings. Only produced when `POCKET_NAS_PUBLIC_URL` is set (the built-in tunnel needs no setup, so it never warns): `Set POCKET_NAS_TRUST_PROXY=1 so login lockout sees real client addresses` when `trust_proxy` is `false`, and `Bind to 127.0.0.1 so only your tunnel can reach the server` when the bind address (`POCKET_NAS_BIND`) is `0.0.0.0` or `::`.
 
 Run the server behind a tunnel or HTTPS proxy with `POCKET_NAS_BIND=127.0.0.1:8787`, `POCKET_NAS_TRUST_PROXY=1`, and `POCKET_NAS_PUBLIC_URL=https://...`. The proxy must send `X-Forwarded-For` and `X-Forwarded-Proto`, and must overwrite any values the client supplied.
+
+### Cloudflare quick tunnel
+
+The server can run a free [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) itself, so an admin can get a public `https://….trycloudflare.com` link with one click. It needs the `cloudflared` program installed (found on `PATH`, or at the path in `POCKET_NAS_CLOUDFLARED`). The tunnel runs `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:<port>`, where `<port>` is the server's port from `POCKET_NAS_BIND` (default `8787`).
+
+All three routes answer with the same object:
+
+```json
+{ "state": "on", "url": "https://able-brave-cats.trycloudflare.com", "error": null, "cloudflared_installed": true }
+```
+
+- `state`: `"off"`, `"starting"` (waiting for the link), `"on"`, or `"error"`.
+- `url`: the public link; set only while `state` is `"on"`.
+- `error`: a short message while `state` is `"error"`, otherwise `null`. `"cloudflared is not installed"` when the program is missing; otherwise the last line `cloudflared` printed to stderr (when it exited early) or `"cloudflared did not report a public address in time"` (no link after 30 s).
+- `cloudflared_installed`: whether a `cloudflared` executable was found.
+
+`GET /api/v1/system/tunnel`: any signed-in user (`401` otherwise).
+
+`POST /api/v1/system/tunnel/start`: owner or admin (`401` signed out, `403` `{"error":"admin role required"}` for a member). Returns at once with `state` `"starting"` (poll `GET` until it is `"on"` or `"error"`), or `"error"` right away when `cloudflared` is missing. Starting while already `"starting"` or `"on"` changes nothing and returns the current state; starting after an `"error"` tries again.
+
+`POST /api/v1/system/tunnel/stop`: owner or admin. Kills `cloudflared` and returns `state` `"off"`, also when it was off or in `"error"` (the error is cleared).
+
+The state is kept in memory only: after a server restart the tunnel is `"off"`, and `cloudflared` is stopped when the server shuts down (Ctrl-C or SIGTERM). If `cloudflared` exits by itself the state becomes `"error"`. Starting and stopping are recorded in the activity log as `tunnel_start` and `tunnel_stop`.
+
+While the tunnel is on, a request from a loopback TCP peer (`cloudflared` connects from the same machine) is treated as coming through a trusted proxy even without `POCKET_NAS_TRUST_PROXY=1`: its real client address is `CF-Connecting-IP` (else the last `X-Forwarded-For` entry) for login lockout and session addresses, and session cookies are `Secure` when `X-Forwarded-Proto` is `https`. Requests from other addresses keep the normal rules, so sending those headers directly does not help. `POCKET_NAS_TUNNEL_TIMEOUT_MS` replaces the 30 s wait for the link (for tests).
 
 ## Capabilities and video conversion
 

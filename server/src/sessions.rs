@@ -56,6 +56,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
 
+use crate::auth::Peer;
 use crate::{auth, db, error::ApiError, AppState};
 
 pub async fn list(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
@@ -79,6 +80,7 @@ pub async fn list(State(state): State<AppState>, headers: HeaderMap) -> Result<J
 
 pub async fn revoke(
     State(state): State<AppState>,
+    Peer(peer): Peer,
     headers: HeaderMap,
     AxumPath(id): AxumPath<String>,
 ) -> Result<Response, ApiError> {
@@ -87,7 +89,7 @@ pub async fn revoke(
     match removed {
         None => Err(ApiError::not_found("not found")),
         Some(hash) if hash == current => {
-            let secure = auth::should_mark_secure_cookie(&headers, state.trust_proxy);
+            let secure = auth::should_mark_secure_cookie(&headers, state.proxy_trusted_for(peer));
             Ok((StatusCode::NO_CONTENT, auth::clear_cookies(secure)).into_response())
         }
         Some(_) => Ok(StatusCode::NO_CONTENT.into_response()),

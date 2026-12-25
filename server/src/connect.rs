@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::{db_err, ApiError};
-use crate::{auth, db, disks, paths, AppState};
+use crate::{auth, db, disks, paths, tunnel, AppState};
 
 #[derive(Deserialize)]
 pub struct BrowseQuery {
@@ -147,7 +147,7 @@ fn detect_hostname() -> String {
         .unwrap_or_else(|| "pocket-nas".to_string())
 }
 
-/// How long a `tailscale` / `cloudflared` probe may take before it is treated as missing.
+/// How long a `tailscale` probe may take before it is treated as missing.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// `installed` is true when the `tailscale` binary runs at all; `ip` is set only when it
@@ -165,14 +165,6 @@ fn detect_tailscale() -> (bool, Option<String>) {
         .find(|line| !line.is_empty())
         .map(str::to_string);
     (true, ip)
-}
-
-fn detect_cloudflared() -> bool {
-    Command::new("cloudflared")
-        .arg("--version")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
 }
 
 /// Runs a blocking probe off the async runtime, giving up after [`PROBE_TIMEOUT`].
@@ -248,7 +240,7 @@ fn remote_warnings(public_url: Option<&str>, trust_proxy: bool, bind: &str) -> V
     warnings
 }
 
-fn server_port() -> u16 {
+pub(crate) fn server_port() -> u16 {
     ["POCKET_NAS_BIND", "HEARTH_BIND", "NAS_BIND"]
         .into_iter()
         .find_map(|key| std::env::var(key).ok())
@@ -263,9 +255,13 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
     let hostname = detect_hostname();
     let mdns = format!("{}.local", hostname.to_ascii_lowercase());
     let (tailscale_installed, tailscale_ip) = probe(detect_tailscale, (false, None)).await;
-    let cloudflared_installed = probe(detect_cloudflared, false).await;
-    let public_url = public_url();
-    let warnings = remote_warnings(public_url.as_deref(), state.trust_proxy, &bind_address());
+    let tunnel_value = tunnel::status_value(&state);
+    // A configured public address wins over the built-in tunnel's link.
+    let configured_public_url = public_url();
+    let tunnel_url = state.tunnel.public_url();
+    let public_url = configured_public_url.clone().or(tunnel_url);
+    // The built-in tunnel needs no environment setup, so only a configured address warns.
+    let warnings = remote_warnings(configured_public_url.as_deref(), state.trust_proxy, &bind_address());
     let primary_url = lan_ip
         .as_deref()
         .map(|ip| format!("http://{ip}:{port}"))
@@ -297,8 +293,9 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
         }));
     }
     if let Some(url) = &public_url {
+        let label = if configured_public_url.is_some() { "Public address" } else { "Public link (Cloudflare tunnel)" };
         urls.push(json!({
-            "label": "Public address",
+            "label": label,
             "kind": "public",
             "url": url,
         }));
@@ -315,8 +312,9 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
             "ip": tailscale_ip,
             "url": tailscale_ip.as_deref().map(|ip| format!("http://{ip}:{port}")),
         },
-        "cloudflared": { "installed": cloudflared_installed },
+        "cloudflared": { "installed": tunnel_value["cloudflared_installed"] },
         "public_url": public_url,
+        "tunnel": tunnel_value,
         "trust_proxy": state.trust_proxy,
         "remote_warnings": warnings,
         "webdav": {

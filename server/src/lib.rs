@@ -29,6 +29,7 @@ mod sessions;
 mod sharing;
 mod trash;
 mod transcode;
+mod tunnel;
 mod uploads;
 mod web;
 
@@ -48,6 +49,7 @@ pub struct AppState {
     index: Arc<index::IndexRuntime>,
     dupes: Arc<dupes::DupesRuntime>,
     transcode: Arc<transcode::TranscodeRuntime>,
+    tunnel: Arc<tunnel::TunnelRuntime>,
 }
 
 impl AppState {
@@ -62,6 +64,19 @@ impl AppState {
     /// Tells the background indexer that files changed, so it rescans soon.
     pub fn index_touch(&self) {
         self.index.touch();
+    }
+
+    /// Whether `X-Forwarded-*` headers on a request from this TCP peer can be believed:
+    /// when the operator trusts their proxy (`POCKET_NAS_TRUST_PROXY=1`), or when the
+    /// built-in Cloudflare tunnel is on and the peer is loopback (that is `cloudflared`).
+    /// A peer elsewhere on the network never gets the tunnel's trust.
+    pub(crate) fn proxy_trusted_for(&self, peer: Option<std::net::SocketAddr>) -> bool {
+        self.trust_proxy || self.tunnel_peer(peer)
+    }
+
+    /// True for a loopback peer while the built-in tunnel is on.
+    pub(crate) fn tunnel_peer(&self, peer: Option<std::net::SocketAddr>) -> bool {
+        tunnel::is_loopback_peer(peer) && self.tunnel.is_on()
     }
 }
 
@@ -119,6 +134,7 @@ fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState
         index: Arc::new(index::IndexRuntime::new()),
         dupes: Arc::new(dupes::DupesRuntime::new()),
         transcode: Arc::new(transcode::TranscodeRuntime::new(ffmpeg)),
+        tunnel: Arc::new(tunnel::TunnelRuntime::new()),
         trust_proxy: ["POCKET_NAS_TRUST_PROXY", "HEARTH_TRUST_PROXY"]
             .into_iter()
             .any(|key| std::env::var(key).map(|v| v == "1").unwrap_or(false)),
@@ -226,6 +242,9 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/shares/{id}/download", get(files::download))
         .route("/api/v1/shares/{id}/stream", get(transcode::stream))
         .route("/api/v1/system/capabilities", get(transcode::capabilities))
+        .route("/api/v1/system/tunnel", get(tunnel::status))
+        .route("/api/v1/system/tunnel/start", post(tunnel::start))
+        .route("/api/v1/system/tunnel/stop", post(tunnel::stop))
         .route("/api/v1/shares/{id}/mkdir", post(files::mkdir))
         .route("/api/v1/shares/{id}/rename", post(files::rename))
         .route("/api/v1/shares/{id}/bulk-delete", post(bulk::bulk_delete))

@@ -116,7 +116,8 @@ fn clear_cookie(secure: bool) -> String {
 }
 
 /// The session cookie is `Secure` only when the request arrived over HTTPS
-/// through a trusted proxy: `POCKET_NAS_TRUST_PROXY=1` and the last
+/// through a trusted proxy (`POCKET_NAS_TRUST_PROXY=1`, or the built-in tunnel's
+/// `cloudflared`, see `AppState::proxy_trusted_for`) and the last
 /// `X-Forwarded-Proto` value is `https`. Plain-HTTP LAN access keeps working
 /// without it.
 pub(crate) fn should_mark_secure_cookie(headers: &HeaderMap, trust_proxy: bool) -> bool {
@@ -275,7 +276,7 @@ pub async fn setup(
     let info = new_session_info(
         body.device_name.as_deref(),
         &headers,
-        client_ip(&headers, peer, state.trust_proxy),
+        request_ip(&state, &headers, peer),
     );
     let username = validate_username(&body.username)?;
     validate_password(&body.password)?;
@@ -333,7 +334,7 @@ pub async fn setup(
             },
         ))
     })?;
-    let secure = should_mark_secure_cookie(&headers, state.trust_proxy);
+    let secure = should_mark_secure_cookie(&headers, state.proxy_trusted_for(peer));
     Ok(auth_response(StatusCode::CREATED, &token, user, secure))
 }
 
@@ -369,19 +370,24 @@ fn unix_now() -> u64 {
 /// IPv6 addresses are grouped by their /48 prefix (a customer's usual allocation) so one site cannot
 /// dodge the limit, or fill the tracker, by rotating through its own /64s.
 pub(crate) fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> String {
-    let forwarded = trust_proxy
-        .then(|| {
-            // Several header lines count as one list in order; the proxy's entry is the last.
-            headers
-                .get_all("x-forwarded-for")
-                .iter()
-                .next_back()
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.rsplit(',').next())
-                .and_then(|v| v.trim().parse::<std::net::IpAddr>().ok())
-        })
-        .flatten();
-    match forwarded.or_else(|| peer.map(|p| p.ip())) {
+    let forwarded = trust_proxy.then(|| last_forwarded_for(headers)).flatten();
+    rate_limit_key(forwarded.or_else(|| peer.map(|p| p.ip())))
+}
+
+/// The last `X-Forwarded-For` address. Several header lines count as one list in order;
+/// the proxy's entry is the last.
+fn last_forwarded_for(headers: &HeaderMap) -> Option<std::net::IpAddr> {
+    headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next())
+        .and_then(|v| v.trim().parse::<std::net::IpAddr>().ok())
+}
+
+fn rate_limit_key(ip: Option<std::net::IpAddr>) -> String {
+    match ip {
         // Dual-stack sockets report IPv4 clients as ::ffff:a.b.c.d; key those by the IPv4 address.
         Some(std::net::IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
             Some(v4) => v4.to_string(),
@@ -393,6 +399,22 @@ pub(crate) fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_pro
         Some(ip) => ip.to_string(),
         None => "unknown".to_string(),
     }
+}
+
+/// [`client_ip`] for a request to this server. Without `POCKET_NAS_TRUST_PROXY`, a request from
+/// a loopback peer while the built-in Cloudflare tunnel is on came through `cloudflared`: the
+/// real client is `CF-Connecting-IP` (falling back to the last `X-Forwarded-For` entry). That
+/// header is only believed in this case, never from other peers or behind an operator's own proxy.
+pub(crate) fn request_ip(state: &AppState, headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
+    if !state.trust_proxy && state.tunnel_peer(peer) {
+        let real = headers
+            .get("cf-connecting-ip")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<std::net::IpAddr>().ok())
+            .or_else(|| last_forwarded_for(headers));
+        return rate_limit_key(real.or_else(|| peer.map(|p| p.ip())));
+    }
+    client_ip(headers, peer, state.trust_proxy)
 }
 
 /// A request that carries `X-Forwarded-For` from a loopback or private address, while proxy
@@ -417,8 +439,8 @@ pub async fn login(
 ) -> Result<Response, ApiError> {
     let username = body.username.trim().to_string();
     let password = body.password.clone();
-    let ip = client_ip(&headers, peer, state.trust_proxy);
-    if should_warn_about_proxy(&headers, peer, state.trust_proxy)
+    let ip = request_ip(&state, &headers, peer);
+    if should_warn_about_proxy(&headers, peer, state.proxy_trusted_for(peer))
         && !state.proxy_warned.swap(true, std::sync::atomic::Ordering::Relaxed)
     {
         tracing::warn!(
@@ -445,7 +467,7 @@ pub async fn login(
     state.limiter.finish_success(&username, &ip);
     let info = new_session_info(body.device_name.as_deref(), &headers, ip);
     let token = state.with_conn(|conn| issue_session(conn, user.id, &info))?;
-    let secure = should_mark_secure_cookie(&headers, state.trust_proxy);
+    let secure = should_mark_secure_cookie(&headers, state.proxy_trusted_for(peer));
     Ok(auth_response(
         StatusCode::OK,
         &token,
@@ -474,7 +496,7 @@ pub(crate) fn clear_cookies(secure: bool) -> axum::response::AppendHeaders<[(hea
     ])
 }
 
-pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn logout(State(state): State<AppState>, Peer(peer): Peer, headers: HeaderMap) -> Response {
     let cookie = session_cookie(&headers);
     let bearer = bearer_token(&headers);
     let _ = state.with_conn(|conn| {
@@ -488,7 +510,7 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Respon
         }
         Ok(())
     });
-    let secure = should_mark_secure_cookie(&headers, state.trust_proxy);
+    let secure = should_mark_secure_cookie(&headers, state.proxy_trusted_for(peer));
     (StatusCode::NO_CONTENT, clear_cookies(secure)).into_response()
 }
 
