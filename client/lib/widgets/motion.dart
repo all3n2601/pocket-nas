@@ -46,21 +46,28 @@ class Pressable extends StatefulWidget {
 
 class _PressableState extends State<Pressable> {
   bool _down = false;
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
     final reduced = PocketNasMotion.reduced(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => setState(() => _down = true),
-      onTapCancel: () => setState(() => _down = false),
-      onTapUp: (_) => setState(() => _down = false),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: _down && !reduced ? 0.97 : 1,
-        duration: PocketNasMotion.fast,
-        curve: PocketNasMotion.curve,
-        child: widget.child,
+    // A pointer (macOS, tablets with a mouse) gets the click cursor and a slight lift.
+    return MouseRegion(
+      cursor: widget.onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _down = true),
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: (_) => setState(() => _down = false),
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: reduced ? 1 : (_down ? 0.97 : (_hover ? 1.015 : 1)),
+          duration: PocketNasMotion.fast,
+          curve: PocketNasMotion.curve,
+          child: widget.child,
+        ),
       ),
     );
   }

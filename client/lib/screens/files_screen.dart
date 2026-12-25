@@ -14,13 +14,16 @@ import '../services/video_backend.dart';
 import '../theme/pocket_nas_theme.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/file_list_row.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
+import '../widgets/responsive.dart';
 import '../widgets/tag_dot.dart';
 import 'audio_player_screen.dart';
 import 'collections_screen.dart';
 import 'favorites_screen.dart';
 import 'folder_picker_screen.dart';
+import 'home_screen.dart' show formatBytes;
 import 'housekeeping_screen.dart';
 import 'search_screen.dart';
 import 'share_links_screen.dart';
@@ -29,16 +32,29 @@ import 'trash_screen.dart';
 import 'versions_screen.dart';
 import 'video_player_screen.dart';
 
+/// Lets the shell (sidebar tools, keyboard shortcuts) drive a [FilesScreen] it does not own.
+class FilesController {
+  _FilesScreenState? _state;
+
+  /// Reloads the folder that is showing.
+  Future<void> refresh() async => _state?._loadFiles();
+
+  /// Shows the folder [path] of share [shareId], if that share is known.
+  Future<void> reveal(int shareId, String path) async => _state?._reveal(shareId, path);
+}
+
 class FilesScreen extends StatefulWidget {
   const FilesScreen({
     super.key,
     required this.api,
+    this.controller,
     this.videoBackendFactory,
     this.saveDirectory,
     this.writeBytes,
   });
 
   final PocketNasApi api;
+  final FilesController? controller;
 
   /// Replaces the real video player in tests.
   final VideoBackendFactory? videoBackendFactory;
@@ -66,14 +82,36 @@ class _FilesScreenState extends State<FilesScreen> {
   String? _error;
   // Cards fade in once per listing; tiles scrolled in later must not replay it.
   bool _stagger = true;
+  // Wide windows show a list by default; the toggle in the toolbar switches to the photo grid.
+  bool _listMode = true;
   bool _videoTranscoding = false;
   Timer? _staggerTimer;
 
   @override
   void initState() {
     super.initState();
+    widget.controller?._state = this;
     _loadCapabilities();
     _loadShares();
+  }
+
+  @override
+  void didUpdateWidget(FilesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      if (oldWidget.controller?._state == this) oldWidget.controller?._state = null;
+      widget.controller?._state = this;
+    }
+  }
+
+  Future<void> _reveal(int shareId, String path) async {
+    final share = _shares.where((s) => s.id == shareId).firstOrNull;
+    if (share == null || !mounted) return;
+    setState(() {
+      _share = share;
+      _path = path;
+    });
+    await _loadFiles();
   }
 
   Future<void> _loadCapabilities() async {
@@ -88,6 +126,7 @@ class _FilesScreenState extends State<FilesScreen> {
 
   @override
   void dispose() {
+    if (widget.controller?._state == this) widget.controller?._state = null;
     _staggerTimer?.cancel();
     super.dispose();
   }
@@ -178,6 +217,8 @@ class _FilesScreenState extends State<FilesScreen> {
           builder: (ctx) => Dialog(
             backgroundColor: Colors.black,
             insetPadding: const EdgeInsets.all(16),
+            // A picture deserves more room than a prompt: wider than the 560 px dialog cap.
+            constraints: const BoxConstraints(maxWidth: 960),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -270,7 +311,7 @@ class _FilesScreenState extends State<FilesScreen> {
   Widget _folderCrumbs() {
     final palette = PocketNasScope.of(context);
     final parts = _path.isEmpty ? <String>[] : _path.split('/');
-    return Padding(
+    final crumbs = Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Wrap(
         spacing: 4,
@@ -290,6 +331,8 @@ class _FilesScreenState extends State<FilesScreen> {
         ],
       ),
     );
+    // A phone keeps the trail centred as before; a wide window reads left to right.
+    return context.isWideWindow ? Align(alignment: Alignment.centerLeft, child: crumbs) : crumbs;
   }
 
   Widget _crumb(String label,
@@ -1157,6 +1200,14 @@ class _FilesScreenState extends State<FilesScreen> {
           child: Row(
             children: [
               const Spacer(),
+              if (context.isWideWindow)
+                IconButton(
+                    tooltip: _listMode ? 'Show as grid' : 'Show as list',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _listMode = !_listMode),
+                    icon: Icon(_listMode
+                        ? Icons.grid_view_rounded
+                        : Icons.view_list_rounded)),
               IconButton(
                   tooltip: 'Favorites',
                   visualDensity: VisualDensity.compact,
@@ -1239,24 +1290,74 @@ class _FilesScreenState extends State<FilesScreen> {
                               child: EmptyState(
                                   kind: EmptyKind.folder,
                                   message: 'This folder is empty.')))
-                      : GridView.builder(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                          gridDelegate:
-                              const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 180,
-                            mainAxisSpacing: 12,
-                            crossAxisSpacing: 12,
-                            childAspectRatio: 0.78,
-                          ),
-                          itemCount: _entries.length,
-                          itemBuilder: (context, i) => StaggerIn(
-                              index: math.min(i, 8),
-                              enabled: _stagger,
-                              child: _card(_entries[i])),
+                      : LayoutBuilder(
+                          builder: (context, constraints) =>
+                              constraints.maxWidth >= Breakpoints.medium && _listMode
+                                  ? _entryList()
+                                  : _entryGrid(),
                         ),
         ),
         if (_selected.isNotEmpty) _selectionBar(palette),
       ],
+    );
+  }
+
+  Widget _entryGrid() {
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 180,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.78,
+      ),
+      itemCount: _entries.length,
+      itemBuilder: (context, i) => StaggerIn(
+          index: math.min(i, 8), enabled: _stagger, child: _card(_entries[i])),
+    );
+  }
+
+  /// Wide windows: a table-like list with aligned Name / Size / Modified columns.
+  Widget _entryList() {
+    final palette = PocketNasScope.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(PocketNasRadius.md),
+          border: Border.all(color: palette.line),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(PocketNasRadius.md - 1),
+          child: Column(
+            children: [
+              const FileListHeader(),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: _entries.length,
+                  itemBuilder: (context, i) {
+                    final entry = _entries[i];
+                    return FileListRow(
+                      key: ValueKey(entry.path),
+                      entry: entry,
+                      thumb: FileThumb(
+                          api: widget.api, shareId: _share!.id, entry: entry),
+                      selected: _selected.contains(entry.path),
+                      starred: _favoritePaths.contains(entry.path),
+                      tags: _itemTags[entry.path] ?? const <ItemTag>[],
+                      sizeText: formatBytes(entry.size),
+                      onOpen: () => _openEntry(entry),
+                      onToggleSelected: () => _toggleSelected(entry.path),
+                      onActions: () => _showActions(entry),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

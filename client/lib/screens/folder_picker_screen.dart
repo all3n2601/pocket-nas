@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/motion.dart';
 
@@ -122,7 +123,7 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
     final parts = _path.isEmpty ? <String>[] : _path.split('/');
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
-      body: Column(
+      body: ContentFrame(child: Column(
         children: [
           SizedBox(
             height: 56,
@@ -256,7 +257,7 @@ class _FolderPickerScreenState extends State<FolderPickerScreen> {
                               ),
           ),
         ],
-      ),
+      )),
     );
   }
 }

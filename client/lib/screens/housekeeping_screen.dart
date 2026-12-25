@@ -8,6 +8,7 @@ import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../services/selection.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
@@ -292,7 +293,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
         title: const Text('Tidy up'),
         bottom: TabBar(controller: _controller, onTap: _changeTab, isScrollable: true, tabAlignment: TabAlignment.start, tabs: [for (final t in _tabs) Tab(text: t)]),
       ),
-      body: RefreshIndicator(
+      body: ContentFrame(child: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -311,7 +312,7 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> with SingleTick
             ..._body(palette),
           ],
         ),
-      ),
+      )),
       bottomNavigationBar: _selected.isEmpty ? null : _bar(palette, disabled: allCopies.isNotEmpty),
     );
   }

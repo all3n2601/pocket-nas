@@ -8,6 +8,7 @@ import 'services/pocket_nas_api.dart';
 import 'services/pocket_nas_api_error.dart';
 import 'theme/pocket_nas_theme.dart';
 import 'widgets/intro_splash.dart';
+import 'widgets/responsive.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -109,7 +110,7 @@ class _PocketNasAppState extends State<PocketNasApp> {
         builder: (context, child) => IntroSplash(
           enabled: widget.playIntro && widget.preferences.showIntro,
           ready: !_bootstrapping,
-          child: child ?? const SizedBox.shrink(),
+          child: DesktopChrome(child: child ?? const SizedBox.shrink()),
         ),
         home: _bootstrapping
             ? const Scaffold(

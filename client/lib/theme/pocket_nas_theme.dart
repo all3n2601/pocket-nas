@@ -204,6 +204,14 @@ ThemeData buildPocketNasTheme({required bool dark}) {
         (s) => IconThemeData(color: s.contains(WidgetState.selected) ? p.accent : p.muted),
       ),
     ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: p.surface,
+      indicatorColor: p.accentSoft,
+      selectedIconTheme: IconThemeData(color: p.accent),
+      unselectedIconTheme: IconThemeData(color: p.muted),
+      selectedLabelTextStyle: TextStyle(color: p.accent, fontWeight: FontWeight.w600),
+      unselectedLabelTextStyle: TextStyle(color: p.muted, fontWeight: FontWeight.w600),
+    ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: p.accent,
@@ -235,11 +243,14 @@ ThemeData buildPocketNasTheme({required bool dark}) {
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: p.surface,
+      // Phones keep Material's 280 minimum; on a wide window dialogs stop at 560.
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 560),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PocketNasRadius.lg)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: p.surface,
+      constraints: const BoxConstraints(maxWidth: 560),
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(PocketNasRadius.lg))),
     ),

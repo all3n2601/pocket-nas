@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
@@ -297,7 +298,7 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
               icon: const Icon(Icons.refresh_rounded)),
         ],
       ),
-      body: Column(
+      body: ContentFrame(child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
@@ -365,7 +366,7 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
                       ? _detailBody(palette)
                       : _listBody(palette)),
         ],
-      ),
+      )),
     );
   }
 

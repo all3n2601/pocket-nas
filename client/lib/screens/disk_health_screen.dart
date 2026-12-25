@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/group_card.dart';
 import '../widgets/motion.dart';
@@ -83,7 +84,7 @@ class _DiskHealthScreenState extends State<DiskHealthScreen> {
     final disks = _disks;
     return Scaffold(
       appBar: AppBar(title: const Text('Disk health')),
-      body: RefreshIndicator(
+      body: ContentFrame(child: RefreshIndicator(
         onRefresh: _load,
         child: _loading
             ? ListView(
@@ -198,7 +199,7 @@ class _DiskHealthScreenState extends State<DiskHealthScreen> {
                     ),
                 ],
               ),
-      ),
+      )),
     );
   }
 
