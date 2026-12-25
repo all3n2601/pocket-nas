@@ -24,6 +24,8 @@ Future<(Harness, List<String>)> pumpShell(WidgetTester tester, Map<String, FakeR
     onLoggedOut: () => events.add('out'),
     dark: false,
     onToggleTheme: () => events.add('theme'),
+    showIntro: true,
+    onToggleIntro: () => events.add('intro'),
   )));
   await tester.pumpAndSettle();
   return (h, events);
