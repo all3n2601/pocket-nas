@@ -647,6 +647,54 @@ class PocketNasApi {
   String publicLinkUrl(ShareLink link) =>
       '$baseUrl/api/v1/public/links/${link.token}/${link.isUpload ? 'upload' : 'download'}';
 
+  /// The most recent activity events, newest first (the server returns at most 100).
+  Future<List<ActivityEvent>> listActivity() async {
+    try {
+      final response =
+          await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/activity');
+      return (response.data!['events'] as List<dynamic>)
+          .map((e) => ActivityEvent.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<List<UserAccount>> listUsers() async {
+    try {
+      final response =
+          await _dio.get<Map<String, dynamic>>('$baseUrl/api/v1/users');
+      return (response.data!['users'] as List<dynamic>)
+          .map((e) => UserAccount.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  /// Creates an account. Only an admin's request is accepted (403 otherwise).
+  Future<UserAccount> createUser(String username, String password,
+      {String role = 'member'}) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/users',
+        data: {'username': username, 'password': password, 'role': role},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return UserAccount.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> deleteUser(int id) async {
+    try {
+      await _dio.delete<void>('$baseUrl/api/v1/users/$id');
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
   Future<List<Album>> listAlbums() async {
     try {
       final response =
