@@ -187,6 +187,8 @@ class _HomeShellState extends State<HomeShell> {
         username: widget.username,
         onOpenFiles: () => setState(() => _index = 1),
         onOpenBackup: () => setState(() => _index = 2),
+        onOpenSearch: _openSearch,
+        onOpenTrash: () => _push<void>(TrashScreen(api: widget.api)),
       ),
       FilesScreen(api: widget.api, controller: _files),
       BackupScreen(api: widget.api, preferences: widget.preferences),

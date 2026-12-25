@@ -22,6 +22,8 @@ class HomeScreen extends StatefulWidget {
     required this.username,
     required this.onOpenFiles,
     required this.onOpenBackup,
+    this.onOpenSearch,
+    this.onOpenTrash,
   });
 
   final PocketNasApi api;
@@ -29,8 +31,20 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenFiles;
   final VoidCallback onOpenBackup;
 
+  /// Extra quick actions, shown only when there is room for a grid (never on a phone).
+  final VoidCallback? onOpenSearch;
+  final VoidCallback? onOpenTrash;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
+}
+
+/// From this width the quick actions form a grid instead of the phone's two-up row.
+const double _gridMinWidth = 600;
+
+int _columnsFor(double width, {required int max}) {
+  final fit = (width / 220).floor();
+  return fit.clamp(2, max);
 }
 
 class _HomeScreenState extends State<HomeScreen> {
@@ -81,16 +95,29 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 18),
         StaggerIn(
           index: 1,
-          child: Row(
-            children: [
-              Expanded(
-                child: _AppTile(label: 'Files', hint: 'Browse your shares', icon: Icons.folder_outlined, onTap: widget.onOpenFiles),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _AppTile(label: 'Backup', hint: 'Camera roll', icon: Icons.photo_outlined, onTap: widget.onOpenBackup),
-              ),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final tiles = [
+                _AppTile(label: 'Files', hint: 'Browse your shares', icon: Icons.folder_outlined, onTap: widget.onOpenFiles),
+                _AppTile(label: 'Backup', hint: 'Camera roll', icon: Icons.photo_outlined, onTap: widget.onOpenBackup),
+                if (constraints.maxWidth >= _gridMinWidth && widget.onOpenSearch != null)
+                  _AppTile(label: 'Search', hint: 'Find any file', icon: Icons.search_rounded, onTap: widget.onOpenSearch!),
+                if (constraints.maxWidth >= _gridMinWidth && widget.onOpenTrash != null)
+                  _AppTile(label: 'Trash', hint: 'Restore deleted files', icon: Icons.delete_outline, onTap: widget.onOpenTrash!),
+              ];
+              if (constraints.maxWidth < _gridMinWidth) {
+                return Row(
+                  children: [
+                    Expanded(child: tiles[0]),
+                    const SizedBox(width: 12),
+                    Expanded(child: tiles[1]),
+                  ],
+                );
+              }
+              final columns = _columnsFor(constraints.maxWidth, max: 4);
+              final width = (constraints.maxWidth - 12 * (columns - 1)) / columns;
+              return Wrap(spacing: 12, runSpacing: 12, children: [for (final t in tiles) SizedBox(width: width, child: t)]);
+            },
           ),
         ),
         const SizedBox(height: 26),
@@ -108,7 +135,8 @@ class _HomeScreenState extends State<HomeScreen> {
               final wide = constraints.maxWidth > 720;
               final cards = [for (var i = 0; i < disks.length; i++) StaggerIn(index: i + 2, child: _diskCard(disks[i]))];
               if (!wide) return Column(children: cards);
-              final width = (constraints.maxWidth - 12) / 2;
+              final columns = constraints.maxWidth >= 1000 ? 3 : 2;
+              final width = (constraints.maxWidth - 12 * (columns - 1)) / columns;
               return Wrap(spacing: 12, runSpacing: 12, children: [for (final c in cards) SizedBox(width: width, child: c)]);
             },
           ),

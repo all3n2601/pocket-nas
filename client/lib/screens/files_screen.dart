@@ -14,13 +14,16 @@ import '../services/video_backend.dart';
 import '../theme/pocket_nas_theme.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/file_list_row.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
+import '../widgets/responsive.dart';
 import '../widgets/tag_dot.dart';
 import 'audio_player_screen.dart';
 import 'collections_screen.dart';
 import 'favorites_screen.dart';
 import 'folder_picker_screen.dart';
+import 'home_screen.dart' show formatBytes;
 import 'housekeeping_screen.dart';
 import 'search_screen.dart';
 import 'share_links_screen.dart';
@@ -79,6 +82,8 @@ class _FilesScreenState extends State<FilesScreen> {
   String? _error;
   // Cards fade in once per listing; tiles scrolled in later must not replay it.
   bool _stagger = true;
+  // Wide windows show a list by default; the toggle in the toolbar switches to the photo grid.
+  bool _listMode = true;
   bool _videoTranscoding = false;
   Timer? _staggerTimer;
 
@@ -1193,6 +1198,14 @@ class _FilesScreenState extends State<FilesScreen> {
           child: Row(
             children: [
               const Spacer(),
+              if (context.isWideWindow)
+                IconButton(
+                    tooltip: _listMode ? 'Show as grid' : 'Show as list',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _listMode = !_listMode),
+                    icon: Icon(_listMode
+                        ? Icons.grid_view_rounded
+                        : Icons.view_list_rounded)),
               IconButton(
                   tooltip: 'Favorites',
                   visualDensity: VisualDensity.compact,
@@ -1275,24 +1288,74 @@ class _FilesScreenState extends State<FilesScreen> {
                               child: EmptyState(
                                   kind: EmptyKind.folder,
                                   message: 'This folder is empty.')))
-                      : GridView.builder(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                          gridDelegate:
-                              const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 180,
-                            mainAxisSpacing: 12,
-                            crossAxisSpacing: 12,
-                            childAspectRatio: 0.78,
-                          ),
-                          itemCount: _entries.length,
-                          itemBuilder: (context, i) => StaggerIn(
-                              index: math.min(i, 8),
-                              enabled: _stagger,
-                              child: _card(_entries[i])),
+                      : LayoutBuilder(
+                          builder: (context, constraints) =>
+                              constraints.maxWidth >= Breakpoints.medium && _listMode
+                                  ? _entryList()
+                                  : _entryGrid(),
                         ),
         ),
         if (_selected.isNotEmpty) _selectionBar(palette),
       ],
+    );
+  }
+
+  Widget _entryGrid() {
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 180,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.78,
+      ),
+      itemCount: _entries.length,
+      itemBuilder: (context, i) => StaggerIn(
+          index: math.min(i, 8), enabled: _stagger, child: _card(_entries[i])),
+    );
+  }
+
+  /// Wide windows: a table-like list with aligned Name / Size / Modified columns.
+  Widget _entryList() {
+    final palette = PocketNasScope.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(PocketNasRadius.md),
+          border: Border.all(color: palette.line),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(PocketNasRadius.md - 1),
+          child: Column(
+            children: [
+              const FileListHeader(),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: _entries.length,
+                  itemBuilder: (context, i) {
+                    final entry = _entries[i];
+                    return FileListRow(
+                      key: ValueKey(entry.path),
+                      entry: entry,
+                      thumb: FileThumb(
+                          api: widget.api, shareId: _share!.id, entry: entry),
+                      selected: _selected.contains(entry.path),
+                      starred: _favoritePaths.contains(entry.path),
+                      tags: _itemTags[entry.path] ?? const <ItemTag>[],
+                      sizeText: formatBytes(entry.size),
+                      onOpen: () => _openEntry(entry),
+                      onToggleSelected: () => _toggleSelected(entry.path),
+                      onActions: () => _showActions(entry),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
