@@ -30,9 +30,32 @@ async fn main() {
     let app = pocket_nas_server::build_server_app(pocket_nas_server::default_data_dir());
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+            shutdown_signal().await;
             tracing::info!("shutting down gracefully");
         })
         .await
         .unwrap_or_else(|err| panic!("server stopped: {err}"));
+}
+
+/// Ctrl-C, or SIGTERM from a service manager. Shutting down gracefully drops the runtime,
+/// which also kills a Cloudflare tunnel's `cloudflared` child.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
 }

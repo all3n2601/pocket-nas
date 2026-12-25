@@ -3051,6 +3051,8 @@ impl RemoteAccessEnv {
             "POCKET_NAS_BIND",
             "HEARTH_BIND",
             "NAS_BIND",
+            "POCKET_NAS_CLOUDFLARED",
+            "POCKET_NAS_TUNNEL_TIMEOUT_MS",
         ]
         .into_iter()
         .map(|key| (key, std::env::var(key).ok()))
@@ -3197,4 +3199,403 @@ async fn connect_remote_access_fields_and_secure_cookies() {
         cookies.iter().any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Secure")),
         "{cookies:?}"
     );
+}
+
+// ---- One-click Cloudflare quick tunnel (fake `cloudflared` scripts, Unix only) ----
+
+#[cfg(unix)]
+mod tunnel {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    const TUNNEL_URL: &str = "https://fake-quick-tunnel.trycloudflare.com";
+
+    /// Like `fresh_server`, but serves with connect info so the server sees the TCP peer
+    /// (`127.0.0.1` here, as for the real `cloudflared`).
+    async fn tunnel_server() -> (tempfile::TempDir, Running) {
+        let dir = tempfile::tempdir().unwrap();
+        let share = dir.path().join("share");
+        std::fs::create_dir(&share).unwrap();
+        let app = build_app(dir.path().join("data"));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
+                .await
+                .unwrap();
+        });
+        let server = Running {
+            base: format!("http://{addr}"),
+            client: reqwest::Client::builder().cookie_store(true).build().unwrap(),
+        };
+        setup(&server, &share, false).await;
+        (dir, server)
+    }
+
+    fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// Records its pid, arguments and number of launches, prints the link, then idles.
+    fn working_script(dir: &Path) -> PathBuf {
+        script(
+            dir,
+            "cloudflared-ok",
+            &format!(
+                "echo $$ > '{d}/pid'\necho \"$@\" >> '{d}/args'\necho started >> '{d}/starts'\n\
+                 echo 'INF Requesting new quick Tunnel on trycloudflare.com...' >&2\n\
+                 echo 'INF |  {TUNNEL_URL}  |' >&2\nexec sleep 300",
+                d = dir.display()
+            ),
+        )
+    }
+
+    fn pid_alive(pid: &str) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+
+    fn read_pid(dir: &Path) -> String {
+        std::fs::read_to_string(dir.join("pid")).unwrap().trim().to_string()
+    }
+
+    async fn wait_until_gone(pid: &str) {
+        for _ in 0..60 {
+            if !pid_alive(pid) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("process {pid} is still running");
+    }
+
+    async fn post_tunnel(client: &reqwest::Client, server: &Running, action: &str) -> reqwest::Response {
+        client.post(format!("{}/api/v1/system/tunnel/{action}", server.base)).send().await.unwrap()
+    }
+
+    async fn tunnel_json(server: &Running, action: &str) -> serde_json::Value {
+        let response = post_tunnel(&server.client, server, action).await;
+        assert_eq!(response.status(), 200, "{action}");
+        response.json().await.unwrap()
+    }
+
+    async fn wait_for_state(server: &Running, want: &str) -> serde_json::Value {
+        for _ in 0..100 {
+            let value = get_json(server, "/api/v1/system/tunnel").await;
+            if value["state"] == want {
+                return value;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("tunnel never reached {want}: {}", get_json(server, "/api/v1/system/tunnel").await);
+    }
+
+    fn env_for(program: Option<&Path>) -> RemoteAccessEnv {
+        let env = RemoteAccessEnv::capture();
+        env.set("POCKET_NAS_CLOUDFLARED", program.and_then(Path::to_str));
+        env.set("POCKET_NAS_TUNNEL_TIMEOUT_MS", None);
+        env.set("POCKET_NAS_PUBLIC_URL", None);
+        env.set("POCKET_NAS_TRUST_PROXY", None);
+        env.set("HEARTH_TRUST_PROXY", None);
+        env.set("POCKET_NAS_BIND", Some("127.0.0.1:18787"));
+        env.set("HEARTH_BIND", None);
+        env.set("NAS_BIND", None);
+        env
+    }
+
+    async fn login_from(server: &Running, headers: &[(&str, &str)]) -> reqwest::Response {
+        let mut request = reqwest::Client::new()
+            .post(format!("{}/api/v1/login", server.base))
+            .json(&serde_json::json!({ "username": "ada", "password": "correct horse" }));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        request.send().await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_admins_control_the_tunnel() {
+        let _lock = REMOTE_ACCESS_ENV_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let ok = working_script(dir.path());
+        let _env = env_for(Some(&ok));
+        let (_data, server) = tunnel_server().await;
+
+        let anon = reqwest::Client::new();
+        assert_eq!(anon.get(format!("{}/api/v1/system/tunnel", server.base)).send().await.unwrap().status(), 401);
+        assert_eq!(post_tunnel(&anon, &server, "start").await.status(), 401);
+        assert_eq!(post_tunnel(&anon, &server, "stop").await.status(), 401);
+
+        let made = server
+            .client
+            .post(format!("{}/api/v1/users", server.base))
+            .json(&serde_json::json!({ "username": "bob", "password": "password123", "role": "member" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(made.status(), 201);
+        let bob = reqwest::Client::builder().cookie_store(true).build().unwrap();
+        let login = bob
+            .post(format!("{}/api/v1/login", server.base))
+            .json(&serde_json::json!({ "username": "bob", "password": "password123" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(login.status(), 200);
+
+        // A member can read the state but not change it.
+        let seen: serde_json::Value =
+            bob.get(format!("{}/api/v1/system/tunnel", server.base)).send().await.unwrap().json().await.unwrap();
+        assert_eq!(seen["state"], "off");
+        assert_eq!(seen["cloudflared_installed"], true);
+        assert_eq!(post_tunnel(&bob, &server, "start").await.status(), 403);
+        assert_eq!(post_tunnel(&bob, &server, "stop").await.status(), 403);
+        assert!(!dir.path().join("starts").exists(), "a member must not start cloudflared");
+        assert_eq!(get_json(&server, "/api/v1/system/tunnel").await["state"], "off");
+    }
+
+    #[tokio::test]
+    async fn start_reports_the_link_is_idempotent_and_stop_kills_the_process() {
+        let _lock = REMOTE_ACCESS_ENV_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let ok = working_script(dir.path());
+        let _env = env_for(Some(&ok));
+        let (_data, server) = tunnel_server().await;
+
+        let off = get_json(&server, "/api/v1/system/tunnel").await;
+        assert_eq!(
+            off,
+            serde_json::json!({ "state": "off", "url": null, "error": null, "cloudflared_installed": true })
+        );
+
+        // Returns at once, before the link is known.
+        let started = tunnel_json(&server, "start").await;
+        assert_eq!(started["state"], "starting", "{started}");
+        assert!(started["url"].is_null() && started["error"].is_null(), "{started}");
+        let on = wait_for_state(&server, "on").await;
+        assert_eq!(on["url"], TUNNEL_URL);
+        assert!(on["error"].is_null());
+
+        // Pointed at this server's port, without the self-updater.
+        let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
+        assert_eq!(args.trim(), "tunnel --no-autoupdate --url http://127.0.0.1:18787");
+
+        // Starting again changes nothing and launches nothing.
+        let again = tunnel_json(&server, "start").await;
+        assert_eq!(again["state"], "on");
+        assert_eq!(again["url"], TUNNEL_URL);
+        assert_eq!(std::fs::read_to_string(dir.path().join("starts")).unwrap().lines().count(), 1);
+
+        // The connect info carries the link.
+        let connect = get_json(&server, "/api/v1/system/connect").await;
+        assert_eq!(connect["public_url"], TUNNEL_URL);
+        assert_eq!(connect["tunnel"], on);
+        assert_eq!(connect["cloudflared"]["installed"], true);
+        let urls = connect["urls"].as_array().unwrap();
+        let public: Vec<_> = urls.iter().filter(|u| u["kind"] == "public").collect();
+        assert_eq!(public.len(), 1, "{urls:?}");
+        assert_eq!(public[0]["url"], TUNNEL_URL);
+        assert_eq!(connect["remote_warnings"], serde_json::json!([]), "{connect}");
+
+        // A configured public address still wins.
+        std::env::set_var("POCKET_NAS_PUBLIC_URL", "https://nas.example.com/");
+        let connect = get_json(&server, "/api/v1/system/connect").await;
+        assert_eq!(connect["public_url"], "https://nas.example.com");
+        assert_eq!(connect["tunnel"]["url"], TUNNEL_URL);
+        std::env::remove_var("POCKET_NAS_PUBLIC_URL");
+
+        // Stop kills the child and reports off.
+        let pid = read_pid(dir.path());
+        assert!(pid_alive(&pid));
+        let stopped = tunnel_json(&server, "stop").await;
+        assert_eq!(stopped["state"], "off");
+        assert!(stopped["url"].is_null() && stopped["error"].is_null());
+        assert!(!pid_alive(&pid), "cloudflared must be dead once stop returns");
+        let connect = get_json(&server, "/api/v1/system/connect").await;
+        assert!(connect["public_url"].is_null(), "{connect}");
+        assert_eq!(connect["tunnel"]["state"], "off");
+        assert!(!connect["urls"].as_array().unwrap().iter().any(|u| u["kind"] == "public"));
+
+        // Stopping again is harmless, and the tunnel can be started again.
+        assert_eq!(tunnel_json(&server, "stop").await["state"], "off");
+        assert_eq!(tunnel_json(&server, "start").await["state"], "starting");
+        assert_eq!(wait_for_state(&server, "on").await["url"], TUNNEL_URL);
+        assert_eq!(tunnel_json(&server, "stop").await["state"], "off");
+
+        // Start and stop are in the activity log.
+        let activity = get_json(&server, "/api/v1/activity").await.to_string();
+        assert!(activity.contains("tunnel_start") && activity.contains("tunnel_stop"), "{activity}");
+    }
+
+    #[tokio::test]
+    async fn missing_cloudflared_is_a_clear_error() {
+        let _lock = REMOTE_ACCESS_ENV_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let _env = env_for(Some(&dir.path().join("no-such-cloudflared")));
+        let (_data, server) = tunnel_server().await;
+
+        let off = get_json(&server, "/api/v1/system/tunnel").await;
+        assert_eq!(off["cloudflared_installed"], false);
+        let started = tunnel_json(&server, "start").await;
+        assert_eq!(started["state"], "error");
+        assert_eq!(started["error"], "cloudflared is not installed");
+        assert!(started["url"].is_null());
+        assert_eq!(started["cloudflared_installed"], false);
+        assert_eq!(get_json(&server, "/api/v1/system/tunnel").await["state"], "error");
+        let connect = get_json(&server, "/api/v1/system/connect").await;
+        assert_eq!(connect["cloudflared"]["installed"], false);
+        assert_eq!(connect["tunnel"]["state"], "error");
+        assert!(connect["public_url"].is_null());
+
+        // Stop clears the error.
+        let stopped = tunnel_json(&server, "stop").await;
+        assert_eq!(stopped["state"], "off");
+        assert!(stopped["error"].is_null());
+    }
+
+    #[tokio::test]
+    async fn no_link_in_time_is_an_error_and_leaves_no_process() {
+        let _lock = REMOTE_ACCESS_ENV_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let silent = script(dir.path(), "cloudflared-silent", &format!("echo $$ > '{}/pid'\nexec sleep 300", dir.path().display()));
+        let env = env_for(Some(&silent));
+        env.set("POCKET_NAS_TUNNEL_TIMEOUT_MS", Some("600"));
+        let (_data, server) = tunnel_server().await;
+
+        assert_eq!(tunnel_json(&server, "start").await["state"], "starting");
+        let failed = wait_for_state(&server, "error").await;
+        assert!(failed["url"].is_null());
+        assert!(failed["error"].as_str().unwrap().contains("did not report a public address"), "{failed}");
+        wait_until_gone(&read_pid(dir.path())).await;
+        // Not running any more, so the public link is gone and a retry is allowed.
+        assert!(get_json(&server, "/api/v1/system/connect").await["public_url"].is_null());
+        assert_eq!(tunnel_json(&server, "start").await["state"], "starting");
+        assert_eq!(tunnel_json(&server, "stop").await["state"], "off");
+    }
+
+    #[tokio::test]
+    async fn exiting_early_reports_the_last_stderr_line() {
+        let _lock = REMOTE_ACCESS_ENV_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let failing = script(
+            dir.path(),
+            "cloudflared-fail",
+            "echo 'starting up' >&2\necho 'ERR failed to reach the edge' >&2\nexit 1",
+        );
+        let _env = env_for(Some(&failing));
+        let (_data, server) = tunnel_server().await;
+
+        assert_eq!(tunnel_json(&server, "start").await["state"], "starting");
+        let failed = wait_for_state(&server, "error").await;
+        assert!(failed["url"].is_null());
+        let message = failed["error"].as_str().unwrap();
+        assert!(message.contains("exited") && message.contains("ERR failed to reach the edge"), "{message}");
+        assert_eq!(tunnel_json(&server, "stop").await["state"], "off");
+    }
+
+    #[tokio::test]
+    async fn a_tunnel_that_dies_later_becomes_an_error() {
+        let _lock = REMOTE_ACCESS_ENV_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let dying = script(
+            dir.path(),
+            "cloudflared-dying",
+            &format!("echo 'INF |  {TUNNEL_URL}  |' >&2\nsleep 1\necho 'ERR connection lost' >&2\nexit 1"),
+        );
+        let _env = env_for(Some(&dying));
+        let (_data, server) = tunnel_server().await;
+
+        assert_eq!(tunnel_json(&server, "start").await["state"], "starting");
+        assert_eq!(wait_for_state(&server, "on").await["url"], TUNNEL_URL);
+        let failed = wait_for_state(&server, "error").await;
+        assert!(failed["url"].is_null(), "{failed}");
+        assert!(failed["error"].as_str().unwrap().contains("connection lost"), "{failed}");
+        assert!(get_json(&server, "/api/v1/system/connect").await["public_url"].is_null());
+    }
+
+    #[tokio::test]
+    async fn loopback_peers_are_trusted_as_the_proxy_only_while_the_tunnel_is_on() {
+        let _lock = REMOTE_ACCESS_ENV_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let ok = working_script(dir.path());
+        let _env = env_for(Some(&ok));
+        let (_data, server) = tunnel_server().await;
+        let spoof = [("cf-connecting-ip", "198.51.100.23"), ("x-forwarded-for", "192.0.2.1, 198.51.100.24"), ("x-forwarded-proto", "https")];
+
+        // Tunnel off: the headers mean nothing, even from a loopback peer.
+        let login = login_from(&server, &spoof).await;
+        assert_eq!(login.status(), 200);
+        assert!(!set_cookie_headers(&login).iter().any(|c| c.contains("Secure")));
+        let probe = reqwest::Client::builder().cookie_store(true).build().unwrap();
+        let signed_in = probe
+            .post(format!("{}/api/v1/login", server.base))
+            .json(&serde_json::json!({ "username": "ada", "password": "correct horse" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(signed_in.status(), 200);
+        assert!(sessions_of(&server, &probe).await.iter().all(|s| s["ip"] == "127.0.0.1"));
+
+        // Tunnel on: cloudflared (loopback) is trusted for the real address and https.
+        assert_eq!(tunnel_json(&server, "start").await["state"], "starting");
+        wait_for_state(&server, "on").await;
+        let via_tunnel = reqwest::Client::builder().cookie_store(true).build().unwrap();
+        let login = via_tunnel
+            .post(format!("{}/api/v1/login", server.base))
+            .header("cf-connecting-ip", "198.51.100.23")
+            .header("x-forwarded-proto", "https")
+            .json(&serde_json::json!({ "username": "ada", "password": "correct horse" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(login.status(), 200);
+        assert!(set_cookie_headers(&login).iter().any(|c| c.starts_with("pocket_nas_session=") && c.contains("Secure")));
+        let mine = sessions_of(&server, &via_tunnel).await;
+        assert!(mine.iter().any(|s| s["ip"] == "198.51.100.23"), "{mine:?}");
+
+        // No CF-Connecting-IP: the last X-Forwarded-For entry; plain http stays non-Secure.
+        let login = login_from(&server, &[("x-forwarded-for", "192.0.2.1, 198.51.100.24"), ("x-forwarded-proto", "http")]).await;
+        assert!(!set_cookie_headers(&login).iter().any(|c| c.contains("Secure")));
+        let logout = reqwest::Client::new()
+            .post(format!("{}/api/v1/logout", server.base))
+            .header("x-forwarded-proto", "https")
+            .send()
+            .await
+            .unwrap();
+        assert!(set_cookie_headers(&logout).iter().any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Secure")));
+
+        // Lockout counts the real client address, not cloudflared's: one visitor filling its
+        // address budget never locks out another visitor behind the same tunnel.
+        let guess = |ip: &'static str, name: String| {
+            let url = format!("{}/api/v1/login", server.base);
+            async move {
+                reqwest::Client::new()
+                    .post(url)
+                    .header("cf-connecting-ip", ip)
+                    .json(&serde_json::json!({ "username": name, "password": "wrong password" }))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status()
+                    .as_u16()
+            }
+        };
+        for i in 0..20 {
+            assert_eq!(guess("198.51.100.50", format!("guest{i}")).await, 401);
+        }
+        assert_eq!(guess("198.51.100.50", "one-more".into()).await, 429);
+        assert_eq!(guess("198.51.100.51", "someone-else".into()).await, 401);
+
+        // Stopped again: untrusted.
+        assert_eq!(tunnel_json(&server, "stop").await["state"], "off");
+        let login = login_from(&server, &spoof).await;
+        assert!(!set_cookie_headers(&login).iter().any(|c| c.contains("Secure")));
+    }
 }
