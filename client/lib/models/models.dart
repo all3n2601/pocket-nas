@@ -1035,6 +1035,15 @@ class TailscaleInfo {
   final String? url;
 }
 
+class CloudflaredInfo {
+  const CloudflaredInfo({this.installed = false});
+
+  factory CloudflaredInfo.fromJson(Map<String, dynamic> json) =>
+      CloudflaredInfo(installed: json['installed'] as bool? ?? false);
+
+  final bool installed;
+}
+
 class WebdavInfo {
   const WebdavInfo({required this.enabled, required this.url});
 
@@ -1058,6 +1067,10 @@ class ConnectInfo {
     required this.webdav,
     required this.shares,
     required this.urls,
+    this.publicUrl,
+    this.trustProxy = false,
+    this.cloudflared = const CloudflaredInfo(),
+    this.remoteWarnings = const [],
   });
 
   factory ConnectInfo.fromJson(Map<String, dynamic> json) => ConnectInfo(
@@ -1076,6 +1089,17 @@ class ConnectInfo {
         urls: ((json['urls'] as List<dynamic>?) ?? const [])
             .map((e) => ConnectUrl.fromJson(e as Map<String, dynamic>))
             .toList(),
+        // Remote-access fields are absent on older servers; default them.
+        publicUrl: json['public_url'] as String?,
+        trustProxy: json['trust_proxy'] as bool? ?? false,
+        cloudflared: json['cloudflared'] is Map<String, dynamic>
+            ? CloudflaredInfo.fromJson(
+                json['cloudflared'] as Map<String, dynamic>)
+            : const CloudflaredInfo(),
+        remoteWarnings:
+            ((json['remote_warnings'] as List<dynamic>?) ?? const [])
+                .map((e) => e as String)
+                .toList(),
       );
 
   final String primaryUrl;
@@ -1087,6 +1111,10 @@ class ConnectInfo {
   final WebdavInfo webdav;
   final int shares;
   final List<ConnectUrl> urls;
+  final String? publicUrl;
+  final bool trustProxy;
+  final CloudflaredInfo cloudflared;
+  final List<String> remoteWarnings;
 }
 
 class SystemInfo {
