@@ -149,6 +149,19 @@ You are sending file names and snippets to the provider you choose, so pick one 
 - **Devices.** Settings → Devices lists every signed-in browser and phone with its last-seen time and address. Sign one out, or sign out all others. It also lists phones that back up photos.
 - **Trash.** Nothing is deleted outright. See [Deleting is never final](#deleting-is-never-final).
 
+## Reach it from anywhere
+
+By default Pocket NAS only answers on your home network. To reach it from a coffee shop or mobile data, pick one of these. The full walkthrough, with steps for each, is in [docs/remote-access.md](docs/remote-access.md).
+
+- **Tailscale (recommended).** A private network between your devices. No router changes, no domain, and nothing is exposed to the internet. Install it on the computer and the phone, sign in to the same account, and open the Tailscale address. The Connect page shows that address once Tailscale is installed and signed in.
+- **Cloudflare Tunnel.** A public `https://` address with no open router port. Good if you want to share a link with someone who does not have Tailscale. Run the server with `POCKET_NAS_BIND=127.0.0.1:8787` and `POCKET_NAS_TRUST_PROXY=1`.
+- **Your own reverse proxy.** Caddy or nginx with HTTPS, if you already run one.
+- **Other VPNs.** WireGuard or ZeroTier work like Tailscale.
+
+Set `POCKET_NAS_PUBLIC_URL` to the address you share (for example `https://nas.example.com`) and the Connect page shows it as "Public address".
+
+Please do not forward a port on your router. It puts the login page on the open internet for every scanner to find. Use one of the options above instead.
+
 ## Settings
 
 | Variable | What it does | Default |
@@ -156,6 +169,7 @@ You are sending file names and snippets to the provider you choose, so pick one 
 | `POCKET_NAS_BIND` | Address the server listens on | `0.0.0.0:8787` |
 | `POCKET_NAS_DATA_DIR` | Where the database is kept | `data` next to the install |
 | `POCKET_NAS_TRUST_PROXY` | Set to `1` behind a trusted proxy | off |
+| `POCKET_NAS_PUBLIC_URL` | Public address shown on the Connect page, for example `https://nas.example.com`. Also set `POCKET_NAS_TRUST_PROXY=1` so sessions get the `Secure` cookie flag when your proxy sends `X-Forwarded-Proto: https` | not set |
 | `POCKET_NAS_FFMPEG` | Path to the optional `ffmpeg` binary used to convert videos | `ffmpeg` on `PATH` |
 
 Video conversion is optional: if neither `POCKET_NAS_FFMPEG` nor `ffmpeg` on `PATH` is found, playback of MKV, AVI and HEVC stays download-only.
