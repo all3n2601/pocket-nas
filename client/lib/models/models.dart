@@ -1309,3 +1309,102 @@ class AiBatchResult {
   final List<AiExecutedOp> executed;
   final bool canUndo;
 }
+
+class FileVersion {
+  const FileVersion({
+    required this.id,
+    required this.shareId,
+    required this.path,
+    required this.size,
+    required this.note,
+    required this.createdAt,
+  });
+
+  factory FileVersion.fromJson(Map<String, dynamic> json) => FileVersion(
+        id: json['id'] as String,
+        shareId: (json['share_id'] as num).toInt(),
+        path: json['path'] as String? ?? '',
+        size: (json['size'] as num?)?.toInt() ?? 0,
+        note: json['note'] as String? ?? '',
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final String id;
+  final int shareId;
+  final String path;
+  final int size;
+  final String note;
+  final String createdAt;
+}
+
+class HealthAlert {
+  const HealthAlert({
+    required this.level,
+    required this.kind,
+    required this.title,
+    required this.detail,
+  });
+
+  factory HealthAlert.fromJson(Map<String, dynamic> json) => HealthAlert(
+        level: json['level'] as String? ?? 'info',
+        kind: json['kind'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        detail: json['detail'] as String? ?? '',
+      );
+
+  final String level;
+  final String kind;
+  final String title;
+  final String detail;
+}
+
+class HealthSummary {
+  const HealthSummary({
+    required this.disksTotal,
+    required this.disksOnline,
+    required this.sharesTotal,
+    required this.sharesOnline,
+    required this.trashItems,
+    required this.trashBytes,
+    required this.versionSnapshots,
+  });
+
+  factory HealthSummary.fromJson(Map<String, dynamic> json) => HealthSummary(
+        disksTotal: (json['disks_total'] as num?)?.toInt() ?? 0,
+        disksOnline: (json['disks_online'] as num?)?.toInt() ?? 0,
+        sharesTotal: (json['shares_total'] as num?)?.toInt() ?? 0,
+        sharesOnline: (json['shares_online'] as num?)?.toInt() ?? 0,
+        trashItems: (json['trash_items'] as num?)?.toInt() ?? 0,
+        trashBytes: (json['trash_bytes'] as num?)?.toInt() ?? 0,
+        versionSnapshots: (json['version_snapshots'] as num?)?.toInt() ?? 0,
+      );
+
+  final int disksTotal;
+  final int disksOnline;
+  final int sharesTotal;
+  final int sharesOnline;
+  final int trashItems;
+  final int trashBytes;
+  final int versionSnapshots;
+}
+
+class HealthReport {
+  const HealthReport({
+    required this.status,
+    required this.alerts,
+    required this.summary,
+  });
+
+  factory HealthReport.fromJson(Map<String, dynamic> json) => HealthReport(
+        status: json['status'] as String? ?? 'healthy',
+        alerts: (json['alerts'] as List<dynamic>? ?? const [])
+            .map((e) => HealthAlert.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        summary: HealthSummary.fromJson(
+            json['summary'] as Map<String, dynamic>? ?? const {}),
+      );
+
+  final String status;
+  final List<HealthAlert> alerts;
+  final HealthSummary summary;
+}

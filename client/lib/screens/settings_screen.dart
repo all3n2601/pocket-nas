@@ -10,6 +10,7 @@ import 'assistant_screen.dart';
 import 'connect_screen.dart';
 import 'devices_screen.dart';
 import 'users_screen.dart';
+import 'disk_health_screen.dart';
 
 /// Account, appearance, folders and devices in one place. Folders are read-only here; they are
 /// added, renamed and removed from the web page on the computer that hosts them.
@@ -150,6 +151,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: const Text('Dark mode'),
                 value: widget.dark,
                 onChanged: (_) => widget.onToggleTheme(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          Text('System', style: titleStyle),
+          const SizedBox(height: 10),
+          GroupCard(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.health_and_safety_outlined),
+                title: const Text('Disk health'),
+                subtitle: const Text('Storage, alerts, and snapshot status'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => DiskHealthScreen(api: widget.api),
+                  ),
+                ),
               ),
             ],
           ),

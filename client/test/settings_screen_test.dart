@@ -48,8 +48,9 @@ Future<Calls> pumpSettings(
   Harness h, {
   bool dark = false,
   bool signingOut = false,
+  double height = 2400,
 }) async {
-  phoneSize(tester);
+  phoneSize(tester, height: height);
   reduceMotion(tester);
   final calls = Calls();
   await tester.pumpWidget(app(Scaffold(
@@ -160,10 +161,16 @@ void main() {
     final h = harness(extra: {
       'GET /api/v1/users': (_) => const FakeResponse(200, {
             'users': [
-              {'id': 1, 'username': 'ada', 'role': 'owner', 'created_at': '2026-03-06T10:00:00Z'},
+              {
+                'id': 1,
+                'username': 'ada',
+                'role': 'owner',
+                'created_at': '2026-03-06T10:00:00Z'
+              },
             ],
           }),
-      'GET /api/v1/activity': (_) => const FakeResponse(200, {'events': <Object>[]}),
+      'GET /api/v1/activity': (_) =>
+          const FakeResponse(200, {'events': <Object>[]}),
     });
     await pumpSettings(tester, h);
     await tester.ensureVisible(find.text('Users'));
@@ -232,6 +239,35 @@ void main() {
     await tester.tap(find.text('Assistant'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Every share starts disabled'), findsOneWidget);
+  });
+
+  testWidgets('shows disk health entry and opens it', (tester) async {
+    final h = Harness({
+      'GET /api/v1/shares': json(<Object>[]),
+      'GET /api/v1/sessions': json({
+        'sessions': [session('s1', 'This Mac', current: true)]
+      }),
+      'GET /api/v1/backup/devices': json({'devices': <Object>[]}),
+      'GET /api/v1/system/health': json({
+        'status': 'healthy',
+        'alerts': <Object>[],
+        'summary': {
+          'disks_total': 1,
+          'disks_online': 1,
+          'shares_total': 1,
+          'shares_online': 1,
+          'trash_items': 0,
+          'trash_bytes': 0,
+          'version_snapshots': 0,
+        }
+      }),
+      'GET /api/v1/disks': json([disk('Disk 1', 1000, 400)]),
+    });
+    await pumpSettings(tester, h);
+    expect(find.text('Disk health'), findsOneWidget);
+    await tester.tap(find.text('Disk health'));
+    await tester.pumpAndSettle();
+    expect(find.text('All systems healthy'), findsOneWidget);
   });
 
   testWidgets('pull to refresh reloads folders and devices', (tester) async {

@@ -910,6 +910,55 @@ class PocketNasApi {
     }
   }
 
+  Future<HealthReport> systemHealth() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/system/health',
+      );
+      return HealthReport.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<List<FileVersion>> listVersions(int shareId, String path) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/versions',
+        queryParameters: {'share_id': shareId, 'path': path},
+      );
+      return (response.data!['versions'] as List<dynamic>)
+          .map((e) => FileVersion.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<FileVersion> createVersion(int shareId, String path,
+      {String note = ''}) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/versions',
+        data: {'share_id': shareId, 'path': path, 'note': note},
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      return FileVersion.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  Future<void> restoreVersion(String id) async {
+    try {
+      await _dio.post<void>(
+        '$baseUrl/api/v1/versions/${Uri.encodeComponent(id)}/restore',
+      );
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
   /// Searches names and indexed text. Only filters that are set are sent.
   Future<SearchPage> search({
     String q = '',

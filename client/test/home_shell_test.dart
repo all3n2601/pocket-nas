@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support/fakes.dart';
 
 Future<(Harness, List<String>)> pumpShell(WidgetTester tester, Map<String, FakeResponse Function(dynamic)> extra) async {
-  phoneSize(tester);
+  phoneSize(tester, height: 2400);
   reduceMotion(tester);
   SharedPreferences.setMockInitialValues({});
   final prefs = await AppPreferences.load();

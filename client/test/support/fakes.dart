@@ -129,8 +129,8 @@ Widget app(Widget child, {bool dark = false}) {
   );
 }
 
-void phoneSize(WidgetTester tester) {
-  tester.view.physicalSize = const Size(360, 800);
+void phoneSize(WidgetTester tester, {double height = 800}) {
+  tester.view.physicalSize = Size(360, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 }
