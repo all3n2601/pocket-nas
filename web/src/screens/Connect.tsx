@@ -3,6 +3,7 @@ import { ApiException, createShareLink, deleteShareLink, getConnectInfo, getShar
 import { Icon } from "../art/Icon";
 import { ConnectArt } from "../art/Illustrations";
 import { AppShell } from "../components/AppShell";
+import { RemoteAccessGuide } from "../components/RemoteAccessGuide";
 import { SharePathPickerModal } from "../components/SharePathPickerModal";
 import type { ConnectInfo, Share, ShareLink } from "../types";
 import { navigate, timeAgo } from "../utils";
@@ -177,7 +178,7 @@ export function Connect({ onLogout }: Props) {
             {(info?.urls ?? []).map((u) => (
               <li key={u.url} className="feat-row">
                 <span className="feat-icon-badge">
-                  <Icon name={u.kind === "tailscale" ? "shield" : u.kind === "local" ? "monitor" : "phone"} size={18} />
+                  <Icon name={u.kind === "tailscale" ? "shield" : u.kind === "public" ? "cloud" : u.kind === "local" ? "monitor" : "phone"} size={18} />
                 </span>
                 <span className="feat-row-copy">
                   <strong>{u.label}</strong>
@@ -284,6 +285,8 @@ export function Connect({ onLogout }: Props) {
           )}
         </section>
       </div>
+
+      {info && <RemoteAccessGuide info={info} copied={copied} onCopy={(text, label) => void copyText(text, label)} />}
 
       {pickingPath && shares.length > 0 && (
         <SharePathPickerModal

@@ -259,6 +259,11 @@ export interface ConnectInfo {
   webdav: { enabled: boolean; url: string };
   shares: number;
   urls: ConnectUrl[];
+  // Remote-access fields; absent on older servers.
+  public_url?: string | null;
+  trust_proxy?: boolean;
+  cloudflared?: { installed: boolean };
+  remote_warnings?: string[];
 }
 
 export interface HealthAlert {
