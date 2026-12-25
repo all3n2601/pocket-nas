@@ -5,6 +5,7 @@ import '../models/models.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/group_card.dart';
 import '../widgets/motion.dart';
 import 'connect_wizard_screen.dart';
@@ -409,7 +410,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           ),
         ],
       ),
-      body: info == null
+      body: ContentFrame(child: info == null
           ? ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
@@ -562,7 +563,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ],
                 ),
               ],
-            ),
+            )),
     );
   }
 }

@@ -5,6 +5,7 @@ import '../services/format.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/motion.dart';
 
@@ -60,7 +61,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
               icon: const Icon(Icons.refresh_rounded)),
         ],
       ),
-      body: events == null
+      body: ContentFrame(child: events == null
           ? ListView(
               padding: const EdgeInsets.all(12),
               children: [
@@ -100,7 +101,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                         ),
                 ),
               ],
-            ),
+            )),
     );
   }
 

@@ -7,6 +7,7 @@ import '../services/format.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
 import '../widgets/motion.dart';
@@ -154,7 +155,7 @@ class _SearchScreenState extends State<SearchScreen> {
           },
         ),
       ),
-      body: Column(
+      body: ContentFrame(child: Column(
         children: [
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -230,7 +231,7 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
         ],
-      ),
+      )),
     );
   }
 

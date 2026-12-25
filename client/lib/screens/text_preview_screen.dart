@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/motion.dart';
 
 /// Shows the beginning of a text or code file from the server's safe preview endpoint.
@@ -66,7 +67,7 @@ class _TextPreviewScreenState extends State<TextPreviewScreen> {
       appBar: AppBar(
           title:
               Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
-      body: _loading
+      body: ContentFrame(child: _loading
           ? ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -127,7 +128,7 @@ class _TextPreviewScreenState extends State<TextPreviewScreen> {
                       ),
                     ),
                   ],
-                ),
+                )),
     );
   }
 }

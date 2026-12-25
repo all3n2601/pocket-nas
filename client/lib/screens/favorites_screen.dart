@@ -5,6 +5,7 @@ import '../services/format.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
@@ -257,7 +258,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: ContentFrame(child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
@@ -392,7 +393,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                       ),
           ),
         ],
-      ),
+      )),
     );
   }
 

@@ -5,6 +5,7 @@ import '../services/format.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/motion.dart';
@@ -96,7 +97,7 @@ class _VersionsScreenState extends State<VersionsScreen> {
     final versions = _versions;
     return Scaffold(
       appBar: AppBar(title: const Text('Versions')),
-      body: RefreshIndicator(
+      body: ContentFrame(child: RefreshIndicator(
         onRefresh: _load,
         child: versions == null
             ? ListView(
@@ -142,7 +143,7 @@ class _VersionsScreenState extends State<VersionsScreen> {
                       ),
                 ],
               ),
-      ),
+      )),
     );
   }
 

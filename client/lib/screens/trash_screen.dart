@@ -5,6 +5,7 @@ import '../services/format.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/file_thumb.dart';
@@ -163,7 +164,7 @@ class _TrashScreenState extends State<TrashScreen> {
           ),
         ],
       ),
-      body: RefreshIndicator(
+      body: ContentFrame(child: RefreshIndicator(
         onRefresh: _load,
         child: items == null
             ? ListView(padding: const EdgeInsets.all(16), children: [for (var i = 0; i < 4; i++) const Padding(padding: EdgeInsets.only(bottom: 10), child: Skeleton(height: 64, radius: PocketNasRadius.md))])
@@ -184,7 +185,7 @@ class _TrashScreenState extends State<TrashScreen> {
                       StaggerIn(index: i < 8 ? i : 8, child: _row(palette, items[i])),
                 ],
               ),
-      ),
+      )),
     );
   }
 

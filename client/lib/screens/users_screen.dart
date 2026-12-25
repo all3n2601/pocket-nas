@@ -5,6 +5,7 @@ import '../services/format.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/group_card.dart';
@@ -152,7 +153,7 @@ class _UsersScreenState extends State<UsersScreen> {
               icon: const Icon(Icons.refresh_rounded)),
         ],
       ),
-      body: Column(
+      body: ContentFrame(child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_error != null)
@@ -191,7 +192,7 @@ class _UsersScreenState extends State<UsersScreen> {
           ),
           _form(palette),
         ],
-      ),
+      )),
     );
   }
 

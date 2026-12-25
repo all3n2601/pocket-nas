@@ -212,6 +212,8 @@ class _FilesScreenState extends State<FilesScreen> {
           builder: (ctx) => Dialog(
             backgroundColor: Colors.black,
             insetPadding: const EdgeInsets.all(16),
+            // A picture deserves more room than a prompt: wider than the 560 px dialog cap.
+            constraints: const BoxConstraints(maxWidth: 960),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

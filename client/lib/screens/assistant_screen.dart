@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 
 class _ChatMessage {
   _ChatMessage({
@@ -241,7 +242,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: ContentFrame(child: Column(
         children: [
           if (_error != null)
             Padding(
@@ -306,7 +307,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ),
           ),
         ],
-      ),
+      )),
     );
   }
 

@@ -8,6 +8,7 @@ import '../models/models.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
 import '../theme/pocket_nas_theme.dart';
+import '../widgets/responsive.dart';
 import '../widgets/motion.dart';
 
 enum _Option { tailscale, tunnel, wifi }
@@ -216,7 +217,7 @@ class _ConnectWizardScreenState extends State<ConnectWizardScreen> {
             },
           ),
         ),
-        body: AnimatedSwitcher(
+        body: ContentFrame(child: AnimatedSwitcher(
           duration: _dur(),
           child: step2 == null
               ? KeyedSubtree(
@@ -224,7 +225,7 @@ class _ConnectWizardScreenState extends State<ConnectWizardScreen> {
               : KeyedSubtree(
                   key: ValueKey('step2-${step2.name}'),
                   child: _buildFlow(context, step2)),
-        ),
+        )),
       ),
     );
   }
