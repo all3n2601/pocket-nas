@@ -29,7 +29,6 @@ $MarkerName = '.pocket-nas-demo'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path.TrimEnd('\', '/')
 $Port = if ($env:PORT) { $env:PORT } else { '8787' }
-$HostAddr = if ($Lan) { '0.0.0.0' } else { '127.0.0.1' }
 $IsWin = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
 $Sep = [System.IO.Path]::DirectorySeparatorChar
 $Cmp = if ($IsWin) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
@@ -241,15 +240,15 @@ $mediaOut | ForEach-Object { Say "  $_" }
 
 # ---------- start the server, seed, run until Ctrl+C ----------
 
-try {
-  Step "Starting the server on ${HostAddr}:$Port"
+# Start the server on the given address and wait until it listens.
+function Start-DemoServer([string]$bindHost) {
   $saved = @{}
   foreach ($n in 'POCKET_NAS_PUBLIC_URL', 'POCKET_NAS_TRUST_PROXY', 'HEARTH_BIND', 'NAS_BIND', 'HEARTH_DATA_DIR', 'NAS_DATA_DIR', 'POCKET_NAS_DATA_DIR', 'POCKET_NAS_BIND') {
     $saved[$n] = [Environment]::GetEnvironmentVariable($n)
     [Environment]::SetEnvironmentVariable($n, $null)
   }
   $env:POCKET_NAS_DATA_DIR = $DataDir
-  $env:POCKET_NAS_BIND = "${HostAddr}:$Port"
+  $env:POCKET_NAS_BIND = "${bindHost}:$Port"
   try {
     $script:Server = Start-Process -FilePath $ServerBin -WorkingDirectory $DemoDir -PassThru -NoNewWindow `
       -RedirectStandardOutput $LogFile -RedirectStandardError $ErrFile
@@ -257,15 +256,30 @@ try {
     foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
   }
   Set-Content -LiteralPath $PidFile -Value $script:Server.Id
-
-  $BaseUrl = "http://127.0.0.1:$Port"
   for ($i = 0; $i -lt 60; $i++) {
     if ($script:Server.HasExited) {
       if (Test-Path $ErrFile) { Get-Content $ErrFile -Tail 20 | Write-Host }
       Fail "The server exited right away. Log: $ErrFile"
     }
-    if (Test-PortInUse) { break }
+    if (Test-PortInUse) { return }
     Start-Sleep -Milliseconds 250
+  }
+  Fail "The server did not start listening on port $Port. Log: $ErrFile"
+}
+
+try {
+  # Seeding always happens on loopback only, so nobody else on the network can reach the
+  # open setup screen. With -Lan the server is restarted on the Wi-Fi address afterwards.
+  Step "Starting the server on 127.0.0.1:$Port"
+  $BaseUrl = "http://127.0.0.1:$Port"
+  Start-DemoServer '127.0.0.1'
+
+  if ($Lan) {
+    $bytes = New-Object byte[] 9
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    $rng.Dispose()
+    $DemoPassword = 'demo-' + (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
   }
 
   Step 'Setting up the demo account, shares and sample data'
@@ -278,6 +292,12 @@ try {
   $seedLines = @($seedOut | ForEach-Object { "$_" })
   $seedLines | Where-Object { $_ -like '  - *' } | ForEach-Object { Say $_ }
   $LinkDownload = (($seedLines | Where-Object { $_ -like 'LINK_DOWNLOAD=*' } | Select-Object -First 1) -replace '^LINK_DOWNLOAD=', '')
+
+  if ($Lan) {
+    Step "Restarting the server on 0.0.0.0:$Port (your Wi-Fi)"
+    Stop-DemoPid $script:Server.Id
+    Start-DemoServer '0.0.0.0'
+  }
 
   # LAN address
   $LanIp = ''
@@ -295,9 +315,10 @@ try {
   Say ''
   Write-Host 'Pocket NAS demo is ready' -ForegroundColor Green
   Say "  Open        $BaseUrl"
-  Say "  Sign in     username $DemoUser   password $DemoPassword   (throwaway, local only)"
+  $pwNote = if ($Lan) { '(random for this run, throwaway)' } else { '(throwaway, local only)' }
+  Say "  Sign in     username $DemoUser   password $DemoPassword   $pwNote"
   if ($Lan) {
-    if ($LanIp) { Write-Host "  Phone / Mac http://${LanIp}:$Port   listening on your Wi-Fi: anyone on it can use the demo account" -ForegroundColor Yellow }
+    if ($LanIp) { Write-Host "  Phone / Mac http://${LanIp}:$Port   on your Wi-Fi: anyone there who has the password can sign in" -ForegroundColor Yellow }
     else { Say '  Phone / Mac listening on your Wi-Fi, but no LAN address was found. Check the Connect page.' }
   } else {
     if ($LanIp) { Say "  Phone / Mac http://${LanIp}:$Port  (only works if you restart with -Lan)" }

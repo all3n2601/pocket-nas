@@ -14,12 +14,13 @@
 set -euo pipefail
 
 DEMO_USER="demo"
-DEMO_PASSWORD="pocket-demo-2026"
+DEMO_PASSWORD="pocket-demo-2026"   # replaced by a random one per run when --lan is used
 MARKER_NAME=".pocket-nas-demo"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PORT="${PORT:-8787}"
 HOST="127.0.0.1"
+LAN=0
 DO_RESET=0
 DO_OPEN=0
 
@@ -43,7 +44,7 @@ usage() {
 for arg in "$@"; do
   case "$arg" in
     --reset) DO_RESET=1 ;;
-    --lan)   HOST="0.0.0.0" ;;
+    --lan)   LAN=1 ;;
     --open)  DO_OPEN=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "Unknown option: $arg" ;;
@@ -256,22 +257,35 @@ node "$REPO_ROOT/scripts/demo-media.mjs" "$MEDIA_DIR" | sed 's/^/  /'
 trap 'exit 0' INT TERM
 trap cleanup EXIT
 
-step "Starting the server on $HOST:$PORT"
-(
-  cd "$DEMO_DIR"
-  unset POCKET_NAS_PUBLIC_URL POCKET_NAS_TRUST_PROXY HEARTH_BIND NAS_BIND HEARTH_DATA_DIR NAS_DATA_DIR
-  export POCKET_NAS_DATA_DIR="$DATA_DIR" POCKET_NAS_BIND="$HOST:$PORT"
-  exec "$SERVER_BIN" >"$LOG_FILE" 2>&1
-) &
-SERVER_PID=$!
-printf '%s\n' "$SERVER_PID" > "$PID_FILE"
-
 BASE_URL="http://127.0.0.1:$PORT"
-for _ in $(seq 1 60); do
-  kill -0 "$SERVER_PID" 2>/dev/null || { tail -n 20 "$LOG_FILE" >&2 || true; die "The server exited right away. Log: $LOG_FILE"; }
-  (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break
-  sleep 0.25
-done
+
+# Start the server on the given address and wait until it listens.
+start_server() {
+  local bind_host="$1" i
+  (
+    cd "$DEMO_DIR"
+    unset POCKET_NAS_PUBLIC_URL POCKET_NAS_TRUST_PROXY HEARTH_BIND NAS_BIND HEARTH_DATA_DIR NAS_DATA_DIR
+    export POCKET_NAS_DATA_DIR="$DATA_DIR" POCKET_NAS_BIND="$bind_host:$PORT"
+    exec "$SERVER_BIN" >>"$LOG_FILE" 2>&1
+  ) &
+  SERVER_PID=$!
+  printf '%s\n' "$SERVER_PID" > "$PID_FILE"
+  for i in $(seq 1 60); do
+    kill -0 "$SERVER_PID" 2>/dev/null || { tail -n 20 "$LOG_FILE" >&2 || true; die "The server exited right away. Log: $LOG_FILE"; }
+    (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && return 0
+    sleep 0.25
+  done
+  die "The server did not start listening on port $PORT. Log: $LOG_FILE"
+}
+
+# Seeding always happens on loopback only, so nobody else on the network can reach the
+# open setup screen. With --lan the server is restarted on the Wi-Fi address afterwards.
+step "Starting the server on 127.0.0.1:$PORT"
+start_server 127.0.0.1
+
+if [ "$LAN" = 1 ]; then
+  DEMO_PASSWORD="demo-$(node -p "require('crypto').randomBytes(9).toString('hex')")"
+fi
 
 # ---------- seed through the public API ----------
 
@@ -283,6 +297,13 @@ SEED_OUT="$(node "$REPO_ROOT/scripts/demo-seed.mjs" "$BASE_URL" "$MEDIA_DIR" "$D
 }
 printf '%s\n' "$SEED_OUT" | grep '^  - ' || true
 LINK_DOWNLOAD="$(printf '%s\n' "$SEED_OUT" | sed -n 's/^LINK_DOWNLOAD=//p')"
+
+if [ "$LAN" = 1 ]; then
+  step "Restarting the server on 0.0.0.0:$PORT (your Wi-Fi)"
+  stop_pid "$SERVER_PID"
+  HOST="0.0.0.0"
+  start_server 0.0.0.0
+fi
 
 # ---------- addresses ----------
 
@@ -304,10 +325,14 @@ HAS_VIDEO="$(cat "$MEDIA_DIR/.video" 2>/dev/null || echo 0)"
 say ""
 say "${B}${G}Pocket NAS demo is ready${N}"
 say "  Open        ${B}$BASE_URL${N}"
-say "  Sign in     username ${B}$DEMO_USER${N}   password ${B}$DEMO_PASSWORD${N}   ${D}(throwaway, local only)${N}"
+if [ "$LAN" = 1 ]; then
+  say "  Sign in     username ${B}$DEMO_USER${N}   password ${B}$DEMO_PASSWORD${N}   ${D}(random for this run, throwaway)${N}"
+else
+  say "  Sign in     username ${B}$DEMO_USER${N}   password ${B}$DEMO_PASSWORD${N}   ${D}(throwaway, local only)${N}"
+fi
 if [ "$HOST" = "0.0.0.0" ]; then
   if [ -n "$LAN_IP" ]; then
-    say "  Phone / Mac ${B}http://$LAN_IP:$PORT${N}   ${Y}listening on your Wi-Fi: anyone on it can use the demo account${N}"
+    say "  Phone / Mac ${B}http://$LAN_IP:$PORT${N}   ${Y}on your Wi-Fi: anyone there who has the password can sign in${N}"
   else
     say "  Phone / Mac listening on your Wi-Fi, but no LAN address was found. Check the Connect page."
   fi

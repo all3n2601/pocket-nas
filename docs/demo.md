@@ -38,7 +38,7 @@ The script builds the web UI and the release server if they are out of date (the
 | | |
 |---|---|
 | Username | `demo` |
-| Password | `pocket-demo-2026` |
+| Password | `pocket-demo-2026` (with `--lan`, a random password for that run, printed at startup) |
 
 Every start is a fresh start: the previous demo data is replaced, so the demo always opens in the same clean state.
 
@@ -46,7 +46,7 @@ Every start is a fresh start: the previous demo data is replaced, so the demo al
 
 By default the server listens on `127.0.0.1` only, so nothing else on the network can reach the demo account. To connect the phone or Mac app, start with `--lan` (`-Lan` on Windows). The script then prints your computer's address, for example `http://192.168.1.20:8787`. Enter that in the app and sign in with the demo account.
 
-With `--lan`, anyone on the same Wi-Fi who knows the demo password can sign in. Do not use `--lan` on a venue or conference network you do not trust. A personal hotspot from your phone is a good choice there.
+With `--lan`, the script uses a **random password for that run** (shown in the cheat sheet) instead of the fixed one, and it only opens the server to the Wi-Fi after the demo account exists, so nobody else on the network can reach the setup screen. Anyone on the Wi-Fi who has the password can still sign in, and the sample files are readable, so do not use `--lan` on a venue or conference network you do not trust. A personal hotspot from your phone is a good choice there.
 
 ### Keep your username off the screen (optional)
 
@@ -228,7 +228,7 @@ The server runs on your laptop, so the main demo does not need the internet.
 | Script says Node.js, Rust or npm is missing | Prerequisite not installed | Install what the script names, restart the terminal, run again |
 | Build failed | A real compile or npm error | Run what the message says (`cd web && npm run build` or `cd server && cargo build --release`) to see it. If you are short of time, `git checkout` a commit you tested |
 | Browser shows "not found" at the address | Server was built without the web UI | `cd web && npm run build`, then run the script again (it rebuilds the server) |
-| Sign-in says wrong password | Typo, or a stale browser tab from an older demo | Username `demo`, password `pocket-demo-2026`. Use a private window |
+| Sign-in says wrong password | Typo, a stale browser tab, or the run used `--lan` (random password) | Username `demo`, password `pocket-demo-2026`, or the one printed by a `--lan` run. Use a private window |
 | Sign-in says "too many attempts" | Five wrong passwords locks a username for 15 minutes | Press `Ctrl+C` and start again (counters reset when the server restarts) |
 | Everything is empty after sign-in | Seeding failed part way | Read the error the script printed, then `--reset` and start again |
 | Search or Tidy up looks empty | Index still scanning | Wait a few seconds, or press **Rescan now** on the Search screen |
@@ -280,5 +280,5 @@ Safety rules the scripts follow:
 - A folder is only wiped if it is missing, empty, or carries the `.pocket-nas-demo` marker the script wrote.
 - Reset removes exactly `data`, `media`, the logs, the pid file and the marker inside the demo folder. Nothing is ever deleted through an unchecked variable.
 - The media generator refuses to write into a non-empty folder that lacks its own marker.
-- The server listens on `127.0.0.1` unless you pass `--lan`.
+- The server listens on `127.0.0.1` unless you pass `--lan`. Even then, setup and seeding run on `127.0.0.1` first and the server is restarted on the Wi-Fi address afterwards, with a random password.
 - Running the script twice is safe: it stops the earlier demo server (only if the process really is `pocket-nas-server`) and starts clean.
