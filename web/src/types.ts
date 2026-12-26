@@ -5,6 +5,8 @@ export interface ApiError {
 export interface User {
   id: number;
   username: string;
+  /** `owner`, `admin` or `member`. Older servers do not send it. */
+  role?: string;
 }
 
 export interface SetupStatus {

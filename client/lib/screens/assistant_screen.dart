@@ -50,6 +50,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
   AiSettings? _settings;
   String? _error;
   bool _sending = false;
+
+  /// Only an owner or admin may change the provider, base URL or key.
+  bool _isAdmin = false;
   final List<_ChatMessage> _messages = [
     _ChatMessage(
       role: 'assistant',
@@ -77,10 +80,17 @@ class _AssistantScreenState extends State<AssistantScreen> {
         widget.api.listShares(),
         widget.api.aiSettings(),
       ]);
+      var isAdmin = false;
+      try {
+        isAdmin = (await widget.api.me()).isAdmin;
+      } on PocketNasApiException {
+        // Unknown role: leave the editor hidden. The server enforces it anyway.
+      }
       if (!mounted) return;
       setState(() {
         _shares = results[0] as List<PocketNasShare>;
         _settings = results[1] as AiSettings;
+        _isAdmin = isAdmin;
         _error = null;
       });
     } on PocketNasApiException catch (e) {
@@ -235,11 +245,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
       appBar: AppBar(
         title: const Text('Assistant'),
         actions: [
-          IconButton(
-            tooltip: 'AI settings',
-            onPressed: _openSettings,
-            icon: const Icon(Icons.tune_rounded),
-          ),
+          if (_isAdmin)
+            IconButton(
+              tooltip: 'AI settings',
+              onPressed: _openSettings,
+              icon: const Icon(Icons.tune_rounded),
+            ),
         ],
       ),
       body: ContentFrame(child: Column(
@@ -502,6 +513,22 @@ class _AiSettingsSheetState extends State<_AiSettingsSheet> {
   }
 
   Future<void> _save({bool clearKey = false}) async {
+    // The saved key is tied to the provider and base URL it was saved for, so changing either
+    // needs a fresh key (or removing the old one): the old key never goes to a new place.
+    final settings = widget.settings;
+    final baseUrl = _provider == 'compatible' ? _baseUrl.text.trim() : '';
+    final targetChanged =
+        _provider != settings.provider || baseUrl != settings.baseUrl;
+    if (!clearKey &&
+        settings.hasApiKey &&
+        targetChanged &&
+        _apiKey.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('You changed the provider or base URL. Enter a new API '
+            'key, or remove the saved key.'),
+      ));
+      return;
+    }
     setState(() => _saving = true);
     try {
       await widget.api.putAiSettings(

@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{db_err, ApiError, AppJson};
-use crate::{auth, db, paths, trash, AppState};
+use crate::{auth, db, paths, sharing, trash, AppState};
 
 const KEY_FILE: &str = ".hearth-ai-key";
 const SETTING_PROVIDER: &str = "ai_provider";
@@ -23,11 +23,15 @@ const SETTING_MODEL: &str = "ai_model";
 const SETTING_BASE_URL: &str = "ai_base_url";
 const SETTING_API_KEY: &str = "ai_api_key_enc";
 const SETTING_SHARES: &str = "ai_allowed_shares";
+/// `provider\nbase_url` the stored key was saved for. The key is only ever sent there.
+const SETTING_KEY_BINDING: &str = "ai_api_key_binding";
+const MAX_BATCH_OPS: usize = 200;
 
 fn load_or_create_secret(data_dir: &PathBuf) -> Result<[u8; 32], ApiError> {
     let path = data_dir.join(KEY_FILE);
     if let Ok(bytes) = fs::read(&path) {
         if bytes.len() == 32 {
+            restrict_key_file(&path);
             let mut key = [0u8; 32];
             key.copy_from_slice(&bytes);
             return Ok(key);
@@ -35,8 +39,41 @@ fn load_or_create_secret(data_dir: &PathBuf) -> Result<[u8; 32], ApiError> {
     }
     let mut key = [0u8; 32];
     getrandom::getrandom(&mut key).map_err(|_| ApiError::internal())?;
-    let _ = fs::write(&path, key);
+    // A key that could not be saved would make every stored secret unreadable after a restart,
+    // so a failure here is an error, not something to ignore.
+    write_key_file(&path, &key).map_err(|err| {
+        tracing::error!(error = %err, "could not save the assistant key file");
+        ApiError::internal()
+    })?;
     Ok(key)
+}
+
+/// Writes the key file readable by the server's own user only.
+fn write_key_file(path: &std::path::Path, key: &[u8; 32]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(key)?;
+    file.sync_all()?;
+    restrict_key_file(path);
+    Ok(())
+}
+
+/// Tightens a key file made by an older version (it was created with the default mode).
+fn restrict_key_file(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 fn xor_stream(data: &[u8], key: &[u8; 32], nonce: &[u8; 16]) -> Vec<u8> {
@@ -154,34 +191,109 @@ pub async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> 
     Ok(Json(body))
 }
 
+/// Why a base URL may not be used, or `None` when it is fine. Only `compatible` providers use
+/// one (Ollama and LM Studio usually live on the home network, so private addresses are allowed).
+/// Link-local addresses (cloud metadata at 169.254.169.254), unspecified and multicast ones, and
+/// credentials in the URL are refused.
+fn base_url_problem(raw: &str) -> Option<&'static str> {
+    let Ok(url) = reqwest::Url::parse(raw) else {
+        return Some("base URL must start with http:// or https://");
+    };
+    if url.scheme() != "http" && url.scheme() != "https" {
+        return Some("base URL must start with http:// or https://");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Some("base URL must not contain a username or password");
+    }
+    let Some(host) = url.host_str().map(|h| h.trim_start_matches('[').trim_end_matches(']')) else {
+        return Some("base URL needs a host");
+    };
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return blocked_ip(ip);
+    }
+    let name = host.trim_end_matches('.').to_ascii_lowercase();
+    if name == "metadata.google.internal" || name == "metadata" {
+        return Some("base URL points at a cloud metadata service");
+    }
+    None
+}
+
+fn blocked_ip(ip: std::net::IpAddr) -> Option<&'static str> {
+    let ip = match ip {
+        std::net::IpAddr::V6(v6) => v6.to_ipv4_mapped().map(std::net::IpAddr::V4).unwrap_or(ip),
+        other => other,
+    };
+    let bad = match ip {
+        std::net::IpAddr::V4(v4) => v4.is_link_local() || v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast(),
+        std::net::IpAddr::V6(v6) => {
+            v6.is_unspecified() || v6.is_multicast() || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    };
+    bad.then_some("base URL points at a link-local or otherwise unusable address")
+}
+
+fn model_is_valid(model: &str) -> bool {
+    model.len() <= 100
+        && !model.contains("..")
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-' | '/' | '@'))
+}
+
+fn key_binding(provider: &str, base_url: &str) -> String {
+    format!("{provider}\n{base_url}")
+}
+
+/// Changes the assistant provider, model, base URL, key and shares. Admin only: the stored API
+/// key is sent to whatever provider and base URL are saved here, so anyone who can change
+/// those can steal the key. The key is also bound to the provider and base URL it was saved
+/// for; changing either needs a new key (or an explicit clear).
 pub async fn put_settings(
     State(state): State<AppState>,
     headers: HeaderMap,
     AppJson(body): AppJson<AiSettingsPut>,
 ) -> Result<Json<Value>, ApiError> {
-    auth::require(&state, &headers)?;
+    let user = auth::require(&state, &headers)?;
+    sharing::require_admin(&state, user.id)?;
     let provider = match body.provider.as_str() {
         "openai" | "anthropic" | "gemini" | "compatible" => body.provider.clone(),
         _ => return Err(ApiError::bad("unsupported AI provider")),
     };
-    let base_url = body.base_url.trim().to_string();
-    if provider == "compatible" && !base_url.is_empty() && !base_url.starts_with("http://") && !base_url.starts_with("https://") {
-        return Err(ApiError::bad("base URL must start with http:// or https://"));
+    // Only `compatible` providers use a base URL; the others have fixed endpoints.
+    let base_url = if provider == "compatible" { body.base_url.trim().trim_end_matches('/').to_string() } else { String::new() };
+    if !base_url.is_empty() {
+        if let Some(problem) = base_url_problem(&base_url) {
+            return Err(ApiError::bad(problem));
+        }
     }
-    let enc_key = match body.api_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let model = body.model.trim().to_string();
+    if !model_is_valid(&model) || (provider == "gemini" && model.contains('/')) {
+        return Err(ApiError::bad("invalid model name"));
+    }
+    let new_key = body.api_key.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let enc_key = match new_key {
         Some(k) => Some(encrypt_secret(&state.data_dir, k)?),
         None => None,
     };
     let shares_json = serde_json::to_string(&body.allowed_share_ids).unwrap_or_else(|_| "[]".to_string());
     state.with_conn(|conn| {
+        let current_provider = get_setting(conn, SETTING_PROVIDER).unwrap_or_else(|| "openai".to_string());
+        let current_base = get_setting(conn, SETTING_BASE_URL).unwrap_or_default();
+        let has_key = get_setting(conn, SETTING_API_KEY).is_some_and(|s| !s.is_empty());
+        let target_changed = current_provider != provider || current_base != base_url;
+        if has_key && target_changed && !body.clear_key && enc_key.is_none() {
+            return Err(ApiError::bad("changing the provider or base URL needs a new API key, or clear the saved key"));
+        }
         db::set_setting(conn, SETTING_PROVIDER, &provider)?;
-        db::set_setting(conn, SETTING_MODEL, body.model.trim())?;
+        db::set_setting(conn, SETTING_MODEL, &model)?;
         db::set_setting(conn, SETTING_BASE_URL, &base_url)?;
         db::set_setting(conn, SETTING_SHARES, &shares_json)?;
         if body.clear_key {
             db::set_setting(conn, SETTING_API_KEY, "")?;
+            db::set_setting(conn, SETTING_KEY_BINDING, "")?;
         } else if let Some(enc) = enc_key {
             db::set_setting(conn, SETTING_API_KEY, &enc)?;
+            db::set_setting(conn, SETTING_KEY_BINDING, &key_binding(&provider, &base_url))?;
         }
         Ok(())
     })?;
@@ -261,7 +373,14 @@ pub async fn chat(
         let provider = get_setting(conn, SETTING_PROVIDER).unwrap_or_else(|| "openai".to_string());
         let model = get_setting(conn, SETTING_MODEL).unwrap_or_else(|| "gpt-4o-mini".to_string());
         let base_url = get_setting(conn, SETTING_BASE_URL).unwrap_or_default();
-        let enc_key = get_setting(conn, SETTING_API_KEY).unwrap_or_default();
+        let mut enc_key = get_setting(conn, SETTING_API_KEY).unwrap_or_default();
+        // A key is only ever sent to the provider and base URL it was saved for. Keys saved
+        // before bindings existed have none and are used as before.
+        if let Some(bound) = get_setting(conn, SETTING_KEY_BINDING).filter(|b| !b.is_empty()) {
+            if bound != key_binding(&provider, &base_url) {
+                enc_key.clear();
+            }
+        }
         let allowed = allowed_share_ids(conn);
         let matches = search_index_context(conn, &prompt, &allowed);
         Ok((provider, model, base_url, enc_key, allowed, matches))
@@ -320,6 +439,27 @@ pub async fn chat(
     }
 }
 
+/// Re-checks the saved base URL right before use, including what its host name resolves to, so a
+/// name that now points at a link-local address (or a URL saved before these checks) is refused.
+async fn ensure_host_resolves_safely(base_url: &str) -> Result<(), String> {
+    if let Some(problem) = base_url_problem(base_url) {
+        return Err(problem.to_string());
+    }
+    let Ok(url) = reqwest::Url::parse(base_url) else { return Err("invalid base URL".to_string()) };
+    let host = url.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']').to_string();
+    if !host.is_empty() && host.parse::<std::net::IpAddr>().is_err() {
+        let port = url.port_or_known_default().unwrap_or(80);
+        if let Ok(addrs) = tokio::net::lookup_host((host.as_str(), port)).await {
+            for addr in addrs {
+                if let Some(problem) = blocked_ip(addr.ip()) {
+                    return Err(problem.to_string());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn call_provider(
     provider: &str,
     model: &str,
@@ -328,10 +468,16 @@ async fn call_provider(
     system: &str,
     user: &str,
 ) -> Result<String, String> {
+    // Never follow redirects: a provider (or whatever sits at a base URL) must not be able to
+    // bounce the request, or the key, to another address.
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())?;
+    if provider == "compatible" && !base_url.trim().is_empty() {
+        ensure_host_resolves_safely(base_url.trim()).await?;
+    }
 
     match provider {
         "anthropic" => {
@@ -356,9 +502,10 @@ async fn call_provider(
         }
         "gemini" => {
             let mdl = if model.is_empty() { "gemini-2.0-flash" } else { model };
-            let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={api_key}");
+            let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent");
             let res = client
                 .post(url)
+                .header("x-goog-api-key", api_key)
                 .json(&json!({
                     "contents": [{ "parts": [{ "text": format!("{system}\n\nUser: {user}") }] }]
                 }))
@@ -403,6 +550,12 @@ pub async fn apply_batch(
     AppJson(body): AppJson<ApplyBody>,
 ) -> Result<Json<Value>, ApiError> {
     let user = auth::require(&state, &headers)?;
+    if body.ops.len() > MAX_BATCH_OPS {
+        return Err(ApiError::bad("too many operations in one batch"));
+    }
+    if body.summary.chars().count() > 300 {
+        return Err(ApiError::bad("summary is too long"));
+    }
     let mut executed = Vec::new();
     let mut undo_ops: Vec<Value> = Vec::new();
 
@@ -426,6 +579,10 @@ pub async fn apply_batch(
                     let to_rel = op.to.as_deref().ok_or_else(|| ApiError::bad("rename target required"))?;
                     let src = paths::resolve_in_share(&root, &op.path, true)?;
                     let dst = paths::resolve_in_share(&root, to_rel, false)?;
+                    // fs::rename replaces an existing file: never let a batch overwrite one.
+                    if fs::symlink_metadata(&dst.lexical).is_ok() {
+                        return Err(ApiError::conflict("destination exists"));
+                    }
                     fs::rename(&src.lexical, &dst.lexical)?;
                     executed.push(json!({ "op": "rename", "share_id": op.share_id, "from": src.relative, "to": dst.relative }));
                     undo_ops.push(json!({ "op": "rename", "share_id": op.share_id, "from": dst.relative, "to": src.relative }));
@@ -471,12 +628,17 @@ fn run_undo_ops(state: &AppState, ops: &[Value]) {
     for op in ops.iter().rev() {
         let Some(share_id) = op["share_id"].as_i64() else { continue };
         let Ok(Some(share)) = state.with_conn(|conn| db::get_share(conn, share_id)) else { continue };
+        if !share.writable {
+            continue;
+        }
         let root = PathBuf::from(&share.path);
         match op["op"].as_str() {
             Some("rename") => {
                 if let (Some(from), Some(to)) = (op["from"].as_str(), op["to"].as_str()) {
                     if let (Ok(s), Ok(d)) = (paths::resolve_in_share(&root, from, true), paths::resolve_in_share(&root, to, false)) {
-                        let _ = fs::rename(s.lexical, d.lexical);
+                        if fs::symlink_metadata(&d.lexical).is_err() {
+                            let _ = fs::rename(s.lexical, d.lexical);
+                        }
                     }
                 }
             }
@@ -498,12 +660,16 @@ pub async fn undo_batch(
     AxumPath(id): AxumPath<String>,
 ) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
-    let undo_json: String = state.with_conn(|conn| {
-        conn.query_row("SELECT undo_json FROM ai_batches WHERE id = ?1", params![id], |r| r.get(0))
+    let (undo_json, status): (String, String) = state.with_conn(|conn| {
+        conn.query_row("SELECT undo_json, status FROM ai_batches WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()
             .map_err(db_err)?
             .ok_or_else(|| ApiError::not_found("batch not found"))
     })?;
+    // An undone batch stays undone: replaying its undo could move files that were put there since.
+    if status != "applied" {
+        return Err(ApiError::conflict("batch already undone"));
+    }
     let ops: Vec<Value> = serde_json::from_str(&undo_json).unwrap_or_default();
     run_undo_ops(&state, &ops);
     state.with_conn(|conn| {

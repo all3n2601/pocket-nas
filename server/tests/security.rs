@@ -1,0 +1,311 @@
+//! Regression tests for the security audit (see docs/security-audit.md).
+//! Each test names the problem it guards against.
+
+use std::sync::{Arc, Mutex};
+
+use pocket_nas_server::build_app;
+use serde_json::{json, Value};
+
+struct Running {
+    base: String,
+    /// Signed in as the owner, `ada`.
+    client: reqwest::Client,
+    data: std::path::PathBuf,
+}
+
+async fn serve(app: axum::Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
+            .await
+            .unwrap();
+    });
+    format!("http://{addr}")
+}
+
+fn cookie_client() -> reqwest::Client {
+    reqwest::Client::builder().cookie_store(true).build().unwrap()
+}
+
+/// A server with one writable share called `Media` (the `share` folder) and owner `ada`.
+async fn fresh() -> (tempfile::TempDir, Running) {
+    let dir = tempfile::tempdir().unwrap();
+    let share = dir.path().join("share");
+    std::fs::create_dir(&share).unwrap();
+    let data = dir.path().join("data");
+    let base = serve(build_app(data.clone())).await;
+    let client = cookie_client();
+    let response = client
+        .post(format!("{base}/api/v1/setup"))
+        .json(&json!({
+            "username": "ada",
+            "password": "correct horse",
+            "shares": [{ "name": "Media", "path": &share, "writable": true }],
+            "backup": { "share_path": &share, "folder": "Camera" }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 201);
+    (dir, Running { base, client, data })
+}
+
+/// Creates `bob` as a member and returns a client signed in as him.
+async fn member(server: &Running) -> reqwest::Client {
+    let made = server
+        .client
+        .post(format!("{}/api/v1/users", server.base))
+        .json(&json!({ "username": "bob", "password": "password123", "role": "member" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(made.status(), 201);
+    let bob = cookie_client();
+    let login = bob
+        .post(format!("{}/api/v1/login", server.base))
+        .json(&json!({ "username": "bob", "password": "password123" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(login.status(), 200);
+    bob
+}
+
+async fn put_ai(client: &reqwest::Client, server: &Running, body: Value) -> reqwest::Response {
+    client.put(format!("{}/api/v1/ai/settings", server.base)).json(&body).send().await.unwrap()
+}
+
+async fn ai_settings(client: &reqwest::Client, server: &Running) -> Value {
+    let response = client.get(format!("{}/api/v1/ai/settings", server.base)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    response.json().await.unwrap()
+}
+
+/// A stand-in model server that records the headers of every request it gets.
+#[derive(Clone, Default)]
+struct Recorded(Arc<Mutex<Vec<String>>>);
+
+async fn mock_model(record: Recorded, redirect_to: Option<String>) -> String {
+    use axum::http::{header, HeaderMap, StatusCode};
+    use axum::response::IntoResponse;
+    let app = axum::Router::new().fallback(move |headers: HeaderMap| {
+        let record = record.clone();
+        let redirect_to = redirect_to.clone();
+        async move {
+            let auth = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+            record.0.lock().unwrap().push(auth);
+            match redirect_to {
+                Some(target) => (StatusCode::FOUND, [(header::LOCATION, target)]).into_response(),
+                None => axum::Json(json!({ "choices": [{ "message": { "content": "mock reply" } }] })).into_response(),
+            }
+        }
+    });
+    serve(app).await
+}
+
+#[tokio::test]
+async fn member_cannot_change_assistant_settings() {
+    let (_dir, server) = fresh().await;
+    let bob = member(&server).await;
+
+    // The owner saves a key for OpenAI.
+    let saved = put_ai(
+        &server.client,
+        &server,
+        json!({ "provider": "openai", "model": "gpt-4o-mini", "api_key": "sk-owner-key", "allowed_share_ids": [1] }),
+    )
+    .await;
+    assert_eq!(saved.status(), 200);
+
+    // A member could previously point the stored key at their own URL. Now: 403, nothing changes.
+    let attack = put_ai(
+        &bob,
+        &server,
+        json!({ "provider": "compatible", "base_url": "http://127.0.0.1:9", "allowed_share_ids": [1] }),
+    )
+    .await;
+    assert_eq!(attack.status(), 403);
+    let after = ai_settings(&server.client, &server).await;
+    assert_eq!(after["provider"], "openai");
+    assert_eq!(after["base_url"], "");
+    assert_eq!(after["has_api_key"], true);
+
+    // Members can still read the settings (the page needs the provider list), without the key.
+    let seen = ai_settings(&bob, &server).await;
+    assert_eq!(seen["has_api_key"], true);
+    assert!(!seen.to_string().contains("sk-owner-key"));
+
+    // Signed out is 401.
+    let anon = reqwest::Client::new();
+    assert_eq!(put_ai(&anon, &server, json!({ "provider": "openai" })).await.status(), 401);
+}
+
+#[tokio::test]
+async fn changing_provider_or_base_url_needs_a_new_key_or_a_clear() {
+    let (_dir, server) = fresh().await;
+    put_ai(&server.client, &server, json!({ "provider": "openai", "api_key": "sk-owner-key" })).await;
+
+    // Switching provider with the key kept is refused, and nothing is saved.
+    let switch = put_ai(&server.client, &server, json!({ "provider": "anthropic" })).await;
+    assert_eq!(switch.status(), 400);
+    assert_eq!(ai_settings(&server.client, &server).await["provider"], "openai");
+
+    // Redirecting to another base URL with the key kept is refused too.
+    let redirect = put_ai(
+        &server.client,
+        &server,
+        json!({ "provider": "compatible", "base_url": "http://192.168.1.50:11434/v1" }),
+    )
+    .await;
+    assert_eq!(redirect.status(), 400);
+
+    // Unchanged target: other fields can be edited without re-entering the key.
+    let same = put_ai(&server.client, &server, json!({ "provider": "openai", "model": "gpt-4o", "allowed_share_ids": [1] })).await;
+    assert_eq!(same.status(), 200);
+    let kept = ai_settings(&server.client, &server).await;
+    assert_eq!(kept["has_api_key"], true);
+    assert_eq!(kept["model"], "gpt-4o");
+
+    // A new key makes the change fine ...
+    let with_key = put_ai(&server.client, &server, json!({ "provider": "anthropic", "api_key": "sk-ant-new" })).await;
+    assert_eq!(with_key.status(), 200);
+    assert_eq!(ai_settings(&server.client, &server).await["provider"], "anthropic");
+
+    // ... and so does an explicit clear.
+    let cleared = put_ai(&server.client, &server, json!({ "provider": "compatible", "base_url": "http://192.168.1.50:11434/v1", "clear_key": true })).await;
+    assert_eq!(cleared.status(), 200);
+    let now = ai_settings(&server.client, &server).await;
+    assert_eq!(now["has_api_key"], false);
+    assert_eq!(now["base_url"], "http://192.168.1.50:11434/v1");
+}
+
+#[tokio::test]
+async fn base_urls_are_checked() {
+    let (_dir, server) = fresh().await;
+    for bad in [
+        "file:///etc/passwd",
+        "ftp://example.com",
+        "not a url",
+        "http://169.254.169.254/latest/meta-data",
+        "http://[fe80::1]/",
+        "http://[::ffff:169.254.169.254]/",
+        "http://metadata.google.internal/computeMetadata/v1",
+        "http://0.0.0.0:11434",
+        "http://user:pass@127.0.0.1:11434",
+    ] {
+        let response = put_ai(&server.client, &server, json!({ "provider": "compatible", "base_url": bad })).await;
+        assert_eq!(response.status(), 400, "{bad} must be rejected");
+    }
+    // Home-network and loopback addresses are the point of the compatible provider.
+    for good in ["http://127.0.0.1:11434/v1", "http://192.168.1.20:1234/v1", "https://llm.example.com/v1"] {
+        let response = put_ai(&server.client, &server, json!({ "provider": "compatible", "base_url": good })).await;
+        assert_eq!(response.status(), 200, "{good} should be accepted");
+    }
+    // Providers with a fixed endpoint ignore (and do not store) a base URL.
+    let fixed = put_ai(&server.client, &server, json!({ "provider": "openai", "base_url": "http://169.254.169.254" })).await;
+    assert_eq!(fixed.status(), 200);
+    assert_eq!(ai_settings(&server.client, &server).await["base_url"], "");
+    // Model names cannot smuggle path or query characters into provider URLs.
+    for bad in ["a?b=c", "x y", "../../admin"] {
+        let response = put_ai(&server.client, &server, json!({ "provider": "openai", "model": bad })).await;
+        assert_eq!(response.status(), 400, "model {bad:?} must be rejected");
+    }
+    let gemini = put_ai(&server.client, &server, json!({ "provider": "gemini", "model": "a/b", "clear_key": true })).await;
+    assert_eq!(gemini.status(), 400);
+}
+
+#[tokio::test]
+async fn the_key_goes_only_to_its_provider_and_redirects_are_not_followed() {
+    let (_dir, server) = fresh().await;
+    let seen = Recorded::default();
+    let model = mock_model(seen.clone(), None).await;
+    let saved = put_ai(
+        &server.client,
+        &server,
+        json!({ "provider": "compatible", "base_url": format!("{model}/v1"), "api_key": "sk-bound", "allowed_share_ids": [1] }),
+    )
+    .await;
+    assert_eq!(saved.status(), 200);
+    let chat = |client: reqwest::Client, base: String| async move {
+        let r = client.post(format!("{base}/api/v1/ai/chat")).json(&json!({ "prompt": "hello there" })).send().await.unwrap();
+        assert_eq!(r.status(), 200);
+        r.json::<Value>().await.unwrap()
+    };
+    let reply = chat(server.client.clone(), server.base.clone()).await;
+    assert_eq!(reply["reply"], "mock reply");
+    assert_eq!(seen.0.lock().unwrap().as_slice(), ["Bearer sk-bound"]);
+
+    // A model server that redirects somewhere else must not receive a second request.
+    let elsewhere = Recorded::default();
+    let target = mock_model(elsewhere.clone(), None).await;
+    let redirecting = Recorded::default();
+    let bouncer = mock_model(redirecting.clone(), Some(format!("{target}/stolen"))).await;
+    let again = put_ai(
+        &server.client,
+        &server,
+        json!({ "provider": "compatible", "base_url": format!("{bouncer}/v1"), "api_key": "sk-two", "allowed_share_ids": [1] }),
+    )
+    .await;
+    assert_eq!(again.status(), 200);
+    let reply = chat(server.client.clone(), server.base.clone()).await;
+    assert_ne!(reply["reply"], "mock reply");
+    assert_eq!(redirecting.0.lock().unwrap().len(), 1);
+    assert!(elsewhere.0.lock().unwrap().is_empty(), "the redirect target must never be contacted");
+}
+
+#[tokio::test]
+async fn the_api_key_is_encrypted_at_rest_and_its_file_is_private() {
+    let (_dir, server) = fresh().await;
+    put_ai(&server.client, &server, json!({ "provider": "openai", "api_key": "sk-visible-if-plain" })).await;
+    let key_file = server.data.join(".hearth-ai-key");
+    assert!(key_file.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&key_file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "the key file must be readable by the server user only");
+    }
+    // The key is not in the database file in clear text.
+    for name in ["hearth.db", "hearth.db-wal"] {
+        if let Ok(bytes) = std::fs::read(server.data.join(name)) {
+            assert!(!String::from_utf8_lossy(&bytes).contains("sk-visible-if-plain"), "{name} holds the key in clear text");
+        }
+    }
+}
+
+#[tokio::test]
+async fn ai_batches_do_not_overwrite_files_and_cannot_be_undone_twice() {
+    let (dir, server) = fresh().await;
+    let share = dir.path().join("share");
+    std::fs::write(share.join("a.txt"), b"A").unwrap();
+    std::fs::write(share.join("b.txt"), b"B").unwrap();
+    let apply = |ops: Value| {
+        let client = server.client.clone();
+        let url = format!("{}/api/v1/ai/batches/apply", server.base);
+        async move { client.post(url).json(&json!({ "summary": "t", "ops": ops })).send().await.unwrap() }
+    };
+    // Renaming onto an existing file used to replace it silently.
+    let clash = apply(json!([{ "op": "rename", "share_id": 1, "path": "a.txt", "to": "b.txt" }])).await;
+    assert_eq!(clash.status(), 409);
+    assert_eq!(std::fs::read(share.join("b.txt")).unwrap(), b"B");
+
+    let ok = apply(json!([{ "op": "rename", "share_id": 1, "path": "a.txt", "to": "c.txt" }])).await;
+    assert_eq!(ok.status(), 200);
+    let id = ok.json::<Value>().await.unwrap()["id"].as_str().unwrap().to_string();
+    let undo = |id: String| {
+        let client = server.client.clone();
+        let url = format!("{}/api/v1/ai/batches/{id}/undo", server.base);
+        async move { client.post(url).send().await.unwrap() }
+    };
+    assert_eq!(undo(id.clone()).await.status(), 200);
+    assert!(share.join("a.txt").exists());
+    // New file now sits at the old destination; a replayed undo must not touch it.
+    std::fs::write(share.join("c.txt"), b"new").unwrap();
+    assert_eq!(undo(id).await.status(), 409);
+    assert_eq!(std::fs::read(share.join("c.txt")).unwrap(), b"new");
+
+    // Size caps.
+    let many: Vec<Value> = (0..201).map(|i| json!({ "op": "mkdir", "share_id": 1, "path": format!("d{i}") })).collect();
+    assert_eq!(apply(Value::Array(many)).await.status(), 400);
+}

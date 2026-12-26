@@ -231,8 +231,10 @@ Rules:
 `201` with the auth object, and set the cookie:
 
 ```json
-{ "token": "<64 hex chars>", "user": { "id": 1, "username": "ada" } }
+{ "token": "<64 hex chars>", "user": { "id": 1, "username": "ada", "role": "owner" } }
 ```
+
+`role` is `owner`, `admin` or `member`. The setup account is `owner`.
 
 ### `POST /api/v1/login`
 
@@ -252,7 +254,20 @@ Rules:
 
 ### `GET /api/v1/me`
 
-`200` `{ "id": 1, "username": "ada" }`.
+`200` `{ "id": 1, "username": "ada", "role": "owner" }`. Apps use `role` to hide controls that need an admin; the server enforces it regardless.
+
+## Assistant settings
+
+Opt-in AI assistant. Anyone signed in can `GET /api/v1/ai/settings` and use `POST /api/v1/ai/chat`, `POST /api/v1/ai/batches/apply` and `POST /api/v1/ai/batches/{id}/undo`. The saved API key is never returned: `GET` only reports `has_api_key`.
+
+### `PUT /api/v1/ai/settings`
+
+Owner or admin only (`403` `{"error":"admin role required"}` for a member). Body: `provider` (`openai`, `anthropic`, `gemini`, `compatible`), `model`, `base_url`, `api_key`, `allowed_share_ids`, `clear_key`.
+
+- `base_url` is used only by `compatible` and must be `http://` or `https://` without a username or password. Link-local (including cloud metadata `169.254.169.254`), unspecified and multicast addresses are refused with `400`. For the other providers it is ignored and saved empty. The server never follows redirects when it calls a provider.
+- The stored key is bound to the provider and base URL it was saved for. When either changes while a key is stored, the request must carry a new `api_key` or `clear_key: true`; otherwise `400` and nothing is saved.
+- `model`: up to 100 characters of letters, digits and `. _ : - / @`, no `..`.
+- `apply` takes at most 200 operations; a `rename` never replaces an existing file (`409`); `undo` works once per batch (`409` after that).
 
 ## Sessions and devices
 
