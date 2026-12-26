@@ -30,6 +30,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Remote access: Connect page and wizard, Tailscale guide, Cloudflare Tunnel guide and a one-click Cloudflare quick tunnel.
 - Animated launch intro on the web and in the app, and a desktop layout for the Mac app.
 - Static marketing site in `site/`.
+- Release workflow: pushing a `v*` tag builds and publishes the server for Windows, macOS and Linux, a Windows installer, Android APK and AAB, an iOS IPA and a macOS DMG, with `SHA256SUMS`. Files are unsigned (and named so) until signing secrets are added.
+- Windows installer with a Start menu entry, an optional "start when I sign in" setting and an optional private-network firewall rule. Uninstalling never deletes your data.
+- Downloads guide that explains which file to pick and the unsigned-app warnings on Windows, macOS and iPhone.
 - Project documentation: contributing guide, code of conduct, security policy, support guide, issue and pull request templates, CI workflow and development guide.
 
 ### Changed

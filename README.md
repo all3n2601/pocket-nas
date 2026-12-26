@@ -223,7 +223,9 @@ Tests create their own temporary directories. They do not write to your media di
 
 ## Releasing
 
-See [RELEASING.md](RELEASING.md) for building the server binary with the web UI embedded, creating the signed Android app bundle, and shipping iOS (TestFlight) and notarized macOS builds.
+Tag a commit `v1.2.3` and push the tag. GitHub Actions builds the server (Windows, macOS, Linux) with the web UI embedded, a Windows installer, the Android APK and AAB, an iOS `.ipa`, and a macOS `.dmg`, then publishes them with a `SHA256SUMS` file as a GitHub Release. It works with no secrets (unsigned files are named as such), and signs and notarizes when you add the signing secrets. See [RELEASING.md](RELEASING.md) for the steps, the secrets table and the manual build steps.
+
+Looking for a download? See [docs/downloads.md](docs/downloads.md) for which file to pick and what the "unsigned app" warnings mean.
 
 ## Documentation
 
@@ -232,6 +234,7 @@ See [RELEASING.md](RELEASING.md) for building the server binary with the web UI 
 | [docs/remote-access.md](docs/remote-access.md) | Reach Pocket NAS from outside your home safely |
 | [docs/development.md](docs/development.md) | Run from source, code layout, tests, common tasks |
 | [API.md](API.md) | The HTTP contract shared by the server, web UI and app |
+| [docs/downloads.md](docs/downloads.md) | Which download to pick, and the unsigned-app warnings |
 | [RELEASING.md](RELEASING.md) | Build and ship the server and the apps |
 | [CHANGELOG.md](CHANGELOG.md) | What changed, release by release |
 | [SUPPORT.md](SUPPORT.md) | Where to get help |

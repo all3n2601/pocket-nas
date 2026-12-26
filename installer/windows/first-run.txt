@@ -1,0 +1,36 @@
+Pocket NAS - read me first
+
+Pocket NAS turns this computer into a private home file server.
+Nothing is shared and no account exists until you set it up. No data or
+media is included with this program.
+
+FIRST RUN
+ 1. Start "Start Pocket NAS" from the Start menu. A black window opens.
+    That window IS the server. Leave it open while you use Pocket NAS.
+    Close it (or press Ctrl+C) to stop the server.
+ 2. Open http://127.0.0.1:8787 in your browser. The Start menu also has
+    "Open Pocket NAS in browser".
+ 3. Follow the setup screen: create your account and choose the folders or
+    disks to share.
+ 4. To reach it from a phone on the same Wi-Fi, type this computer's address,
+    for example http://192.168.1.20:8787, into the Pocket NAS app. If Windows
+    asks, allow Pocket NAS on PRIVATE networks only. The installer can add that
+    rule for you if you tick the option.
+
+WINDOWS SAYS "UNKNOWN PUBLISHER" / SMARTSCREEN WARNING
+ This installer is not signed with a paid code-signing certificate yet.
+ If SmartScreen appears, choose "More info", then "Run anyway" - but only if
+ you downloaded this file from the official Pocket NAS releases page and its
+ SHA-256 matches the SHA256SUMS file next to it.
+
+WHERE YOUR DATA LIVES
+ Database and settings: %APPDATA%\PocketNAS
+ Your files: the folders you chose to share. They stay where they are.
+ The uninstaller never deletes either of these. Delete them yourself only if
+ you want to start from scratch.
+
+UPDATING
+ Close the Pocket NAS window, then run the new installer over the old one.
+ Your data is kept.
+
+Project page and help: https://github.com/all3n2601/pocket-nas
