@@ -31,6 +31,9 @@ pub struct SetupRequest {
     pub device_name: Option<String>,
     pub shares: Vec<SetupShare>,
     pub backup: SetupBackup,
+    /// Opt in to the sample folder as one more share. See `sample.rs`.
+    #[serde(default)]
+    pub sample_files: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -271,7 +274,7 @@ pub async fn setup(
     State(state): State<AppState>,
     Peer(peer): Peer,
     headers: HeaderMap,
-    AppJson(body): AppJson<SetupRequest>,
+    AppJson(mut body): AppJson<SetupRequest>,
 ) -> Result<Response, ApiError> {
     let info = new_session_info(
         body.device_name.as_deref(),
@@ -280,6 +283,13 @@ pub async fn setup(
     );
     let username = validate_username(&body.username)?;
     validate_password(&body.password)?;
+    if body.sample_files {
+        let path = crate::sample::prepare_for_setup(&state)?;
+        if body.backup.share_path.trim().is_empty() {
+            body.backup.share_path = path.clone();
+        }
+        body.shares.push(SetupShare { name: crate::sample::SHARE_NAME.to_string(), path, writable: true });
+    }
     let shares = prepare_shares(&body.shares)?;
     let backup_path = paths::prepare_share_dir(&body.backup.share_path)?;
     if !shares
@@ -334,6 +344,9 @@ pub async fn setup(
             },
         ))
     })?;
+    if body.sample_files {
+        crate::sample::finish_setup(&state);
+    }
     let secure = should_mark_secure_cookie(&headers, state.proxy_trusted_for(peer));
     Ok(auth_response(StatusCode::CREATED, &token, user, secure))
 }
