@@ -1,4 +1,4 @@
-import { convertedStreamUrl, downloadUrl } from "../../api";
+import { convertedStreamUrl, downloadUrl, THUMB_SIZES, type ThumbSize } from "../../api";
 
 const DIRECT_VIDEO_EXT = /\.(mp4|mov|m4v|webm)$/i;
 const CONVERTIBLE_VIDEO_EXT = /\.(mkv|avi)$/i;
@@ -19,6 +19,15 @@ export function isVideoFilename(name: string): boolean {
 
 export function mediaUrl(shareId: number, path: string): string {
   return `${downloadUrl(shareId, path)}&inline=true`;
+}
+
+/**
+ * Smallest thumbnail size that still fills a square box of `boxPx` CSS pixels on a screen
+ * with `dpr` device pixels per CSS pixel. A box that needs more than the largest size gets the largest.
+ */
+export function thumbSizeFor(boxPx: number, dpr: number = 1): ThumbSize {
+  const need = Math.ceil(boxPx * Math.max(1, Number.isFinite(dpr) ? dpr : 1));
+  return THUMB_SIZES.find((size) => size >= need) ?? THUMB_SIZES[THUMB_SIZES.length - 1];
 }
 
 /**

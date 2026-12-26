@@ -47,4 +47,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - On Windows the server now also shuts down cleanly when the console window is closed or you sign out.
 
 - The database now records a schema version and upgrades itself in numbered steps. A database written by a newer version is refused at start-up instead of being changed.
+- Image thumbnails in the web UI and the app are now small server-made pictures (128, 256 or 512 pixels, cached on the server and in the browser) instead of the full-size originals, so folders of phone photos load much faster. Pictures the server cannot decode, such as HEIC, show the file-type icon.
 - Renamed the project from Hearth to Pocket NAS. Old `HEARTH_*` and `NAS_*` environment variables, the `hearth.db` file name and the `.hearth-trash` folder keep working.

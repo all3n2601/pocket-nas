@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { convertedStreamUrl, downloadUrl } from "../../api";
+import { convertedStreamUrl, downloadUrl, thumbUrl } from "../../api";
 import {
   isConvertibleVideoFilename,
   isDirectVideoFilename,
   isVideoFilename,
   mediaUrl,
+  thumbSizeFor,
   videoPlaybackUrls,
 } from "./helpers";
 
@@ -48,5 +49,36 @@ describe("video filename helpers", () => {
     expect(convertedStreamUrl(1, "résumé clip.mkv")).toBe(
       "/api/v1/shares/1/stream?path=r%C3%A9sum%C3%A9+clip.mkv",
     );
+  });
+});
+
+describe("thumbnail helpers", () => {
+  it("builds the thumb URL with an encoded path, a size and an optional version", () => {
+    expect(thumbUrl(3, "Trips/a b&c.jpg", 256)).toBe("/api/v1/shares/3/thumb?path=Trips%2Fa+b%26c.jpg&size=256");
+    expect(thumbUrl(1, "x.png", 128, "2026-05-01T12:00:00Z")).toBe(
+      "/api/v1/shares/1/thumb?path=x.png&size=128&v=2026-05-01T12%3A00%3A00Z",
+    );
+    expect(thumbUrl(1, "x.png", 512, "")).not.toContain("v=");
+    // The thumbnail is never the original download.
+    expect(thumbUrl(1, "x.png", 256)).not.toContain("/download");
+  });
+
+  it("picks the smallest allowed size that fills the box at the screen's pixel ratio", () => {
+    expect(thumbSizeFor(28, 1)).toBe(128);
+    expect(thumbSizeFor(28, 2)).toBe(128);
+    expect(thumbSizeFor(48, 3)).toBe(256);
+    expect(thumbSizeFor(128, 1)).toBe(128);
+    expect(thumbSizeFor(129, 1)).toBe(256);
+    expect(thumbSizeFor(200, 1)).toBe(256);
+    expect(thumbSizeFor(200, 2)).toBe(512);
+    expect(thumbSizeFor(400, 2)).toBe(512);
+    expect(thumbSizeFor(5000, 3)).toBe(512);
+  });
+
+  it("ignores a missing or odd pixel ratio", () => {
+    expect(thumbSizeFor(100)).toBe(128);
+    expect(thumbSizeFor(100, 0)).toBe(128);
+    expect(thumbSizeFor(100, Number.NaN)).toBe(128);
+    expect(thumbSizeFor(100, 0.5)).toBe(128);
   });
 });

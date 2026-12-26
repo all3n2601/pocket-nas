@@ -860,3 +860,28 @@ The database records its schema version in `PRAGMA user_version`. The server app
 ### Abandoned uploads
 
 Resumable uploads (`POST /api/v1/uploads`) that see no data for `POCKET_NAS_UPLOAD_TTL_HOURS` (default `24`) are deleted at start-up and then hourly: the row and its partial file. A client that comes back later gets `404` `upload not found` on `PATCH` or `complete` and must start the upload again. An upload that is receiving a chunk is never removed.
+## Image thumbnails
+
+### `GET /api/v1/shares/:id/thumb?path=&size=`
+
+A small picture of an image file, for grids and lists. The web UI and the app use it instead of downloading the original. The lightbox and preview still load the original through `download`.
+
+Login, share, path-jail, reserved-name and directory/missing rules are the same as `download` (`401`, `404` for an unknown share or missing file, `503` for an offline share, `400` for `path is required`, `not a file`, `path escapes share` and the reserved trash name). A symlink that leaves the share is rejected like any other escape. The route never serves a file by its cache path.
+
+Query:
+
+- `path` (required): the image inside the share.
+- `size` (optional, default `256`): one of `128`, `256` or `512`. Any other value is `400` `{"error":"size must be 128, 256 or 512"}`.
+- `v` (optional): ignored by the server. Clients may pass the file's modified time so a replaced file does not reuse a cached URL.
+
+Supported sources are JPEG, PNG, GIF (first frame), WebP and BMP, by file extension `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp` and `.bmp`. EXIF orientation is applied. The result is a square, centre-cropped to the middle of the picture and never enlarged, so it can be smaller than `size` for a small source.
+
+`200` returns the thumbnail: `Content-Type: image/jpeg`, or `image/webp` (lossless) when the picture has transparency, with `Content-Length`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=3600`, an `ETag` and a `Last-Modified`. The `ETag` and `Last-Modified` come from the source file's modified time and size (plus the path and `size` for the `ETag`), so they change when the file changes. A request with a matching `If-None-Match`, or an `If-Modified-Since` at or after the file's modified time, answers `304` with no body and the same validators. Conditional requests still need a login and a valid path.
+
+Errors never use `500` for a file that cannot be thumbnailed. Clients show the file-type icon for any of these:
+
+- `415` `{"error":"unsupported image type"}` for formats it does not decode (HEIC, RAW, SVG, TIFF and others), files whose content is not a supported image, and extensions it does not handle.
+- `422` `{"error":"could not decode image"}` for a damaged file.
+- `413` `{"error":"image too large"}` for a source file over 64 MiB, a picture wider or taller than 20,000 pixels, or one that would need more than 384 MiB to decode.
+
+Generated thumbnails are cached under `{data_dir}/thumbs/{share id}/{key}.jpg` or `.webp`, where `key` is a SHA-256 of the share, relative path, source modified time, source size and `size`. The cache is capped at 512 MiB; least-recently-used thumbnails are evicted, and stale partial files are removed. Removing a share (`DELETE /api/v1/shares/:id`) deletes its cached thumbnails. Decoding runs off the request threads, at most two pictures at a time.

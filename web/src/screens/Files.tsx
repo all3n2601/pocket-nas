@@ -855,7 +855,7 @@ export function Files({ onLogout }: Props) {
                     aria-label={entry.name}
                     tabIndex={0}
                   >
-                    {activeShareId != null && <FileThumb shareId={activeShareId} entry={entry} size={56} />}
+                    {activeShareId != null && <FileThumb shareId={activeShareId} entry={entry} size={56} box={200} />}
                   </div>
                   <div className="fcard-foot">
                     <div className="fcard-copy">

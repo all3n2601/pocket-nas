@@ -68,6 +68,7 @@ The web UI does everything. The phone and Mac app covers all of it, apart from t
 | Share links (create, list, revoke) | ✅ | ✅ |
 | Upload links (create, revoke) | ✅ | ✅ |
 | Text and audio preview | ✅ | ✅ |
+| Small cached image thumbnails (JPEG, PNG, GIF, WebP, BMP) | ✅ | ✅ |
 | Albums and playlists | ⚙️ server API | ✅ |
 | Users, activity log | ✅ | ✅ |
 | File versions | ✅ | ✅ |

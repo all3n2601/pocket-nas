@@ -98,7 +98,7 @@ export function Library({ onLogout }: Props) {
     const viewable = isImageFilename(item.filename) || (video && playableVideo);
     const face =
       backupShareId !== null ? (
-        <FileThumb shareId={backupShareId} entry={toEntry(item)} size={48} />
+        <FileThumb shareId={backupShareId} entry={toEntry(item)} size={48} box={200} />
       ) : (
         <FileIcon kind={fileKind(item.filename, false)} size={48} />
       );

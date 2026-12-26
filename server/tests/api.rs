@@ -3599,3 +3599,317 @@ mod tunnel {
         assert!(!set_cookie_headers(&login).iter().any(|c| c.contains("Secure")));
     }
 }
+
+// --- Image thumbnails ---
+
+fn write_photo(path: &Path, width: u32, height: u32) -> u64 {
+    let img = image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([(x * 255 / width) as u8, (y * 255 / height) as u8, ((x ^ y) & 0xff) as u8])
+    });
+    img.save(path).unwrap();
+    std::fs::metadata(path).unwrap().len()
+}
+
+async fn get_thumb(server: &Running, query: &[(&str, &str)]) -> reqwest::Response {
+    server
+        .client
+        .get(format!("{}/api/v1/shares/1/thumb", server.base))
+        .query(query)
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn thumb_requires_login() {
+    let (dir, server) = fresh_server().await;
+    write_photo(&share_dir(&dir).join("a.jpg"), 64, 64);
+    let anon = reqwest::Client::new()
+        .get(format!("{}/api/v1/shares/1/thumb", server.base))
+        .query(&[("path", "a.jpg")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anon.status(), 401);
+}
+
+#[tokio::test]
+async fn thumb_is_a_small_cached_square_with_validators() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    let original = write_photo(&share.join("IMG_1.jpg"), 1600, 1200);
+
+    let response = get_thumb(&server, &[("path", "IMG_1.jpg")]).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(header(&response, "content-type"), "image/jpeg");
+    assert_eq!(header(&response, "cache-control"), "private, max-age=3600");
+    assert!(!header(&response, "last-modified").is_empty());
+    let etag = header(&response, "etag");
+    assert!(etag.starts_with('"') && etag.ends_with('"'), "{etag}");
+    let first = response.bytes().await.unwrap();
+    let decoded = image::load_from_memory(&first).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (256, 256));
+    assert!((first.len() as u64) * 5 < original, "thumb {} vs original {original}", first.len());
+
+    // The second request is a cache hit with identical bytes and validators.
+    let again = get_thumb(&server, &[("path", "IMG_1.jpg")]).await;
+    assert_eq!(header(&again, "etag"), etag);
+    assert_eq!(again.bytes().await.unwrap(), first);
+    let cached: Vec<_> = std::fs::read_dir(dir.path().join("data/thumbs/1")).unwrap().collect();
+    assert_eq!(cached.len(), 1);
+
+    // Other allowed sizes are separate thumbnails with their own ETag.
+    let small = get_thumb(&server, &[("path", "IMG_1.jpg"), ("size", "128"), ("v", "123")]).await;
+    assert_eq!(small.status(), 200);
+    assert_ne!(header(&small, "etag"), etag);
+    let decoded = image::load_from_memory(&small.bytes().await.unwrap()).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (128, 128));
+}
+
+#[tokio::test]
+async fn thumb_answers_304_for_a_matching_etag_or_date() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    write_photo(&share.join("a.jpg"), 300, 200);
+    let url = format!("{}/api/v1/shares/1/thumb", server.base);
+
+    let first = get_thumb(&server, &[("path", "a.jpg")]).await;
+    let etag = header(&first, "etag");
+    let last_modified = header(&first, "last-modified");
+
+    let by_etag = server
+        .client
+        .get(&url)
+        .query(&[("path", "a.jpg")])
+        .header("if-none-match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_etag.status(), 304);
+    assert_eq!(header(&by_etag, "etag"), etag);
+    assert_eq!(header(&by_etag, "cache-control"), "private, max-age=3600");
+    assert!(by_etag.bytes().await.unwrap().is_empty());
+
+    let by_date = server
+        .client
+        .get(&url)
+        .query(&[("path", "a.jpg")])
+        .header("if-modified-since", &last_modified)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_date.status(), 304);
+
+    let stale = server
+        .client
+        .get(&url)
+        .query(&[("path", "a.jpg")])
+        .header("if-none-match", "\"something-else\"")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status(), 200);
+
+    // The file changes: the old validator no longer matches and the new thumbnail differs.
+    write_photo(&share.join("a.jpg"), 320, 240);
+    let changed = server
+        .client
+        .get(&url)
+        .query(&[("path", "a.jpg")])
+        .header("if-none-match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(changed.status(), 200);
+    assert_ne!(header(&changed, "etag"), etag);
+
+    // Conditional requests still need a login and a valid path.
+    let anon = reqwest::Client::new()
+        .get(&url)
+        .query(&[("path", "a.jpg")])
+        .header("if-none-match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anon.status(), 401);
+    let missing = server
+        .client
+        .get(&url)
+        .query(&[("path", "gone.jpg")])
+        .header("if-none-match", "*")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+}
+
+#[tokio::test]
+async fn thumb_rejects_bad_sizes() {
+    let (dir, server) = fresh_server().await;
+    write_photo(&share_dir(&dir).join("a.jpg"), 64, 64);
+    for size in ["0", "64", "100", "1024", "-1", "big", "", "256.0"] {
+        let response = get_thumb(&server, &[("path", "a.jpg"), ("size", size)]).await;
+        assert_eq!(response.status(), 400, "size {size:?}");
+    }
+    for size in ["128", "256", "512"] {
+        let response = get_thumb(&server, &[("path", "a.jpg"), ("size", size)]).await;
+        assert_eq!(response.status(), 200, "size {size}");
+    }
+}
+
+#[tokio::test]
+async fn thumb_enforces_the_path_jail() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    write_photo(&dir.path().join("outside.jpg"), 64, 64);
+    write_photo(&share.join("ok.jpg"), 64, 64);
+    std::fs::create_dir(share.join("folder")).unwrap();
+
+    // Prime the cache, then try to reach the cache file by its path instead of by key.
+    let primed = get_thumb(&server, &[("path", "ok.jpg")]).await;
+    assert_eq!(primed.status(), 200);
+    let cache_file = std::fs::read_dir(dir.path().join("data/thumbs/1"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .into_owned();
+    let via_cache = format!("../data/thumbs/1/{cache_file}");
+
+    for path in [
+        "../outside.jpg",
+        "folder/../../outside.jpg",
+        "..\\outside.jpg",
+        ".hearth-trash/anything.jpg",
+        via_cache.as_str(),
+    ] {
+        let response = get_thumb(&server, &[("path", path)]).await;
+        assert_eq!(response.status(), 400, "{path}");
+    }
+    // The same escape, percent-encoded on the wire.
+    let encoded = server
+        .client
+        .get(format!("{}/api/v1/shares/1/thumb?path=%2e%2e%2foutside.jpg", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(encoded.status(), 400, "encoded ..");
+    let absolute = dir.path().join("outside.jpg");
+    let response = get_thumb(&server, &[("path", absolute.to_str().unwrap())]).await;
+    assert_eq!(response.status(), 400, "absolute path");
+    for path in ["", "folder"] {
+        let response = get_thumb(&server, &[("path", path)]).await;
+        assert_eq!(response.status(), 400, "{path:?}");
+    }
+    assert_eq!(get_thumb(&server, &[("path", "nope.jpg")]).await.status(), 404);
+    assert_eq!(get_thumb(&server, &[]).await.status(), 400);
+    let unknown_share = server
+        .client
+        .get(format!("{}/api/v1/shares/99/thumb", server.base))
+        .query(&[("path", "ok.jpg")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown_share.status(), 404);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn thumb_does_not_follow_a_symlink_out_of_the_share() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    write_photo(&dir.path().join("secret.jpg"), 64, 64);
+    std::os::unix::fs::symlink(dir.path().join("secret.jpg"), share.join("link.jpg")).unwrap();
+    std::os::unix::fs::symlink(dir.path(), share.join("up")).unwrap();
+    assert_eq!(get_thumb(&server, &[("path", "link.jpg")]).await.status(), 400);
+    assert_eq!(get_thumb(&server, &[("path", "up/secret.jpg")]).await.status(), 400);
+    // A link that stays inside the share is fine.
+    write_photo(&share.join("real.jpg"), 64, 64);
+    std::os::unix::fs::symlink(share.join("real.jpg"), share.join("inside.jpg")).unwrap();
+    assert_eq!(get_thumb(&server, &[("path", "inside.jpg")]).await.status(), 200);
+}
+
+#[tokio::test]
+async fn thumb_of_other_types_is_a_client_error_never_a_500() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("photo.heic"), b"\0\0\0\x18ftypheic").unwrap();
+    std::fs::write(share.join("vector.svg"), b"<svg/>").unwrap();
+    std::fs::write(share.join("raw.cr2"), b"II*\0").unwrap();
+    std::fs::write(share.join("notes.txt"), b"hello").unwrap();
+    std::fs::write(share.join("noext"), b"hello").unwrap();
+    std::fs::write(share.join("fake.jpg"), b"this is not a picture").unwrap();
+    std::fs::write(share.join("empty.png"), b"").unwrap();
+    let good = share.join("good.jpg");
+    write_photo(&good, 200, 200);
+    let bytes = std::fs::read(&good).unwrap();
+    std::fs::write(share.join("cut.jpg"), &bytes[..bytes.len() / 2]).unwrap();
+
+    for name in ["photo.heic", "vector.svg", "raw.cr2", "notes.txt", "noext", "fake.jpg"] {
+        let response = get_thumb(&server, &[("path", name)]).await;
+        assert_eq!(response.status(), 415, "{name}");
+    }
+    // Empty files are a client error. A truncated JPEG may still decode as far as it goes.
+    let empty = get_thumb(&server, &[("path", "empty.png")]).await.status().as_u16();
+    assert!(empty == 422 || empty == 415, "empty.png: {empty}");
+    let cut = get_thumb(&server, &[("path", "cut.jpg")]).await.status().as_u16();
+    assert!(cut == 200 || cut == 422, "cut.jpg: {cut}");
+}
+
+#[tokio::test]
+async fn thumb_refuses_oversized_files_and_decompression_bombs() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+
+    // A sparse file larger than the source size limit is never read.
+    let huge = std::fs::File::create(share.join("huge.jpg")).unwrap();
+    huge.set_len(65 * 1024 * 1024).unwrap();
+    assert_eq!(get_thumb(&server, &[("path", "huge.jpg")]).await.status(), 413);
+
+    // A tiny PNG whose header claims 30000x30000 pixels is refused before any pixel memory is allocated.
+    let mut png = Vec::new();
+    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    let mut chunk = b"IHDR".to_vec();
+    chunk.extend_from_slice(&30_000u32.to_be_bytes());
+    chunk.extend_from_slice(&30_000u32.to_be_bytes());
+    chunk.extend_from_slice(&[8, 2, 0, 0, 0]);
+    png.extend_from_slice(&13u32.to_be_bytes());
+    png.extend_from_slice(&chunk);
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in &chunk {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    png.extend_from_slice(&(!crc).to_be_bytes());
+    std::fs::write(share.join("bomb.png"), png).unwrap();
+    assert_eq!(get_thumb(&server, &[("path", "bomb.png")]).await.status(), 413);
+}
+
+#[tokio::test]
+async fn thumb_keeps_transparency_and_removing_the_share_drops_its_cache() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    image::RgbaImage::from_fn(50, 50, |x, _| image::Rgba([0, 128, 255, if x < 25 { 0 } else { 255 }]))
+        .save(share.join("logo.png"))
+        .unwrap();
+    let response = get_thumb(&server, &[("path", "logo.png")]).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(header(&response, "content-type"), "image/webp");
+    let decoded = image::load_from_memory(&response.bytes().await.unwrap()).unwrap().to_rgba8();
+    assert_eq!(decoded.get_pixel(1, 1).0[3], 0);
+
+    let cache = dir.path().join("data/thumbs/1");
+    assert!(cache.is_dir());
+    let removed = server
+        .client
+        .delete(format!("{}/api/v1/shares/1", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed.status(), 204);
+    assert!(!cache.exists(), "the share's thumbnails are removed with it");
+}
