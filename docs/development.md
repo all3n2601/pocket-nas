@@ -34,6 +34,7 @@ How to run Pocket NAS from source, find your way around the code, and test your 
 | [`server/`](../server) | Rust server. `src/lib.rs` wires the routes. One module per feature: `auth`, `files`, `uploads`, `search`, `index`, `trash`, `sharing`, `media`, `transcode`, `dupes`, `housekeeping`, `ai`, `tunnel` and more. HTTP tests are in `tests/api.rs` |
 | [`web/`](../web) | React, TypeScript and Vite. `src/screens` (pages), `src/components`, `src/ui`, `src/art` (SVG art), `src/design` (tokens and base styles), `src/api.ts` (server calls). Unit tests next to the code, end-to-end tests in `e2e/` |
 | [`client/`](../client) | Flutter app for iOS, Android and macOS. `lib/screens`, `lib/widgets`, `lib/services` (including `pocket_nas_api.dart`), `lib/theme`. Tests in `test/` |
+| [`scripts/`](../scripts) | Demo kit: `demo.sh` and `demo.ps1` start a throwaway demo, `demo-media.mjs` and `demo-seed.mjs` build its sample data. See [`demo.md`](demo.md) |
 | [`site/`](../site) | Static marketing site. No build step. See [`site/README.md`](../site/README.md) |
 | [`docs/`](.) | Guides and design notes. `remote-access.md` is for users. `superpowers/` holds the specs and plans behind the features |
 | [`API.md`](../API.md) | The HTTP contract |
@@ -66,6 +67,15 @@ Open <http://127.0.0.1:8787> and finish setup. The server embeds `web/dist` when
 ```bash
 cd server && cargo clean -p pocket-nas-server && cargo run
 ```
+
+### One-command demo
+
+```bash
+scripts/demo.sh            # Windows: scripts\demo.ps1
+scripts/demo.sh --reset    # wipe the demo files
+```
+
+Builds what is stale, creates a throwaway data folder and generated sample media under `.demo/` (gitignored), starts the server on `127.0.0.1:8787` and seeds a `demo` account and sample data through the public API. It never touches your real `data/` folder. It is also a quick way to get a realistic library while working on the UI. The presenter's guide is [demo.md](demo.md).
 
 ### Web UI with hot reload
 
@@ -153,6 +163,7 @@ Follow the notes in [`site/README.md`](../site/README.md). Use a throwaway data 
 - [Contributing guide](../CONTRIBUTING.md)
 - [HTTP API contract](../API.md)
 - [Remote access guide](remote-access.md)
+- [Demo guide](demo.md)
 - [Releasing](../RELEASING.md)
 - [Feature specs and plans](superpowers)
 - [Roadmap](superpowers/specs/2026-12-16-roadmap-v2.md)

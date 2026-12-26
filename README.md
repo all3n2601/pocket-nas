@@ -231,6 +231,7 @@ See [RELEASING.md](RELEASING.md) for building the server binary with the web UI 
 |---|---|
 | [docs/remote-access.md](docs/remote-access.md) | Reach Pocket NAS from outside your home safely |
 | [docs/development.md](docs/development.md) | Run from source, code layout, tests, common tasks |
+| [docs/demo.md](docs/demo.md) | One-command demo with sample files, talk tracks and a reset |
 | [API.md](API.md) | The HTTP contract shared by the server, web UI and app |
 | [RELEASING.md](RELEASING.md) | Build and ship the server and the apps |
 | [CHANGELOG.md](CHANGELOG.md) | What changed, release by release |

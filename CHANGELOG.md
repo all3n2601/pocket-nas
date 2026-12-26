@@ -30,6 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Remote access: Connect page and wizard, Tailscale guide, Cloudflare Tunnel guide and a one-click Cloudflare quick tunnel.
 - Animated launch intro on the web and in the app, and a desktop layout for the Mac app.
 - Static marketing site in `site/`.
+- One-command demo kit: `scripts/demo.sh` (macOS and Linux) and `scripts/demo.ps1` (Windows) start a throwaway demo with generated sample files and a ready-made account, and `--reset` wipes it. Includes a presenter's guide in `docs/demo.md`.
 - Project documentation: contributing guide, code of conduct, security policy, support guide, issue and pull request templates, CI workflow and development guide.
 
 ### Changed
