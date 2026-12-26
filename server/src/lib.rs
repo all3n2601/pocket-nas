@@ -12,6 +12,7 @@ mod backup;
 mod bulk;
 mod connect;
 mod db;
+mod dbbackup;
 mod disks;
 mod dupes;
 mod error;
@@ -45,6 +46,7 @@ pub struct AppState {
     limiter: Arc<ratelimit::LoginLimiter>,
     trust_proxy: bool,
     restore_lock: Arc<Mutex<()>>,
+    dbbackup: Arc<dbbackup::Runtime>,
     proxy_warned: Arc<std::sync::atomic::AtomicBool>,
     index: Arc<index::IndexRuntime>,
     dupes: Arc<dupes::DupesRuntime>,
@@ -86,6 +88,7 @@ pub fn build_server_app(data_dir: PathBuf) -> Router {
     let state = new_state_with_ffmpeg(data_dir, transcode::resolve_ffmpeg());
     trash::spawn_retention_task(state.clone());
     index::spawn_index_task(state.clone());
+    dbbackup::spawn_auto_backup(state.clone());
     router_for(state)
 }
 
@@ -130,6 +133,7 @@ fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState
         db: Arc::new(Mutex::new(conn)),
         limiter: Arc::new(ratelimit::LoginLimiter::new()),
         restore_lock: Arc::new(Mutex::new(())),
+        dbbackup: Arc::new(dbbackup::Runtime::new()),
         proxy_warned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         index: Arc::new(index::IndexRuntime::new()),
         dupes: Arc::new(dupes::DupesRuntime::new()),
@@ -140,6 +144,20 @@ fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState
             .any(|key| std::env::var(key).map(|v| v == "1").unwrap_or(false)),
     }
 }
+
+/// The database file in `data_dir` without touching anything: `hearth.db`, or the older
+/// `nas.db` when that is all there is.
+pub(crate) fn database_file(data_dir: &Path) -> PathBuf {
+    let hearth = data_dir.join("hearth.db");
+    let legacy = data_dir.join("nas.db");
+    if !hearth.exists() && legacy.exists() {
+        legacy
+    } else {
+        hearth
+    }
+}
+
+pub use dbbackup::{backup_on_shutdown, restore_cli, restore_database};
 
 /// Resolve the on-disk data directory for the real server process.
 /// Tests pass an explicit directory to [`build_app`] and must not call this.
@@ -242,6 +260,8 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/shares/{id}/download", get(files::download))
         .route("/api/v1/shares/{id}/stream", get(transcode::stream))
         .route("/api/v1/system/capabilities", get(transcode::capabilities))
+        .route("/api/v1/system/backup", get(dbbackup::download))
+        .route("/api/v1/system/backup/status", get(dbbackup::status))
         .route("/api/v1/system/tunnel", get(tunnel::status))
         .route("/api/v1/system/tunnel/start", post(tunnel::start))
         .route("/api/v1/system/tunnel/stop", post(tunnel::stop))

@@ -369,6 +369,7 @@ pub fn open_checked(path: impl AsRef<Path>) -> Result<Connection, OpenError> {
     Ok(conn)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn open(path: impl AsRef<Path>) -> Result<Connection, ApiError> {
     open_checked(path).map_err(|err| {
         tracing::error!("{err}");
