@@ -227,7 +227,7 @@ Turn it off with `--no-tray` or `POCKET_NAS_TRAY=0`. If you start the server ove
 
 Your settings and accounts are backed up for you every day, and you can download a copy in Settings. See [Backing up and restoring](docs/backup-and-restore.md) for what is and is not included (your files are not).
 
-Flags: `--no-tray` turns the icon off. `--data-dir <folder>` and `--bind <address>` do the same as `POCKET_NAS_DATA_DIR` and `POCKET_NAS_BIND` and win over them. "Start when I sign in" uses them to remember your data folder and address.
+Flags: `--no-tray` turns the icon off. `--restore-db <file>` restores the database from a backup and exits (stop the server first; see [Backing up and restoring](docs/backup-and-restore.md)). `--data-dir <folder>` and `--bind <address>` do the same as `POCKET_NAS_DATA_DIR` and `POCKET_NAS_BIND` and win over them. "Start when I sign in" uses them to remember your data folder and address.
 
 Video conversion is optional: if neither `POCKET_NAS_FFMPEG` nor `ffmpeg` on `PATH` is found, playback of MKV, AVI and HEVC stays download-only.
 
@@ -283,6 +283,8 @@ Looking for a download? See [docs/downloads.md](docs/downloads.md) for which fil
 |---|---|
 | [docs/remote-access.md](docs/remote-access.md) | Reach Pocket NAS from outside your home safely |
 | [docs/mcp.md](docs/mcp.md) | Let AI agents such as Claude Code search and organise files, safely |
+| [docs/backup-and-restore.md](docs/backup-and-restore.md) | Back up and restore Pocket NAS's own database, and what a backup does not hold |
+| [docs/security-audit.md](docs/security-audit.md) | The security audit: what was fixed, who can call which route, what remains |
 | [docs/development.md](docs/development.md) | Run from source, code layout, tests, common tasks |
 | [docs/demo.md](docs/demo.md) | One-command demo with sample files, talk tracks and a reset |
 | [API.md](API.md) | The HTTP contract shared by the server, web UI and app |

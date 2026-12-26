@@ -118,8 +118,10 @@ The server keeps its database in your user profile, not in the program folder:
 
 | System | Where |
 |---|---|
-| Windows | `%APPDATA%\PocketNAS` |
-| macOS | `~/Library/Application Support/PocketNAS` |
-| Linux and the `.zip` or `.tar.gz` | A `data` folder next to the program, or the folder in `POCKET_NAS_DATA_DIR` |
+| Windows (installer or `.zip`) | `%APPDATA%\PocketNAS` |
+| macOS (server `.tar.gz`) | `~/Library/Application Support/PocketNAS` |
+| Linux | A `data` folder next to the program |
+
+`POCKET_NAS_DATA_DIR` (or `--data-dir`) always wins, and a `data` folder that already holds `hearth.db` next to the program keeps being used, so an upgrade never loses your accounts.
 
 Uninstalling never deletes that folder or your shared files. See the [README](../README.md#settings) for the settings you can change, and [remote-access.md](remote-access.md) to reach the server from outside your home safely.

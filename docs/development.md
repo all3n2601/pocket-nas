@@ -31,12 +31,12 @@ How to run Pocket NAS from source, find your way around the code, and test your 
 
 | Path | What is in it |
 |---|---|
-| [`server/`](../server) | Rust server. `src/lib.rs` wires the routes. One module per feature: `auth`, `files`, `uploads`, `search`, `index`, `trash`, `sharing`, `media`, `transcode`, `dupes`, `housekeeping`, `ai`, `tunnel`, `mcp` and more. HTTP tests are in `tests/api.rs` |
+| [`server/`](../server) | Rust server. `src/lib.rs` wires the routes. One module per feature: `auth`, `files`, `uploads`, `search`, `index`, `trash`, `sharing`, `media`, `transcode`, `dupes`, `housekeeping`, `ai`, `tunnel`, `mcp`, `thumbs`, `sample`, `dbbackup`, `instance`, `hardening` and more. HTTP tests are in `tests/api.rs` |
 | [`web/`](../web) | React, TypeScript and Vite. `src/screens` (pages), `src/components`, `src/ui`, `src/art` (SVG art), `src/design` (tokens and base styles), `src/api.ts` (server calls). Unit tests next to the code, end-to-end tests in `e2e/` |
 | [`client/`](../client) | Flutter app for iOS, Android and macOS. `lib/screens`, `lib/widgets`, `lib/services` (including `pocket_nas_api.dart`), `lib/theme`. Tests in `test/` |
 | [`scripts/`](../scripts) | Demo kit: `demo.sh` and `demo.ps1` start a throwaway demo, `demo-media.mjs` and `demo-seed.mjs` build its sample data. See [`demo.md`](demo.md) |
 | [`site/`](../site) | Static marketing site. No build step. See [`site/README.md`](../site/README.md) |
-| [`docs/`](.) | Guides and design notes. `remote-access.md` is for users. `superpowers/` holds the specs and plans behind the features |
+| [`docs/`](.) | Guides and design notes. `remote-access.md`, `backup-and-restore.md`, `mcp.md` and `downloads.md` are for users, `security-audit.md` and `demo.md` for maintainers and presenters. `superpowers/` holds the specs and plans behind the features |
 | [`API.md`](../API.md) | The HTTP contract |
 | [`RELEASING.md`](../RELEASING.md) | Building and shipping the server and the apps. Includes the tag-driven release workflow, [`.github/workflows/release.yml`](../.github/workflows/release.yml) |
 | [`installer/windows/`](../installer/windows) | Inno Setup script for the Windows installer |
@@ -170,6 +170,8 @@ Follow the notes in [`site/README.md`](../site/README.md). Use a throwaway data 
 - [Remote access guide](remote-access.md)
 - [Demo guide](demo.md)
 - [Backing up and restoring](backup-and-restore.md)
+- [Agent access (MCP)](mcp.md)
+- [Security audit](security-audit.md)
 - [Releasing](../RELEASING.md)
 - [Downloads (for end users)](downloads.md)
 - [Feature specs and plans](superpowers)

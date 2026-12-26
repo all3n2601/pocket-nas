@@ -44,6 +44,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Optional sample files, so a fresh install is not empty. Tick "Add a sample folder" in setup, or choose "Try it with sample files" on Home (admin only). It makes a "Sample files" share with made-up photos, notes and spreadsheets, plus duplicates and junk for Tidy up. Nothing is created unless you ask, and "Remove sample files" in Settings deletes only the files Pocket NAS made.
 - Project documentation: contributing guide, code of conduct, security policy, support guide, issue and pull request templates, CI workflow and development guide.
 
+### Changed
+
+- Fresh Windows and macOS installs keep their data in `%APPDATA%\PocketNAS` or `~/Library/Application Support/PocketNAS` instead of a `data` folder next to the program. Installs that already have `data/hearth.db` next to the program, and `POCKET_NAS_DATA_DIR`, are not affected.
+- On Windows the server now also shuts down cleanly when the console window is closed or you sign out.
+- The database now records a schema version and upgrades itself in numbered steps. A database written by a newer version is refused at start-up instead of being changed.
+- Image thumbnails in the web UI and the app are now small server-made pictures (128, 256 or 512 pixels, cached on the server and in the browser) instead of the full-size originals, so folders of phone photos load much faster. Pictures the server cannot decode, such as HEIC, show the file-type icon.
+- Friendlier empty states on Home, Files, Search, Tidy up, Photos, Trash and, in the app, Files, Search, Favorites, Collections, Share links, Activity and Trash. Each says what to do next, and Home and Files now offer "Add a folder" when nothing is shared yet.
+- Renamed the project from Hearth to Pocket NAS. Old `HEARTH_*` and `NAS_*` environment variables, the `hearth.db` file name and the `.hearth-trash` folder keep working.
+
 ### Security
 
 - Only an owner or admin can change the assistant provider, base URL or API key. A saved key is tied to the provider and address it was saved for: changing either needs a new key, and the key is never sent to another address. Existing keys for an OpenAI-compatible server must be entered again once.
@@ -54,14 +63,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Added security headers, a Content-Security-Policy for the web UI, and refusal of cross-site writes.
 - Zip downloads cannot carry path-traversal names; the trash folder name and Windows device names cannot be used as file names; upload chunks and zip builds are limited.
 - The assistant key file and a new data folder are readable by the server's user only.
+- A downloaded database backup no longer contains agent (MCP) tokens or share link tokens, and a restore clears agent tokens. Automatic backups stay on the same machine and keep share links but never agent tokens.
+- Writes from the web UI keep working behind a reverse proxy, a Cloudflare tunnel or Tailscale (the cross-site check also accepts `X-Forwarded-Host` and `Sec-Fetch-Site`), and the agent endpoint follows the same rule.
 - Updated SQLite (RUSTSEC-2026-0459). See [docs/security-audit.md](docs/security-audit.md).
 
-### Changed
+### Fixed
 
-- Fresh Windows and macOS installs keep their data in `%APPDATA%\PocketNAS` or `~/Library/Application Support/PocketNAS` instead of a `data` folder next to the program. Installs that already have `data/hearth.db` next to the program, and `POCKET_NAS_DATA_DIR`, are not affected.
-- On Windows the server now also shuts down cleanly when the console window is closed or you sign out.
-
-- The database now records a schema version and upgrades itself in numbered steps. A database written by a newer version is refused at start-up instead of being changed.
-- Image thumbnails in the web UI and the app are now small server-made pictures (128, 256 or 512 pixels, cached on the server and in the browser) instead of the full-size originals, so folders of phone photos load much faster. Pictures the server cannot decode, such as HEIC, show the file-type icon.
-- Friendlier empty states on Home, Files, Search, Tidy up, Photos, Trash and, in the app, Files, Search, Favorites, Collections, Share links, Activity and Trash. Each says what to do next, and Home and Files now offer "Add a folder" when nothing is shared yet.
-- Renamed the project from Hearth to Pocket NAS. Old `HEARTH_*` and `NAS_*` environment variables, the `hearth.db` file name and the `.hearth-trash` folder keep working.
+- `pocket-nas-server --restore-db` now refuses, with a clear message and a non-zero exit, while a server is running on the same data folder. It never opens the browser or shows the tray icon.
+- The sample files folder works together with the data-folder protection: it can be opened, searched and written through its share, and the rest of the data folder stays out of reach.

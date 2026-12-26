@@ -11,6 +11,12 @@
 /server/src/auth.rs     @all3n2601
 /server/src/sessions.rs @all3n2601
 /server/src/ratelimit.rs @all3n2601
+/server/src/hardening.rs @all3n2601
+/server/src/mcp.rs      @all3n2601
+/server/src/sample.rs   @all3n2601
+/server/src/dbbackup.rs @all3n2601
+/server/src/instance.rs @all3n2601
+/docs/security-audit.md @all3n2601
 /SECURITY.md            @all3n2601
 
 # Project health files and automation

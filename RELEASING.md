@@ -137,7 +137,7 @@ cargo clean -p pocket-nas-server
 cargo build --release
 ```
 
-Run it with `POCKET_NAS_BIND` (default `0.0.0.0:8787`) and `POCKET_NAS_DATA_DIR` (default `data` next to the binary). Copy only the binary to another machine; it does not need `web/dist` at runtime.
+Run it with `POCKET_NAS_BIND` (default `0.0.0.0:8787`) and `POCKET_NAS_DATA_DIR`. The default data folder is `%APPDATA%\PocketNAS` on Windows and `~/Library/Application Support/PocketNAS` on macOS (a fresh install), and `data` next to the binary on Linux or when `data/hearth.db` already exists there (`--data-dir` does the same as the variable). Copy only the binary to another machine; it does not need `web/dist` at runtime.
 
 ## 2. Android release (AAB)
 
