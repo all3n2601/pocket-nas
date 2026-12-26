@@ -1470,3 +1470,145 @@ class HealthReport {
   final List<HealthAlert> alerts;
   final HealthSummary summary;
 }
+
+/// One file or folder shown on the Space map.
+class SpaceItem {
+  const SpaceItem({
+    required this.name,
+    required this.path,
+    required this.isDir,
+    required this.size,
+    required this.files,
+    required this.category,
+    required this.modifiedAt,
+  });
+
+  factory SpaceItem.fromJson(Map<String, dynamic> json) => SpaceItem(
+        name: json['name'] as String,
+        path: json['path'] as String,
+        isDir: json['is_dir'] as bool? ?? false,
+        size: (json['size'] as num?)?.toInt() ?? 0,
+        files: (json['files'] as num?)?.toInt() ?? 1,
+        category: json['category'] as String? ?? 'other',
+        modifiedAt: json['modified_at'] as String? ?? '',
+      );
+
+  final String name;
+  final String path;
+  final bool isDir;
+  final int size;
+
+  /// Files inside a folder at any depth; 1 for a file.
+  final int files;
+
+  /// `image`, `video`, `audio`, `doc`, `sheet`, `archive`, `code` or `other` (anything else is read as `other`).
+  final String category;
+  final String modifiedAt;
+
+  SpaceItem copyWith({int? size, int? files}) => SpaceItem(
+        name: name,
+        path: path,
+        isDir: isDir,
+        size: size ?? this.size,
+        files: files ?? this.files,
+        category: category,
+        modifiedAt: modifiedAt,
+      );
+}
+
+/// What the server folded away when a folder has more than 200 children.
+class SpaceOther {
+  const SpaceOther({this.items = 0, this.bytes = 0, this.files = 0});
+
+  factory SpaceOther.fromJson(Map<String, dynamic>? json) => json == null
+      ? const SpaceOther()
+      : SpaceOther(
+          items: (json['items'] as num?)?.toInt() ?? 0,
+          bytes: (json['bytes'] as num?)?.toInt() ?? 0,
+          files: (json['files'] as num?)?.toInt() ?? 0,
+        );
+
+  final int items;
+  final int bytes;
+  final int files;
+}
+
+/// One folder of a share: what is inside it and how big each part is
+/// (`GET /housekeeping/space`).
+class SpaceFolder {
+  const SpaceFolder({
+    required this.shareId,
+    required this.shareName,
+    required this.path,
+    required this.parent,
+    required this.totalBytes,
+    required this.totalFiles,
+    required this.items,
+    required this.truncated,
+    required this.other,
+    required this.readOnly,
+    required this.online,
+    required this.indexed,
+    required this.scannedAt,
+  });
+
+  factory SpaceFolder.fromJson(Map<String, dynamic> json) => SpaceFolder(
+        shareId: (json['share_id'] as num).toInt(),
+        shareName: json['share_name'] as String? ?? '',
+        path: json['path'] as String? ?? '',
+        parent: json['parent'] as String?,
+        totalBytes: (json['total_bytes'] as num?)?.toInt() ?? 0,
+        totalFiles: (json['total_files'] as num?)?.toInt() ?? 0,
+        items: (json['items'] as List<dynamic>? ?? const [])
+            .map((e) => SpaceItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        truncated: json['truncated'] as bool? ?? false,
+        other:
+            SpaceOther.fromJson(json['other'] as Map<String, dynamic>?),
+        readOnly: json['read_only'] as bool? ?? false,
+        online: json['online'] as bool? ?? true,
+        indexed: json['indexed'] as bool? ?? true,
+        scannedAt: json['scanned_at'] as String?,
+      );
+
+  final int shareId;
+  final String shareName;
+  final String path;
+
+  /// Null at the share root, `""` for a top-level folder, otherwise the folder above.
+  final String? parent;
+  final int totalBytes;
+  final int totalFiles;
+  final List<SpaceItem> items;
+  final bool truncated;
+  final SpaceOther other;
+  final bool readOnly;
+  final bool online;
+
+  /// False while the share has never been scanned.
+  final bool indexed;
+  final String? scannedAt;
+
+  SpaceFolder copyWith({
+    List<SpaceItem>? items,
+    SpaceOther? other,
+    bool? truncated,
+    int? totalBytes,
+    int? totalFiles,
+  }) =>
+      SpaceFolder(
+        shareId: shareId,
+        shareName: shareName,
+        path: path,
+        parent: parent,
+        totalBytes: totalBytes ?? this.totalBytes,
+        totalFiles: totalFiles ?? this.totalFiles,
+        items: items ?? this.items,
+        truncated: truncated ?? this.truncated,
+        other: other ?? this.other,
+        readOnly: readOnly,
+        online: online,
+        indexed: indexed,
+        scannedAt: scannedAt,
+      );
+}
