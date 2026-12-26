@@ -17,9 +17,9 @@ struct Entry {
 
 impl Entry {
     fn prune(&mut self, now: u64) {
-        self.failures.retain(|t| now.saturating_sub(*t) < WINDOW_SECS);
+        self.failures
+            .retain(|t| now.saturating_sub(*t) < WINDOW_SECS);
     }
-
 }
 
 #[derive(Default)]
@@ -80,7 +80,12 @@ fn make_room(map: &mut HashMap<String, Entry>, now: u64, evict: bool) {
     let victim = map
         .iter()
         .filter(|(_, e)| e.locked_until <= now)
-        .min_by_key(|(_, e)| (e.failures.len(), e.failures.iter().copied().max().unwrap_or(0)))
+        .min_by_key(|(_, e)| {
+            (
+                e.failures.len(),
+                e.failures.iter().copied().max().unwrap_or(0),
+            )
+        })
         .map(|(k, _)| k.clone());
     if let Some(victim) = victim {
         map.remove(&victim);
@@ -89,7 +94,9 @@ fn make_room(map: &mut HashMap<String, Entry>, now: u64, evict: bool) {
 
 impl LoginLimiter {
     pub fn new() -> Self {
-        Self { inner: Mutex::new(Inner::default()) }
+        Self {
+            inner: Mutex::new(Inner::default()),
+        }
     }
 
     /// Checks the lock and counts this attempt in one step, before any password is
@@ -158,7 +165,14 @@ impl LoginLimiter {
 
     #[cfg(test)]
     fn longest_key(&self) -> usize {
-        self.inner.lock().unwrap().users.keys().map(|k| k.chars().count()).max().unwrap_or(0)
+        self.inner
+            .lock()
+            .unwrap()
+            .users
+            .keys()
+            .map(|k| k.chars().count())
+            .max()
+            .unwrap_or(0)
     }
 }
 
@@ -265,7 +279,10 @@ mod tests {
             l.record_failure(&format!("flood{i}"), &format!("ip{i}"), T0 + 1 + i % 500);
         }
         l.record_failure("ada", "1.1.1.1", T0 + 600);
-        assert!(l.check("ada", "1.1.1.1", T0 + 600).is_err(), "ada's fifth failure must still lock");
+        assert!(
+            l.check("ada", "1.1.1.1", T0 + 600).is_err(),
+            "ada's fifth failure must still lock"
+        );
     }
 
     #[test]
@@ -293,7 +310,9 @@ mod tests {
     #[test]
     fn attempts_are_counted_before_the_password_is_checked() {
         let l = LoginLimiter::new();
-        let allowed = (0..50).filter(|_| l.begin_attempt("ada", "1.1.1.1", T0).is_ok()).count();
+        let allowed = (0..50)
+            .filter(|_| l.begin_attempt("ada", "1.1.1.1", T0).is_ok())
+            .count();
         assert_eq!(allowed, 5, "parallel guesses must not outrun the lock");
     }
 
@@ -301,7 +320,8 @@ mod tests {
     fn a_good_login_gives_its_reservation_back_to_the_ip() {
         let l = LoginLimiter::new();
         for i in 0..10 {
-            l.begin_attempt(&format!("other{i}"), "7.7.7.7", T0).unwrap();
+            l.begin_attempt(&format!("other{i}"), "7.7.7.7", T0)
+                .unwrap();
         }
         l.begin_attempt("ada", "7.7.7.7", T0).unwrap();
         l.finish_success("ada", "7.7.7.7");
@@ -309,25 +329,36 @@ mod tests {
             .filter(|i| l.begin_attempt(&format!("later{i}"), "7.7.7.7", T0).is_ok())
             .count();
         assert_eq!(allowed, 10);
-        assert!(l.begin_attempt("ada", "9.9.9.9", T0).is_ok(), "ada herself is not locked");
+        assert!(
+            l.begin_attempt("ada", "9.9.9.9", T0).is_ok(),
+            "ada herself is not locked"
+        );
     }
 
     #[test]
     fn a_full_map_refuses_new_names_but_not_known_ones() {
         let l = LoginLimiter::new();
         for i in 0..MAX_KEYS as u64 {
-            l.begin_attempt(&format!("user{i}"), &format!("ip{i}"), T0).unwrap();
+            l.begin_attempt(&format!("user{i}"), &format!("ip{i}"), T0)
+                .unwrap();
         }
         assert!(l.begin_attempt("newcomer", "fresh-ip", T0).is_err());
-        assert!(l.begin_attempt("user0", "ip0", T0).is_ok(), "a name and address already tracked keep working");
-        assert!(l.begin_attempt("newcomer", "fresh-ip", T0 + 901).is_ok(), "room returns as entries expire");
+        assert!(
+            l.begin_attempt("user0", "ip0", T0).is_ok(),
+            "a name and address already tracked keep working"
+        );
+        assert!(
+            l.begin_attempt("newcomer", "fresh-ip", T0 + 901).is_ok(),
+            "room returns as entries expire"
+        );
     }
 
     #[test]
     fn a_full_address_map_still_admits_new_addresses() {
         let l = LoginLimiter::new();
         for i in 0..MAX_KEYS as u64 {
-            l.begin_attempt(&format!("user{i}"), &format!("ip{i}"), T0).unwrap();
+            l.begin_attempt(&format!("user{i}"), &format!("ip{i}"), T0)
+                .unwrap();
         }
         // user0 is already tracked, the address is not: forgetting some other address is harmless.
         assert!(l.begin_attempt("user0", "fresh-ip", T0).is_ok());
@@ -339,11 +370,17 @@ mod tests {
         for i in 0..MAX_IP_FAILURES {
             l.begin_attempt(&format!("user{i}"), "bad-ip", T0).unwrap();
         }
-        assert!(l.begin_attempt("user0", "bad-ip", T0).is_err(), "bad-ip is locked");
+        assert!(
+            l.begin_attempt("user0", "bad-ip", T0).is_err(),
+            "bad-ip is locked"
+        );
         for i in 0..(MAX_KEYS as u64 + 5) {
             let _ = l.begin_attempt("user0", &format!("ip{i}"), T0 + 1);
         }
-        assert!(l.begin_attempt("another", "bad-ip", T0 + 2).is_err(), "the lock must survive a flood of new addresses");
+        assert!(
+            l.begin_attempt("another", "bad-ip", T0 + 2).is_err(),
+            "the lock must survive a flood of new addresses"
+        );
     }
 
     #[test]

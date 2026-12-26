@@ -58,10 +58,7 @@ pub async fn create_upload(
     let share = state.open_share(body.share_id, true)?;
     let dir = paths::resolve_existing_dir(Path::new(&share.path), &body.directory)?;
     let id = auth::random_hex(16);
-    let temp_path = state
-        .data_dir
-        .join("uploads")
-        .join(format!("{id}.partial"));
+    let temp_path = state.data_dir.join("uploads").join(format!("{id}.partial"));
     std::fs::File::create(&temp_path)?;
     state.with_conn(|conn| {
         db::insert_upload(
@@ -77,10 +74,7 @@ pub async fn create_upload(
             },
         )
     })?;
-    Ok((
-        StatusCode::CREATED,
-        Json(UploadOffset { id, offset: 0 }),
-    ))
+    Ok((StatusCode::CREATED, Json(UploadOffset { id, offset: 0 })))
 }
 
 pub async fn patch_upload(
@@ -136,7 +130,9 @@ pub async fn complete_upload(
         db::get_upload(conn, &id)?.ok_or_else(|| ApiError::not_found("upload not found"))
     })?;
     let share = state.open_share(record.share_id, true)?;
-    let file_len = std::fs::metadata(&record.temp_path).map(|meta| meta.len()).unwrap_or(0);
+    let file_len = std::fs::metadata(&record.temp_path)
+        .map(|meta| meta.len())
+        .unwrap_or(0);
     if record.received != record.total_size || file_len != record.received.max(0) as u64 {
         return Err(ApiError::conflict("incomplete upload"));
     }

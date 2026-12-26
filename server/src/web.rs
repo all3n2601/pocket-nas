@@ -34,11 +34,7 @@ mod embedded {
 pub async fn fallback(req: Request) -> Response<Body> {
     let path = req.uri().path().to_string();
     if path == "/api" || path.starts_with("/api/") {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": "not found" })),
-        )
-            .into_response();
+        return (StatusCode::NOT_FOUND, Json(json!({ "error": "not found" }))).into_response();
     }
     if req.method() != Method::GET && req.method() != Method::HEAD {
         return StatusCode::NOT_FOUND.into_response();

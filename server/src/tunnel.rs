@@ -68,7 +68,11 @@ struct Inner {
 
 impl Inner {
     fn snapshot(&self) -> Snapshot {
-        Snapshot { phase: self.phase, url: self.url.clone(), error: self.error.clone() }
+        Snapshot {
+            phase: self.phase,
+            url: self.url.clone(),
+            error: self.error.clone(),
+        }
     }
 
     fn fail(&mut self, message: impl Into<String>) {
@@ -113,12 +117,19 @@ impl TunnelRuntime {
     /// The public link, only while the tunnel is up.
     pub(crate) fn public_url(&self) -> Option<String> {
         let inner = self.lock();
-        (inner.phase == Phase::On).then(|| inner.url.clone()).flatten()
+        (inner.phase == Phase::On)
+            .then(|| inner.url.clone())
+            .flatten()
     }
 
     /// Starts `cloudflared` unless a tunnel is already starting or on. Returns at once with
     /// the state right after the call and whether a new start was attempted.
-    fn start(self: &Arc<Self>, program: Option<PathBuf>, port: u16, timeout: Duration) -> (Snapshot, bool) {
+    fn start(
+        self: &Arc<Self>,
+        program: Option<PathBuf>,
+        port: u16,
+        timeout: Duration,
+    ) -> (Snapshot, bool) {
         let mut inner = self.lock();
         if matches!(inner.phase, Phase::Starting | Phase::On) {
             return (inner.snapshot(), false);
@@ -177,7 +188,12 @@ impl TunnelRuntime {
             inner.phase = Phase::Off;
             inner.url = None;
             inner.error = None;
-            (inner.snapshot(), inner.stop.take(), inner.task.take(), was_active)
+            (
+                inner.snapshot(),
+                inner.stop.take(),
+                inner.task.take(),
+                was_active,
+            )
         };
         if let Some(stop) = stop {
             let _ = stop.send(());
@@ -331,7 +347,9 @@ pub(crate) fn parse_quick_tunnel_url(line: &str) -> Option<String> {
             .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '.')
             .collect();
         let host = host.trim_end_matches('.').to_ascii_lowercase();
-        let Some(name) = host.strip_suffix(".trycloudflare.com") else { continue };
+        let Some(name) = host.strip_suffix(".trycloudflare.com") else {
+            continue;
+        };
         if name.is_empty() || name == "api" || name.contains('.') {
             continue;
         }
@@ -352,14 +370,20 @@ pub(crate) fn resolve_cloudflared() -> Option<PathBuf> {
         }
     }
     let path_var = std::env::var_os("PATH")?;
-    let names: &[&str] = if cfg!(windows) { &["cloudflared.exe", "cloudflared"] } else { &["cloudflared"] };
+    let names: &[&str] = if cfg!(windows) {
+        &["cloudflared.exe", "cloudflared"]
+    } else {
+        &["cloudflared"]
+    };
     std::env::split_paths(&path_var)
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|candidate| is_executable_file(candidate))
 }
 
 fn is_executable_file(path: &std::path::Path) -> bool {
-    let Ok(meta) = path.metadata() else { return false };
+    let Ok(meta) = path.metadata() else {
+        return false;
+    };
     if !meta.is_file() {
         return false;
     }
@@ -388,7 +412,9 @@ fn start_timeout() -> Duration {
 pub(crate) fn is_loopback_peer(peer: Option<SocketAddr>) -> bool {
     match peer.map(|p| p.ip()) {
         Some(IpAddr::V4(ip)) => ip.is_loopback(),
-        Some(IpAddr::V6(ip)) => ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+        Some(IpAddr::V6(ip)) => {
+            ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
         None => false,
     }
 }
@@ -405,7 +431,10 @@ pub(crate) fn status_value(state: &AppState) -> Value {
 }
 
 /// `GET /api/v1/system/tunnel`
-pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     Ok(Json(status_value(&state)))
 }
@@ -418,10 +447,17 @@ fn log_activity(state: &AppState, actor: &str, action: &str, detail: &str) {
 }
 
 /// `POST /api/v1/system/tunnel/start` (admin)
-pub async fn start(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     let actor = auth::require(&state, &headers)?;
     sharing::require_admin(&state, actor.id)?;
-    let (snapshot, attempted) = state.tunnel.start(resolve_cloudflared(), connect::server_port(), start_timeout());
+    let (snapshot, attempted) = state.tunnel.start(
+        resolve_cloudflared(),
+        connect::server_port(),
+        start_timeout(),
+    );
     if attempted && snapshot.phase == Phase::Starting {
         log_activity(&state, &actor.username, "tunnel_start", "");
     }
@@ -429,7 +465,10 @@ pub async fn start(State(state): State<AppState>, headers: HeaderMap) -> Result<
 }
 
 /// `POST /api/v1/system/tunnel/stop` (admin)
-pub async fn stop(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn stop(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     let actor = auth::require(&state, &headers)?;
     sharing::require_admin(&state, actor.id)?;
     let (_, was_active) = state.tunnel.stop().await;
@@ -451,13 +490,17 @@ mod tests {
     #[test]
     fn parses_quick_tunnel_urls() {
         let line = "2024-01-01T00:00:00Z INF |  https://able-brave-cats-fly.trycloudflare.com                |";
-        assert_eq!(parse_quick_tunnel_url(line).as_deref(), Some("https://able-brave-cats-fly.trycloudflare.com"));
+        assert_eq!(
+            parse_quick_tunnel_url(line).as_deref(),
+            Some("https://able-brave-cats-fly.trycloudflare.com")
+        );
         assert_eq!(
             parse_quick_tunnel_url("visit https://Foo-1.trycloudflare.com/ now").as_deref(),
             Some("https://foo-1.trycloudflare.com")
         );
         assert_eq!(
-            parse_quick_tunnel_url("see https://example.com then https://x.trycloudflare.com.").as_deref(),
+            parse_quick_tunnel_url("see https://example.com then https://x.trycloudflare.com.")
+                .as_deref(),
             Some("https://x.trycloudflare.com")
         );
         for line in [
@@ -495,21 +538,36 @@ mod tests {
         }
         let mut headers = HeaderMap::new();
         headers.insert("cf-connecting-ip", HeaderValue::from_static("198.51.100.9"));
-        headers.insert("x-forwarded-for", HeaderValue::from_static("192.0.2.1, 198.51.100.8"));
+        headers.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("192.0.2.1, 198.51.100.8"),
+        );
 
         // Tunnel off: nothing is trusted, whatever the peer.
         assert!(!state.proxy_trusted_for(peer("127.0.0.1")));
-        assert_eq!(auth::request_ip(&state, &headers, peer("127.0.0.1")), "127.0.0.1");
+        assert_eq!(
+            auth::request_ip(&state, &headers, peer("127.0.0.1")),
+            "127.0.0.1"
+        );
 
         state.tunnel.force_on("https://x.trycloudflare.com");
         // Loopback peer (cloudflared): CF-Connecting-IP wins, then the last X-Forwarded-For entry.
         assert!(state.proxy_trusted_for(peer("127.0.0.1")));
         assert!(state.proxy_trusted_for(peer("::ffff:127.0.0.1")));
-        assert_eq!(auth::request_ip(&state, &headers, peer("127.0.0.1")), "198.51.100.9");
+        assert_eq!(
+            auth::request_ip(&state, &headers, peer("127.0.0.1")),
+            "198.51.100.9"
+        );
         headers.remove("cf-connecting-ip");
-        assert_eq!(auth::request_ip(&state, &headers, peer("127.0.0.1")), "198.51.100.8");
+        assert_eq!(
+            auth::request_ip(&state, &headers, peer("127.0.0.1")),
+            "198.51.100.8"
+        );
         headers.remove("x-forwarded-for");
-        assert_eq!(auth::request_ip(&state, &headers, peer("127.0.0.1")), "127.0.0.1");
+        assert_eq!(
+            auth::request_ip(&state, &headers, peer("127.0.0.1")),
+            "127.0.0.1"
+        );
 
         // A peer elsewhere on the network cannot borrow that trust by sending the headers.
         headers.insert("cf-connecting-ip", HeaderValue::from_static("198.51.100.9"));
@@ -518,9 +576,18 @@ mod tests {
         assert!(!state.proxy_trusted_for(peer("192.168.1.20")));
         assert!(!state.proxy_trusted_for(peer("203.0.113.7")));
         assert!(!state.proxy_trusted_for(None));
-        assert_eq!(auth::request_ip(&state, &headers, peer("203.0.113.7")), "203.0.113.7");
+        assert_eq!(
+            auth::request_ip(&state, &headers, peer("203.0.113.7")),
+            "203.0.113.7"
+        );
         assert_eq!(auth::request_ip(&state, &headers, None), "unknown");
-        assert!(!auth::should_mark_secure_cookie(&headers, state.proxy_trusted_for(peer("203.0.113.7"))));
-        assert!(auth::should_mark_secure_cookie(&headers, state.proxy_trusted_for(peer("127.0.0.1"))));
+        assert!(!auth::should_mark_secure_cookie(
+            &headers,
+            state.proxy_trusted_for(peer("203.0.113.7"))
+        ));
+        assert!(auth::should_mark_secure_cookie(
+            &headers,
+            state.proxy_trusted_for(peer("127.0.0.1"))
+        ));
     }
 }

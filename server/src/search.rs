@@ -29,7 +29,10 @@ pub struct SearchQuery {
 /// nothing searchable is left. Only letters and digits survive, so no operator, quote or
 /// column filter can reach the query engine.
 pub(crate) fn fts_query(q: &str) -> Option<String> {
-    let cleaned: String = q.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+    let cleaned: String = q
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
     let terms: Vec<String> = cleaned
         .split_whitespace()
         .take(16)
@@ -42,11 +45,14 @@ pub(crate) fn fts_query(q: &str) -> Option<String> {
     }
 }
 
-pub(crate) const KINDS: &[&str] = &["folder", "image", "video", "audio", "doc", "sheet", "archive", "code", "other"];
+pub(crate) const KINDS: &[&str] = &[
+    "folder", "image", "video", "audio", "doc", "sheet", "archive", "code", "other",
+];
 
 /// `YYYY-MM-DD` as the start of that day in UTC, in the same format the index stores.
 fn day_start(day: &str) -> Result<String, ApiError> {
-    let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| ApiError::bad("invalid date"))?;
+    let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+        .map_err(|_| ApiError::bad("invalid date"))?;
     Ok(format!("{date}T00:00:00Z"))
 }
 
@@ -71,7 +77,11 @@ pub(crate) enum Sort {
     Size,
 }
 
-pub(crate) fn run_search(conn: &rusqlite::Connection, query: Option<&str>, f: &Filters) -> Result<Vec<Value>, ApiError> {
+pub(crate) fn run_search(
+    conn: &rusqlite::Connection,
+    query: Option<&str>,
+    f: &Filters,
+) -> Result<Vec<Value>, ApiError> {
     let mut params: Vec<SqlValue> = Vec::new();
     let mut sql = if let Some(query) = query {
         params.push(SqlValue::Text(query.to_string()));
@@ -100,8 +110,15 @@ pub(crate) fn run_search(conn: &rusqlite::Connection, query: Option<&str>, f: &F
     }
     if let Some(shares) = &f.shares {
         // Integers only, so there is nothing to escape; an empty list matches nothing.
-        let list = shares.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        sql.push_str(&format!(" AND i.share_id IN ({})", if list.is_empty() { "NULL" } else { &list }));
+        let list = shares
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        sql.push_str(&format!(
+            " AND i.share_id IN ({})",
+            if list.is_empty() { "NULL" } else { &list }
+        ));
     }
     if let Some(min) = f.min_size {
         sql.push_str(" AND i.size >= ?");
@@ -181,12 +198,18 @@ pub async fn search(
     Ok(Json(json!({ "results": results, "has_more": has_more })))
 }
 
-pub async fn index_status(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<IndexStatus>, ApiError> {
+pub async fn index_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<IndexStatus>, ApiError> {
     auth::require(&state, &headers)?;
     Ok(Json(index::status(&state)?))
 }
 
-pub async fn rescan(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<IndexStatus>, ApiError> {
+pub async fn rescan(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<IndexStatus>, ApiError> {
     auth::require(&state, &headers)?;
     let worker = state.clone();
     let status = tokio::task::spawn_blocking(move || index::scan_all(&worker))
@@ -220,19 +243,32 @@ mod tests {
             let inner = &piece[1..piece.len() - 2];
             assert!(inner.chars().all(|c| c.is_alphanumeric()), "{piece}");
         }
-        assert!(query.contains("\"it\"*") && query.contains("\"s\"*") && query.contains("\"a\"* \"b\"*"));
+        assert!(
+            query.contains("\"it\"*")
+                && query.contains("\"s\"*")
+                && query.contains("\"a\"* \"b\"*")
+        );
     }
 
     #[test]
     fn long_input_is_bounded() {
         let long = "a".repeat(5000);
-        assert_eq!(fts_query(&long).unwrap(), format!("\"{}\"*", "a".repeat(64)));
-        let many = (0..40).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" ");
+        assert_eq!(
+            fts_query(&long).unwrap(),
+            format!("\"{}\"*", "a".repeat(64))
+        );
+        let many = (0..40)
+            .map(|i| format!("w{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
         assert_eq!(fts_query(&many).unwrap().split(' ').count(), 16);
     }
 
     #[test]
     fn unicode_words_are_kept() {
-        assert_eq!(fts_query("résumé 日本語").as_deref(), Some("\"résumé\"* \"日本語\"*"));
+        assert_eq!(
+            fts_query("résumé 日本語").as_deref(),
+            Some("\"résumé\"* \"日本語\"*")
+        );
     }
 }

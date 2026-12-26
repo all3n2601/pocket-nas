@@ -118,10 +118,14 @@ fn decrypt_secret(data_dir: &Path, encoded: &str) -> Option<String> {
 }
 
 fn get_setting(conn: &rusqlite::Connection, key: &str) -> Option<String> {
-    conn.query_row("SELECT value FROM settings WHERE key = ?1", params![key], |r| r.get(0))
-        .optional()
-        .ok()
-        .flatten()
+    conn.query_row(
+        "SELECT value FROM settings WHERE key = ?1",
+        params![key],
+        |r| r.get(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
 }
 
 fn allowed_share_ids(conn: &rusqlite::Connection) -> Vec<i64> {
@@ -166,7 +170,10 @@ pub struct ApplyBody {
     pub ops: Vec<ProposedOp>,
 }
 
-pub async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn get_settings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let body = state.with_conn(|conn| {
         let provider = get_setting(conn, SETTING_PROVIDER).unwrap_or_else(|| "openai".to_string());
@@ -205,7 +212,10 @@ fn base_url_problem(raw: &str) -> Option<&'static str> {
     if !url.username().is_empty() || url.password().is_some() {
         return Some("base URL must not contain a username or password");
     }
-    let Some(host) = url.host_str().map(|h| h.trim_start_matches('[').trim_end_matches(']')) else {
+    let Some(host) = url
+        .host_str()
+        .map(|h| h.trim_start_matches('[').trim_end_matches(']'))
+    else {
         return Some("base URL needs a host");
     };
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {
@@ -229,7 +239,11 @@ fn blocked_ip(ip: std::net::IpAddr) -> Option<&'static str> {
     const METADATA_V4: [[u8; 4]; 3] = [[100, 100, 100, 200], [168, 63, 129, 16], [192, 0, 0, 192]];
     let bad = match ip {
         std::net::IpAddr::V4(v4) => {
-            v4.is_link_local() || v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast() || METADATA_V4.contains(&v4.octets())
+            v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || METADATA_V4.contains(&v4.octets())
         }
         std::net::IpAddr::V6(v6) => {
             v6.is_unspecified()
@@ -269,7 +283,11 @@ pub async fn put_settings(
         _ => return Err(ApiError::bad("unsupported AI provider")),
     };
     // Only `compatible` providers use a base URL; the others have fixed endpoints.
-    let base_url = if provider == "compatible" { body.base_url.trim().trim_end_matches('/').to_string() } else { String::new() };
+    let base_url = if provider == "compatible" {
+        body.base_url.trim().trim_end_matches('/').to_string()
+    } else {
+        String::new()
+    };
     if !base_url.is_empty() {
         if let Some(problem) = base_url_problem(&base_url) {
             return Err(ApiError::bad(problem));
@@ -279,19 +297,27 @@ pub async fn put_settings(
     if !model_is_valid(&model) || (provider == "gemini" && model.contains('/')) {
         return Err(ApiError::bad("invalid model name"));
     }
-    let new_key = body.api_key.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let new_key = body
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let enc_key = match new_key {
         Some(k) => Some(encrypt_secret(&state.data_dir, k)?),
         None => None,
     };
-    let shares_json = serde_json::to_string(&body.allowed_share_ids).unwrap_or_else(|_| "[]".to_string());
+    let shares_json =
+        serde_json::to_string(&body.allowed_share_ids).unwrap_or_else(|_| "[]".to_string());
     state.with_conn(|conn| {
-        let current_provider = get_setting(conn, SETTING_PROVIDER).unwrap_or_else(|| "openai".to_string());
+        let current_provider =
+            get_setting(conn, SETTING_PROVIDER).unwrap_or_else(|| "openai".to_string());
         let current_base = get_setting(conn, SETTING_BASE_URL).unwrap_or_default();
         let has_key = get_setting(conn, SETTING_API_KEY).is_some_and(|s| !s.is_empty());
         let target_changed = current_provider != provider || current_base != base_url;
         if has_key && target_changed && !body.clear_key && enc_key.is_none() {
-            return Err(ApiError::bad("changing the provider or base URL needs a new API key, or clear the saved key"));
+            return Err(ApiError::bad(
+                "changing the provider or base URL needs a new API key, or clear the saved key",
+            ));
         }
         db::set_setting(conn, SETTING_PROVIDER, &provider)?;
         db::set_setting(conn, SETTING_MODEL, &model)?;
@@ -302,7 +328,11 @@ pub async fn put_settings(
             db::set_setting(conn, SETTING_KEY_BINDING, "")?;
         } else if let Some(enc) = enc_key {
             db::set_setting(conn, SETTING_API_KEY, &enc)?;
-            db::set_setting(conn, SETTING_KEY_BINDING, &key_binding(&provider, &base_url))?;
+            db::set_setting(
+                conn,
+                SETTING_KEY_BINDING,
+                &key_binding(&provider, &base_url),
+            )?;
         }
         Ok(())
     })?;
@@ -406,7 +436,9 @@ pub async fn chat(
         })));
     }
 
-    let api_key = (!enc_key.is_empty()).then(|| decrypt_secret(&state.data_dir, &enc_key)).flatten();
+    let api_key = (!enc_key.is_empty())
+        .then(|| decrypt_secret(&state.data_dir, &enc_key))
+        .flatten();
     if provider != "compatible" && api_key.is_none() {
         let list = if matches.is_empty() {
             "I didn't find matching files in your enabled shares.".to_string()
@@ -414,7 +446,13 @@ pub async fn chat(
             let names: Vec<String> = matches
                 .iter()
                 .take(8)
-                .map(|m| format!("- {}/{}", m["share_name"].as_str().unwrap_or(""), m["path"].as_str().unwrap_or("")))
+                .map(|m| {
+                    format!(
+                        "- {}/{}",
+                        m["share_name"].as_str().unwrap_or(""),
+                        m["path"].as_str().unwrap_or("")
+                    )
+                })
                 .collect();
             format!("Found {} matching items from your local index (add an API key in AI Settings for full model answers):\n{}", matches.len(), names.join("\n"))
         };
@@ -433,7 +471,15 @@ pub async fn chat(
         If the user asks to organize, rename, create a folder, or delete files, explain clearly what you recommend."
     );
 
-    let reply = call_provider(&provider, &model, &base_url, api_key.as_deref().unwrap_or(""), &system_prompt, &prompt).await;
+    let reply = call_provider(
+        &provider,
+        &model,
+        &base_url,
+        api_key.as_deref().unwrap_or(""),
+        &system_prompt,
+        &prompt,
+    )
+    .await;
     match reply {
         Ok(text) => Ok(Json(json!({
             "reply": text,
@@ -454,12 +500,21 @@ pub async fn chat(
 /// empty lookup is refused, every address must be allowed, and the client is pinned to exactly
 /// those addresses so the name cannot resolve somewhere else between this check and the request
 /// (DNS rebinding). Returns the pinned `(host, addresses)` for a name, `None` for an IP literal.
-async fn resolve_base_url(base_url: &str) -> Result<Option<(String, Vec<std::net::SocketAddr>)>, String> {
+async fn resolve_base_url(
+    base_url: &str,
+) -> Result<Option<(String, Vec<std::net::SocketAddr>)>, String> {
     if let Some(problem) = base_url_problem(base_url) {
         return Err(problem.to_string());
     }
-    let Ok(url) = reqwest::Url::parse(base_url) else { return Err("invalid base URL".to_string()) };
-    let host = url.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']').to_string();
+    let Ok(url) = reqwest::Url::parse(base_url) else {
+        return Err("invalid base URL".to_string());
+    };
+    let host = url
+        .host_str()
+        .unwrap_or("")
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_string();
     if host.is_empty() || host.parse::<std::net::IpAddr>().is_ok() {
         return Ok(None);
     }
@@ -516,15 +571,29 @@ async fn call_provider(
                 .send()
                 .await
                 .map_err(|_| "network request failed".to_string())?;
-            let data: Value = res.json().await.map_err(|_| "invalid JSON response".to_string())?;
+            let data: Value = res
+                .json()
+                .await
+                .map_err(|_| "invalid JSON response".to_string())?;
             data["content"][0]["text"]
                 .as_str()
                 .map(str::to_string)
-                .ok_or_else(|| data["error"]["message"].as_str().unwrap_or("unexpected response").to_string())
+                .ok_or_else(|| {
+                    data["error"]["message"]
+                        .as_str()
+                        .unwrap_or("unexpected response")
+                        .to_string()
+                })
         }
         "gemini" => {
-            let mdl = if model.is_empty() { "gemini-2.0-flash" } else { model };
-            let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent");
+            let mdl = if model.is_empty() {
+                "gemini-2.0-flash"
+            } else {
+                model
+            };
+            let url = format!(
+                "https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent"
+            );
             let res = client
                 .post(url)
                 .header("x-goog-api-key", api_key)
@@ -534,11 +603,19 @@ async fn call_provider(
                 .send()
                 .await
                 .map_err(|_| "network request failed".to_string())?;
-            let data: Value = res.json().await.map_err(|_| "invalid JSON response".to_string())?;
+            let data: Value = res
+                .json()
+                .await
+                .map_err(|_| "invalid JSON response".to_string())?;
             data["candidates"][0]["content"]["parts"][0]["text"]
                 .as_str()
                 .map(str::to_string)
-                .ok_or_else(|| data["error"]["message"].as_str().unwrap_or("unexpected response").to_string())
+                .ok_or_else(|| {
+                    data["error"]["message"]
+                        .as_str()
+                        .unwrap_or("unexpected response")
+                        .to_string()
+                })
         }
         _ => {
             let url = if provider == "compatible" && !base_url.trim().is_empty() {
@@ -556,12 +633,23 @@ async fn call_provider(
             if !api_key.is_empty() {
                 req = req.bearer_auth(api_key);
             }
-            let res = req.send().await.map_err(|_| "network request failed".to_string())?;
-            let data: Value = res.json().await.map_err(|_| "invalid JSON response".to_string())?;
+            let res = req
+                .send()
+                .await
+                .map_err(|_| "network request failed".to_string())?;
+            let data: Value = res
+                .json()
+                .await
+                .map_err(|_| "invalid JSON response".to_string())?;
             data["choices"][0]["message"]["content"]
                 .as_str()
                 .map(str::to_string)
-                .ok_or_else(|| data["error"]["message"].as_str().unwrap_or("unexpected response").to_string())
+                .ok_or_else(|| {
+                    data["error"]["message"]
+                        .as_str()
+                        .unwrap_or("unexpected response")
+                        .to_string()
+                })
         }
     }
 }
@@ -569,12 +657,17 @@ async fn call_provider(
 /// The assistant may only touch shares an admin switched on. This is checked when a batch is
 /// applied (not only when chat reads the index), so a share removed from the list after a batch
 /// was proposed is refused too. It runs over the whole batch before anything is changed.
-fn require_allowed_shares(state: &AppState, share_ids: impl Iterator<Item = i64>) -> Result<(), ApiError> {
+fn require_allowed_shares(
+    state: &AppState,
+    share_ids: impl Iterator<Item = i64>,
+) -> Result<(), ApiError> {
     let allowed = state.with_conn(|conn| Ok(allowed_share_ids(conn)))?;
     if share_ids.into_iter().all(|id| allowed.contains(&id)) {
         Ok(())
     } else {
-        Err(ApiError::forbidden("share is not enabled for the assistant"))
+        Err(ApiError::forbidden(
+            "share is not enabled for the assistant",
+        ))
     }
 }
 
@@ -609,11 +702,18 @@ pub async fn apply_batch(
                 "mkdir" => {
                     let target = paths::resolve_in_share(&root, &op.path, false)?;
                     fs::create_dir_all(&target.lexical)?;
-                    executed.push(json!({ "op": "mkdir", "share_id": op.share_id, "path": target.relative }));
-                    undo_ops.push(json!({ "op": "rmdir", "share_id": op.share_id, "path": target.relative }));
+                    executed.push(
+                        json!({ "op": "mkdir", "share_id": op.share_id, "path": target.relative }),
+                    );
+                    undo_ops.push(
+                        json!({ "op": "rmdir", "share_id": op.share_id, "path": target.relative }),
+                    );
                 }
                 "rename" => {
-                    let to_rel = op.to.as_deref().ok_or_else(|| ApiError::bad("rename target required"))?;
+                    let to_rel = op
+                        .to
+                        .as_deref()
+                        .ok_or_else(|| ApiError::bad("rename target required"))?;
                     let src = paths::resolve_in_share(&root, &op.path, true)?;
                     let dst = paths::resolve_in_share(&root, to_rel, false)?;
                     // fs::rename replaces an existing file: never let a batch overwrite one.
@@ -627,7 +727,9 @@ pub async fn apply_batch(
                 "trash" => {
                     let src = paths::resolve_in_share(&root, &op.path, true)?;
                     trash::move_to_trash(&state, &share, &src.relative, &src.lexical)?;
-                    executed.push(json!({ "op": "trash", "share_id": op.share_id, "path": src.relative }));
+                    executed.push(
+                        json!({ "op": "trash", "share_id": op.share_id, "path": src.relative }),
+                    );
                 }
                 _ => return Err(ApiError::bad("unsupported operation")),
             }
@@ -654,17 +756,29 @@ pub async fn apply_batch(
             ],
         )
         .map_err(db_err)?;
-        db::log_activity(conn, &user.username, "ai_batch", &body.summary, &format!("{} ops", executed.len()));
+        db::log_activity(
+            conn,
+            &user.username,
+            "ai_batch",
+            &body.summary,
+            &format!("{} ops", executed.len()),
+        );
         Ok(())
     })?;
     state.index_touch();
-    Ok(Json(json!({ "id": id, "executed": executed, "can_undo": !undo_ops.is_empty() })))
+    Ok(Json(
+        json!({ "id": id, "executed": executed, "can_undo": !undo_ops.is_empty() }),
+    ))
 }
 
 fn run_undo_ops(state: &AppState, ops: &[Value]) {
     for op in ops.iter().rev() {
-        let Some(share_id) = op["share_id"].as_i64() else { continue };
-        let Ok(Some(share)) = state.with_conn(|conn| db::get_share(conn, share_id)) else { continue };
+        let Some(share_id) = op["share_id"].as_i64() else {
+            continue;
+        };
+        let Ok(Some(share)) = state.with_conn(|conn| db::get_share(conn, share_id)) else {
+            continue;
+        };
         if !share.writable {
             continue;
         }
@@ -672,7 +786,10 @@ fn run_undo_ops(state: &AppState, ops: &[Value]) {
         match op["op"].as_str() {
             Some("rename") => {
                 if let (Some(from), Some(to)) = (op["from"].as_str(), op["to"].as_str()) {
-                    if let (Ok(s), Ok(d)) = (paths::resolve_in_share(&root, from, true), paths::resolve_in_share(&root, to, false)) {
+                    if let (Ok(s), Ok(d)) = (
+                        paths::resolve_in_share(&root, from, true),
+                        paths::resolve_in_share(&root, to, false),
+                    ) {
                         if fs::symlink_metadata(&d.lexical).is_err() {
                             let _ = fs::rename(s.lexical, d.lexical);
                         }
@@ -698,10 +815,14 @@ pub async fn undo_batch(
 ) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let (undo_json, status): (String, String) = state.with_conn(|conn| {
-        conn.query_row("SELECT undo_json, status FROM ai_batches WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
-            .optional()
-            .map_err(db_err)?
-            .ok_or_else(|| ApiError::not_found("batch not found"))
+        conn.query_row(
+            "SELECT undo_json, status FROM ai_batches WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(db_err)?
+        .ok_or_else(|| ApiError::not_found("batch not found"))
     })?;
     // An undone batch stays undone: replaying its undo could move files that were put there since.
     if status != "applied" {
@@ -712,7 +833,11 @@ pub async fn undo_batch(
     require_allowed_shares(&state, ops.iter().filter_map(|op| op["share_id"].as_i64()))?;
     run_undo_ops(&state, &ops);
     state.with_conn(|conn| {
-        conn.execute("UPDATE ai_batches SET status = 'undone' WHERE id = ?1", params![id]).map_err(db_err)?;
+        conn.execute(
+            "UPDATE ai_batches SET status = 'undone' WHERE id = ?1",
+            params![id],
+        )
+        .map_err(db_err)?;
         Ok(())
     })?;
     state.index_touch();
@@ -741,15 +866,28 @@ mod tests {
         ] {
             assert!(base_url_problem(bad).is_some(), "{bad}");
         }
-        for good in ["http://127.0.0.1:11434/v1", "http://192.168.1.2:1234", "http://[::1]:11434", "https://api.example.com/v1", "http://10.0.0.5"] {
+        for good in [
+            "http://127.0.0.1:11434/v1",
+            "http://192.168.1.2:1234",
+            "http://[::1]:11434",
+            "https://api.example.com/v1",
+            "http://10.0.0.5",
+        ] {
             assert!(base_url_problem(good).is_none(), "{good}");
         }
     }
 
     #[tokio::test]
     async fn a_name_that_does_not_resolve_is_refused() {
-        assert!(resolve_base_url("http://this-name-does-not-exist.invalid/v1").await.is_err());
+        assert!(
+            resolve_base_url("http://this-name-does-not-exist.invalid/v1")
+                .await
+                .is_err()
+        );
         // An IP literal needs no lookup.
-        assert!(matches!(resolve_base_url("http://127.0.0.1:1/v1").await, Ok(None)));
+        assert!(matches!(
+            resolve_base_url("http://127.0.0.1:1/v1").await,
+            Ok(None)
+        ));
     }
 }

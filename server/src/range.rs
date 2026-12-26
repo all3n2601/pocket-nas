@@ -35,7 +35,10 @@ pub fn parse_range(header: Option<&str>, total: u64) -> RangeOutcome {
             if n == 0 || total == 0 {
                 return RangeOutcome::Unsatisfiable;
             }
-            RangeOutcome::Partial { start: total.saturating_sub(n), end: total - 1 }
+            RangeOutcome::Partial {
+                start: total.saturating_sub(n),
+                end: total - 1,
+            }
         }
         // "A-" or "A-B".
         (false, _) => {
@@ -142,7 +145,13 @@ mod tests {
 
     #[test]
     fn huge_numbers_do_not_overflow() {
-        assert_eq!(parse_range(Some("bytes=0-99999999999999999999999"), 10), Full);
-        assert_eq!(parse_range(Some("bytes=18446744073709551615-"), 10), Unsatisfiable);
+        assert_eq!(
+            parse_range(Some("bytes=0-99999999999999999999999"), 10),
+            Full
+        );
+        assert_eq!(
+            parse_range(Some("bytes=18446744073709551615-"), 10),
+            Unsatisfiable
+        );
     }
 }

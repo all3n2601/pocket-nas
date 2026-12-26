@@ -24,7 +24,13 @@ fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("hearth.db");
     let conn = db::open_checked(&db_path).unwrap();
-    db::insert_user(&conn, "ada", "$argon2id$secret-hash", "2026-01-01T00:00:00Z").unwrap();
+    db::insert_user(
+        &conn,
+        "ada",
+        "$argon2id$secret-hash",
+        "2026-01-01T00:00:00Z",
+    )
+    .unwrap();
     conn.execute(
         "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('SESSION-TOKEN-HASH', 1, '2026-01-01T00:00:00Z', '2099-01-01T00:00:00Z')",
         [],
@@ -55,16 +61,23 @@ fn fixture() -> Fixture {
 }
 
 fn count(conn: &Connection, table: &str) -> i64 {
-    conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+        .unwrap()
 }
 
 fn setting(conn: &Connection, key: &str) -> Option<String> {
     use rusqlite::OptionalExtension;
-    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional().unwrap()
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+        r.get(0)
+    })
+    .optional()
+    .unwrap()
 }
 
 fn contains(haystack: &[u8], needle: &str) -> bool {
-    haystack.windows(needle.len()).any(|w| w == needle.as_bytes())
+    haystack
+        .windows(needle.len())
+        .any(|w| w == needle.as_bytes())
 }
 
 // ---------------------------------------------------------------- snapshots
@@ -76,14 +89,28 @@ fn download_snapshot_is_a_valid_database_without_sessions_index_or_assistant_key
     write_snapshot(&f.db_path, &out, Scrub::Download).unwrap();
 
     let snap = Connection::open_with_flags(&out, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-    let check: String = snap.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+    let check: String = snap
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(check, "ok");
-    assert_eq!(db::schema_version(&snap).unwrap(), db::latest_schema_version());
+    assert_eq!(
+        db::schema_version(&snap).unwrap(),
+        db::latest_schema_version()
+    );
     assert_eq!(count(&snap, "users"), 1);
-    let hash: String = snap.query_row("SELECT password_hash FROM users", [], |r| r.get(0)).unwrap();
-    assert_eq!(hash, "$argon2id$secret-hash", "accounts are what a backup is for");
+    let hash: String = snap
+        .query_row("SELECT password_hash FROM users", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        hash, "$argon2id$secret-hash",
+        "accounts are what a backup is for"
+    );
     assert_eq!(setting(&snap, "ai_provider").as_deref(), Some("openai"));
-    assert_eq!(setting(&snap, AI_KEY_SETTING).as_deref(), Some(""), "the stored assistant key is dropped from a download");
+    assert_eq!(
+        setting(&snap, AI_KEY_SETTING).as_deref(),
+        Some(""),
+        "the stored assistant key is dropped from a download"
+    );
     for table in ["sessions", "uploads", "file_index", "file_fts", "file_hash"] {
         assert_eq!(count(&snap, table), 0, "{table}");
     }
@@ -91,12 +118,23 @@ fn download_snapshot_is_a_valid_database_without_sessions_index_or_assistant_key
 
     // Not just deleted: no trace is left in unused pages of the file.
     let bytes = fs::read(&out).unwrap();
-    for secret in ["ENCRYPTED-ASSISTANT-KEY-BLOB", "SESSION-TOKEN-HASH", "CONTENT-OF-A-PRIVATE-FILE", "secret-name.txt"] {
-        assert!(!contains(&bytes, secret), "{secret} leaked into the snapshot file");
+    for secret in [
+        "ENCRYPTED-ASSISTANT-KEY-BLOB",
+        "SESSION-TOKEN-HASH",
+        "CONTENT-OF-A-PRIVATE-FILE",
+        "secret-name.txt",
+    ] {
+        assert!(
+            !contains(&bytes, secret),
+            "{secret} leaked into the snapshot file"
+        );
     }
     // One self-contained file.
     for suffix in ["-wal", "-shm", "-journal"] {
-        assert!(!f.data().join(format!("snap.db{suffix}")).exists(), "{suffix} left behind");
+        assert!(
+            !f.data().join(format!("snap.db{suffix}")).exists(),
+            "{suffix} left behind"
+        );
     }
 }
 
@@ -106,7 +144,10 @@ fn local_snapshot_keeps_the_assistant_key_but_not_sessions() {
     let out = f.data().join("local.db");
     write_snapshot(&f.db_path, &out, Scrub::Local).unwrap();
     let snap = Connection::open_with_flags(&out, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-    assert_eq!(setting(&snap, AI_KEY_SETTING).as_deref(), Some("ENCRYPTED-ASSISTANT-KEY-BLOB"));
+    assert_eq!(
+        setting(&snap, AI_KEY_SETTING).as_deref(),
+        Some("ENCRYPTED-ASSISTANT-KEY-BLOB")
+    );
     assert_eq!(count(&snap, "sessions"), 0);
     assert_eq!(count(&snap, "users"), 1);
 }
@@ -116,7 +157,10 @@ fn snapshot_leaves_the_live_database_alone() {
     let f = fixture();
     write_snapshot(&f.db_path, &f.data().join("snap.db"), Scrub::Download).unwrap();
     assert_eq!(count(&f.conn, "sessions"), 1);
-    assert_eq!(setting(&f.conn, AI_KEY_SETTING).as_deref(), Some("ENCRYPTED-ASSISTANT-KEY-BLOB"));
+    assert_eq!(
+        setting(&f.conn, AI_KEY_SETTING).as_deref(),
+        Some("ENCRYPTED-ASSISTANT-KEY-BLOB")
+    );
     assert_eq!(count(&f.conn, "file_index"), 1);
 }
 
@@ -137,13 +181,20 @@ fn snapshot_refuses_to_overwrite_and_cleans_up_after_a_failure() {
     let out = f.data().join("snap.db");
     fs::write(&out, b"already here").unwrap();
     assert!(write_snapshot(&f.db_path, &out, Scrub::Download).is_err());
-    assert_eq!(fs::read(&out).unwrap(), b"already here", "an existing file is not clobbered");
+    assert_eq!(
+        fs::read(&out).unwrap(),
+        b"already here",
+        "an existing file is not clobbered"
+    );
 
     let missing = f.data().join("nope.db");
     let out2 = f.data().join("snap2.db");
     assert!(write_snapshot(&missing, &out2, Scrub::Download).is_err());
     assert!(!out2.exists());
-    assert!(!missing.exists(), "a wrong path must not create an empty database");
+    assert!(
+        !missing.exists(),
+        "a wrong path must not create an empty database"
+    );
 }
 
 #[cfg(unix)]
@@ -153,7 +204,10 @@ fn snapshot_files_are_private() {
     let f = fixture();
     let out = f.data().join("snap.db");
     write_snapshot(&f.db_path, &out, Scrub::Local).unwrap();
-    assert_eq!(fs::metadata(&out).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        fs::metadata(&out).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
 }
 
 // ------------------------------------------------------ automatic backups
@@ -175,7 +229,13 @@ fn backup_names_round_trip_and_foreign_names_are_rejected() {
     let name = backup_file_name(when);
     assert_eq!(name, "pocket-nas-backup-20261226T030000Z.db");
     assert_eq!(parse_backup_time(&name), Some(when));
-    for other in ["hearth.db", "pocket-nas-backup-.db", "pocket-nas-backup-garbage.db", "pocket-nas-backup-20261226T030000Z.db.tmp", ".pocket-nas-backup-20261226T030000Z.db.tmp"] {
+    for other in [
+        "hearth.db",
+        "pocket-nas-backup-.db",
+        "pocket-nas-backup-garbage.db",
+        "pocket-nas-backup-20261226T030000Z.db.tmp",
+        ".pocket-nas-backup-20261226T030000Z.db.tmp",
+    ] {
         assert_eq!(parse_backup_time(other), None, "{other}");
     }
 }
@@ -193,7 +253,11 @@ fn a_backup_is_due_when_none_exists_or_the_newest_is_a_day_old() {
 fn rotation_keeps_the_newest_n_and_ignores_other_files() {
     let dir = tempfile::tempdir().unwrap();
     for day in 1..=10 {
-        fs::write(dir.path().join(backup_file_name(at(2026, 12, day, 3))), b"x").unwrap();
+        fs::write(
+            dir.path().join(backup_file_name(at(2026, 12, day, 3))),
+            b"x",
+        )
+        .unwrap();
     }
     fs::write(dir.path().join("notes.txt"), b"mine").unwrap();
     fs::write(dir.path().join("pocket-nas-backup-old.db"), b"mine too").unwrap();
@@ -220,12 +284,19 @@ fn rotation_never_deletes_through_a_symlink_or_a_folder() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("target.txt");
     fs::write(&target, b"keep").unwrap();
-    std::os::unix::fs::symlink(&target, dir.path().join(backup_file_name(at(2020, 1, 1, 0)))).unwrap();
+    std::os::unix::fs::symlink(
+        &target,
+        dir.path().join(backup_file_name(at(2020, 1, 1, 0))),
+    )
+    .unwrap();
     fs::create_dir(dir.path().join(backup_file_name(at(2020, 1, 2, 0)))).unwrap();
     fs::write(dir.path().join(backup_file_name(at(2026, 1, 1, 0))), b"x").unwrap();
     assert_eq!(rotate(dir.path(), 1), 0);
     assert!(target.exists());
-    assert!(dir.path().join(backup_file_name(at(2020, 1, 2, 0))).is_dir());
+    assert!(dir
+        .path()
+        .join(backup_file_name(at(2020, 1, 2, 0)))
+        .is_dir());
 }
 
 #[test]
@@ -264,21 +335,46 @@ fn backup_folder_and_files_are_private() {
     use std::os::unix::fs::PermissionsExt;
     let f = fixture();
     let path = create_local_backup(&f.db_path, f.data(), at(2026, 12, 1, 3), 7).unwrap();
-    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-    assert_eq!(fs::metadata(f.data().join(BACKUP_DIR)).unwrap().permissions().mode() & 0o777, 0o700);
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::metadata(f.data().join(BACKUP_DIR))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
 }
 
 #[test]
 fn stale_half_written_snapshots_are_cleaned_up() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join(".download-abc.tmp"), b"x").unwrap();
-    fs::write(dir.path().join(".pocket-nas-backup-20261226T030000Z.db.tmp"), b"x").unwrap();
-    fs::write(dir.path().join(backup_file_name(at(2026, 12, 26, 3))), b"real").unwrap();
+    fs::write(
+        dir.path()
+            .join(".pocket-nas-backup-20261226T030000Z.db.tmp"),
+        b"x",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join(backup_file_name(at(2026, 12, 26, 3))),
+        b"real",
+    )
+    .unwrap();
     fs::write(dir.path().join("keep.tmp"), b"x").unwrap();
     clean_stale_temp_files(dir.path());
     assert!(!dir.path().join(".download-abc.tmp").exists());
-    assert!(!dir.path().join(".pocket-nas-backup-20261226T030000Z.db.tmp").exists());
-    assert!(dir.path().join(backup_file_name(at(2026, 12, 26, 3))).exists());
+    assert!(!dir
+        .path()
+        .join(".pocket-nas-backup-20261226T030000Z.db.tmp")
+        .exists());
+    assert!(dir
+        .path()
+        .join(backup_file_name(at(2026, 12, 26, 3)))
+        .exists());
     assert!(dir.path().join("keep.tmp").exists());
 }
 
@@ -290,11 +386,15 @@ fn downloads_are_serialized_and_rate_limited() {
     let t0 = Instant::now();
     let first = runtime.begin_download(t0).unwrap();
     // A second one while the first is still streaming.
-    let busy = runtime.begin_download(t0 + Duration::from_secs(1)).unwrap_err();
+    let busy = runtime
+        .begin_download(t0 + Duration::from_secs(1))
+        .unwrap_err();
     assert_eq!(busy.status, StatusCode::TOO_MANY_REQUESTS);
     drop(first);
     // The slot is free again but the cooldown has not passed.
-    let early = runtime.begin_download(t0 + Duration::from_secs(5)).unwrap_err();
+    let early = runtime
+        .begin_download(t0 + Duration::from_secs(5))
+        .unwrap_err();
     assert_eq!(early.status, StatusCode::TOO_MANY_REQUESTS);
     assert!(early.retry_after.unwrap() >= 1 && early.retry_after.unwrap() <= 30);
     // A refused request does not push the cooldown back or leak the slot.
@@ -317,8 +417,14 @@ fn validation_accepts_a_real_backup_and_rejects_everything_else() {
     validate_backup_file(&good).unwrap();
 
     let text = f.data().join("notes.db");
-    fs::write(&text, "this is not a database, just a long enough text file").unwrap();
-    assert!(validate_backup_file(&text).unwrap_err().contains("not a SQLite"));
+    fs::write(
+        &text,
+        "this is not a database, just a long enough text file",
+    )
+    .unwrap();
+    assert!(validate_backup_file(&text)
+        .unwrap_err()
+        .contains("not a SQLite"));
 
     let tiny = f.data().join("tiny.db");
     fs::write(&tiny, "hi").unwrap();
@@ -326,14 +432,25 @@ fn validation_accepts_a_real_backup_and_rejects_everything_else() {
 
     // A real SQLite file that is somebody else's database.
     let other = f.data().join("other.db");
-    Connection::open(&other).unwrap().execute_batch("CREATE TABLE photos (id INTEGER)").unwrap();
-    assert!(validate_backup_file(&other).unwrap_err().contains("does not look like"));
+    Connection::open(&other)
+        .unwrap()
+        .execute_batch("CREATE TABLE photos (id INTEGER)")
+        .unwrap();
+    assert!(validate_backup_file(&other)
+        .unwrap_err()
+        .contains("does not look like"));
 
     // Newer schema than this build knows.
     let newer = write_backup_of(&f, "newer.db");
-    Connection::open(&newer).unwrap().pragma_update(None, "user_version", db::latest_schema_version() + 1).unwrap();
+    Connection::open(&newer)
+        .unwrap()
+        .pragma_update(None, "user_version", db::latest_schema_version() + 1)
+        .unwrap();
     let err = validate_backup_file(&newer).unwrap_err();
-    assert!(err.contains("schema version") && err.contains("Update Pocket NAS"), "{err}");
+    assert!(
+        err.contains("schema version") && err.contains("Update Pocket NAS"),
+        "{err}"
+    );
 
     // A damaged file.
     let damaged = f.data().join("damaged.db");
@@ -350,7 +467,10 @@ fn validation_accepts_a_real_backup_and_rejects_everything_else() {
 fn a_backup_from_before_versioning_is_accepted() {
     let f = fixture();
     let old = write_backup_of(&f, "old.db");
-    Connection::open(&old).unwrap().pragma_update(None, "user_version", 0).unwrap();
+    Connection::open(&old)
+        .unwrap()
+        .pragma_update(None, "user_version", 0)
+        .unwrap();
     validate_backup_file(&old).unwrap();
 }
 
@@ -370,13 +490,27 @@ fn restore_moves_the_old_database_aside_and_installs_the_backup() {
     let restored = restore_database(target.path(), &backup, now).unwrap();
 
     let aside = restored.moved_aside.expect("old database kept");
-    assert_eq!(aside.file_name().unwrap(), "hearth.db.before-restore-20261226T090000Z");
-    assert_eq!(count(&Connection::open(&aside).unwrap(), "users"), 2, "the old data is intact");
+    assert_eq!(
+        aside.file_name().unwrap(),
+        "hearth.db.before-restore-20261226T090000Z"
+    );
+    assert_eq!(
+        count(&Connection::open(&aside).unwrap(), "users"),
+        2,
+        "the old data is intact"
+    );
     let live = db::open_checked(target.path().join("hearth.db")).unwrap();
     assert_eq!(count(&live, "users"), 1);
     assert!(db::find_user(&live, "ada").unwrap().is_some());
     assert!(db::find_user(&live, "grace").unwrap().is_none());
-    assert!(!fs::read_dir(target.path()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains("restore-") && e.file_name().to_string_lossy().ends_with(".tmp")), "staging copy removed");
+    assert!(
+        !fs::read_dir(target.path()).unwrap().flatten().any(|e| e
+            .file_name()
+            .to_string_lossy()
+            .contains("restore-")
+            && e.file_name().to_string_lossy().ends_with(".tmp")),
+        "staging copy removed"
+    );
     assert!(backup.exists(), "the backup file you gave is left alone");
 }
 
@@ -385,7 +519,8 @@ fn restore_into_an_empty_data_folder_works() {
     let source = fixture();
     let backup = write_backup_of(&source, "backup.db");
     let target = tempfile::tempdir().unwrap();
-    let restored = restore_database(&target.path().join("fresh"), &backup, at(2026, 12, 26, 9)).unwrap();
+    let restored =
+        restore_database(&target.path().join("fresh"), &backup, at(2026, 12, 26, 9)).unwrap();
     assert!(restored.moved_aside.is_none());
     assert!(db::open_checked(target.path().join("fresh").join("hearth.db")).is_ok());
 }
@@ -398,12 +533,25 @@ fn an_invalid_file_changes_nothing() {
         db::insert_user(&conn, "grace", "h", "2026-02-02T00:00:00Z").unwrap();
     }
     let junk = target.path().join("junk.db");
-    fs::write(&junk, "definitely not sqlite, but long enough to read a header from").unwrap();
+    fs::write(
+        &junk,
+        "definitely not sqlite, but long enough to read a header from",
+    )
+    .unwrap();
     assert!(restore_database(target.path(), &junk, at(2026, 12, 26, 9)).is_err());
     let live = db::open_checked(target.path().join("hearth.db")).unwrap();
     assert!(db::find_user(&live, "grace").unwrap().is_some());
-    let names: Vec<String> = fs::read_dir(target.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    assert!(!names.iter().any(|n| n.contains("before-restore") || n.ends_with(".tmp")), "{names:?}");
+    let names: Vec<String> = fs::read_dir(target.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        !names
+            .iter()
+            .any(|n| n.contains("before-restore") || n.ends_with(".tmp")),
+        "{names:?}"
+    );
 }
 
 #[test]
@@ -417,7 +565,11 @@ fn restore_refuses_while_the_database_is_open_elsewhere() {
 
     let err = restore_database(target.path(), &backup, at(2026, 12, 26, 9)).unwrap_err();
     assert!(err.contains("Stop the server"), "{err}");
-    assert_eq!(count(&running, "users"), 1, "the running database is untouched");
+    assert_eq!(
+        count(&running, "users"),
+        1,
+        "the running database is untouched"
+    );
     assert!(target.path().join("hearth.db").exists());
     drop(running);
 
@@ -437,7 +589,10 @@ fn restoring_the_live_file_onto_itself_is_refused() {
 fn restore_drops_sign_in_tokens_even_from_a_hand_copied_file() {
     let source = fixture();
     // A raw copy of a live database (not one of our scrubbed snapshots) holds a session.
-    source.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    source
+        .conn
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
     let raw = source.data().join("raw-copy.db");
     fs::copy(&source.db_path, &raw).unwrap();
     assert_eq!(count(&Connection::open(&raw).unwrap(), "sessions"), 1);
@@ -448,7 +603,10 @@ fn restore_drops_sign_in_tokens_even_from_a_hand_copied_file() {
     assert_eq!(count(&live, "sessions"), 0);
     assert_eq!(count(&live, "uploads"), 0);
     assert_eq!(count(&live, "users"), 1);
-    assert!(raw.exists() && count(&Connection::open(&raw).unwrap(), "sessions") == 1, "the file you passed in is not modified");
+    assert!(
+        raw.exists() && count(&Connection::open(&raw).unwrap(), "sessions") == 1,
+        "the file you passed in is not modified"
+    );
 }
 
 // ------------------------------------------------- agent tokens and share links
@@ -474,7 +632,10 @@ fn add_agent_token_and_share_link(f: &Fixture) {
 #[test]
 fn the_scrub_list_covers_every_sign_in_credential_table() {
     for table in ["sessions", "mcp_tokens"] {
-        assert!(SCRUBBED_TABLES.contains(&table), "{table} must be scrubbed from every snapshot");
+        assert!(
+            SCRUBBED_TABLES.contains(&table),
+            "{table} must be scrubbed from every snapshot"
+        );
     }
     assert!(DOWNLOAD_SCRUBBED_TABLES.contains(&"share_links"));
     assert!(RESTORE_CLEARED_TABLES.contains(&"mcp_tokens"));
@@ -493,7 +654,10 @@ fn download_snapshot_has_no_agent_tokens_and_no_share_link_tokens() {
     drop(snap);
     let bytes = fs::read(&out).unwrap();
     for secret in ["MCP-TOKEN-HASH-SECRET", "SHARE-LINK-TOKEN-SECRET"] {
-        assert!(!contains(&bytes, secret), "{secret} leaked into the snapshot file");
+        assert!(
+            !contains(&bytes, secret),
+            "{secret} leaked into the snapshot file"
+        );
     }
 }
 
@@ -504,7 +668,11 @@ fn local_snapshot_has_no_agent_tokens_but_keeps_share_links() {
     let out = f.data().join("local.db");
     write_snapshot(&f.db_path, &out, Scrub::Local).unwrap();
     let snap = Connection::open_with_flags(&out, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-    assert_eq!(count(&snap, "mcp_tokens"), 0, "agent tokens are never kept, even in a local backup");
+    assert_eq!(
+        count(&snap, "mcp_tokens"),
+        0,
+        "agent tokens are never kept, even in a local backup"
+    );
     assert_eq!(count(&snap, "share_links"), 1);
 }
 
@@ -512,7 +680,10 @@ fn local_snapshot_has_no_agent_tokens_but_keeps_share_links() {
 fn restore_drops_agent_tokens_even_from_a_hand_copied_file() {
     let source = fixture();
     add_agent_token_and_share_link(&source);
-    source.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    source
+        .conn
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
     let raw = source.data().join("raw-copy.db");
     fs::copy(&source.db_path, &raw).unwrap();
     assert_eq!(count(&Connection::open(&raw).unwrap(), "mcp_tokens"), 1);
@@ -521,9 +692,16 @@ fn restore_drops_agent_tokens_even_from_a_hand_copied_file() {
     restore_database(target.path(), &raw, at(2026, 12, 26, 9)).unwrap();
     let live = Connection::open(target.path().join("hearth.db")).unwrap();
     assert_eq!(count(&live, "mcp_tokens"), 0);
-    assert_eq!(count(&live, "share_links"), 1, "a backup made on this machine keeps its share links");
+    assert_eq!(
+        count(&live, "share_links"),
+        1,
+        "a backup made on this machine keeps its share links"
+    );
     let bytes = fs::read(target.path().join("hearth.db")).unwrap();
-    assert!(!contains(&bytes, "MCP-TOKEN-HASH-SECRET"), "the token hash must not survive in unused pages");
+    assert!(
+        !contains(&bytes, "MCP-TOKEN-HASH-SECRET"),
+        "the token hash must not survive in unused pages"
+    );
 }
 
 // ------------------------------------------------------ the single-server lock
@@ -541,8 +719,15 @@ fn restore_refuses_while_a_server_holds_the_data_folder_lock() {
     server.record_port(8787);
 
     let err = restore_database_locked(target.path(), &backup, at(2026, 12, 26, 9)).unwrap_err();
-    assert!(err.contains("is running") && err.contains("8787") && err.contains("Quit"), "{err}");
-    assert_eq!(fs::read(target.path().join("hearth.db")).unwrap(), before, "the database is untouched");
+    assert!(
+        err.contains("is running") && err.contains("8787") && err.contains("Quit"),
+        "{err}"
+    );
+    assert_eq!(
+        fs::read(target.path().join("hearth.db")).unwrap(),
+        before,
+        "the database is untouched"
+    );
     let leftovers: Vec<_> = fs::read_dir(target.path())
         .unwrap()
         .flatten()

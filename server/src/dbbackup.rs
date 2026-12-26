@@ -59,12 +59,12 @@ const AI_KEY_SETTING: &str = "ai_api_key_enc";
 /// Anything that holds a credential for *signing in* belongs here too (a snapshot is meant to
 /// restore settings and accounts, not live logins).
 const SCRUBBED_TABLES: &[&str] = &[
-    "sessions",    // sign-in tokens (hashed): restoring must not resurrect logins
-    "mcp_tokens",  // agent access tokens (hashed): a backup must never carry a working agent login
-    "uploads",     // unfinished uploads: their `.partial` files are not in the backup
-    "file_fts",    // search index text, rebuilt by the scanner
-    "file_index",  // search index, rebuilt by the scanner
-    "file_hash",   // duplicate finder cache, rebuilt on demand
+    "sessions",   // sign-in tokens (hashed): restoring must not resurrect logins
+    "mcp_tokens", // agent access tokens (hashed): a backup must never carry a working agent login
+    "uploads",    // unfinished uploads: their `.partial` files are not in the backup
+    "file_fts",   // search index text, rebuilt by the scanner
+    "file_index", // search index, rebuilt by the scanner
+    "file_hash",  // duplicate finder cache, rebuilt on demand
 ];
 
 /// Tables that are emptied only in a snapshot that leaves the machine (the download). A share
@@ -107,23 +107,33 @@ fn write_snapshot_inner(db_path: &Path, dest: &Path, scrub: Scrub) -> Result<(),
     let dest_str = dest.to_str().ok_or("backup path is not valid UTF-8")?;
     {
         // Plain READ_WRITE (not CREATE): never invent an empty database if the path is wrong.
-        let src = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)
-            .map_err(|e| format!("open database: {e}"))?;
-        src.busy_timeout(Duration::from_secs(30)).map_err(|e| e.to_string())?;
-        src.execute("VACUUM INTO ?1", [dest_str]).map_err(|e| format!("snapshot: {e}"))?;
+        let src = Connection::open_with_flags(
+            db_path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|e| format!("open database: {e}"))?;
+        src.busy_timeout(Duration::from_secs(30))
+            .map_err(|e| e.to_string())?;
+        src.execute("VACUUM INTO ?1", [dest_str])
+            .map_err(|e| format!("snapshot: {e}"))?;
     }
     restrict_permissions(dest);
 
-    let snap = Connection::open_with_flags(dest, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)
-        .map_err(|e| format!("open snapshot: {e}"))?;
+    let snap = Connection::open_with_flags(
+        dest,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| format!("open snapshot: {e}"))?;
     // One self-contained file, and freed pages are overwritten rather than left behind.
     let _: String = snap
         .query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0))
         .map_err(|e| e.to_string())?;
-    snap.pragma_update(None, "secure_delete", "ON").map_err(|e| e.to_string())?;
+    snap.pragma_update(None, "secure_delete", "ON")
+        .map_err(|e| e.to_string())?;
     scrub_snapshot(&snap, scrub).map_err(|e| format!("scrub snapshot: {e}"))?;
     // VACUUM rebuilds the file, so nothing deleted above survives in unused pages.
-    snap.execute_batch("VACUUM").map_err(|e| format!("compact snapshot: {e}"))?;
+    snap.execute_batch("VACUUM")
+        .map_err(|e| format!("compact snapshot: {e}"))?;
     let check: String = snap
         .query_row("PRAGMA quick_check", [], |r| r.get(0))
         .map_err(|e| format!("verify snapshot: {e}"))?;
@@ -136,14 +146,21 @@ fn write_snapshot_inner(db_path: &Path, dest: &Path, scrub: Scrub) -> Result<(),
 }
 
 fn table_exists(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
-    let found: i64 =
-        conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = ?1 AND type IN ('table')", [table], |r| r.get(0))?;
+    let found: i64 = conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE name = ?1 AND type IN ('table')",
+        [table],
+        |r| r.get(0),
+    )?;
     Ok(found > 0)
 }
 
 fn scrub_snapshot(snap: &Connection, scrub: Scrub) -> rusqlite::Result<()> {
     let tx = snap.unchecked_transaction()?;
-    let download = if scrub == Scrub::Download { DOWNLOAD_SCRUBBED_TABLES } else { &[] };
+    let download = if scrub == Scrub::Download {
+        DOWNLOAD_SCRUBBED_TABLES
+    } else {
+        &[]
+    };
     for table in SCRUBBED_TABLES.iter().chain(download) {
         if table_exists(&tx, table)? {
             // Names come from the constant lists above, never from a request.
@@ -151,7 +168,10 @@ fn scrub_snapshot(snap: &Connection, scrub: Scrub) -> rusqlite::Result<()> {
         }
     }
     if scrub == Scrub::Download && table_exists(&tx, "settings")? {
-        tx.execute("UPDATE settings SET value = '' WHERE key = ?1", [AI_KEY_SETTING])?;
+        tx.execute(
+            "UPDATE settings SET value = '' WHERE key = ?1",
+            [AI_KEY_SETTING],
+        )?;
     }
     tx.commit()
 }
@@ -194,7 +214,10 @@ pub fn keep_from(value: Option<&str>) -> usize {
     match value.map(str::trim).filter(|v| !v.is_empty()) {
         None => DEFAULT_KEEP,
         Some(raw) => raw.parse::<usize>().unwrap_or_else(|_| {
-            tracing::warn!(value = raw, "POCKET_NAS_BACKUP_KEEP is not a whole number; using {DEFAULT_KEEP}");
+            tracing::warn!(
+                value = raw,
+                "POCKET_NAS_BACKUP_KEEP is not a whole number; using {DEFAULT_KEEP}"
+            );
             DEFAULT_KEEP
         }),
     }
@@ -211,7 +234,9 @@ pub fn backup_file_name(at: DateTime<Utc>) -> String {
 /// The time written into an automatic backup's name, or `None` for any other file.
 pub fn parse_backup_time(name: &str) -> Option<DateTime<Utc>> {
     let stamp = name.strip_prefix(FILE_PREFIX)?.strip_suffix(FILE_SUFFIX)?;
-    NaiveDateTime::parse_from_str(stamp, STAMP_FORMAT).ok().map(|naive| naive.and_utc())
+    NaiveDateTime::parse_from_str(stamp, STAMP_FORMAT)
+        .ok()
+        .map(|naive| naive.and_utc())
 }
 
 /// Automatic backups in `dir`, newest first. Anything else in the folder is ignored.
@@ -223,7 +248,11 @@ pub fn list_backups(dir: &Path) -> Vec<(PathBuf, DateTime<Utc>)> {
         .filter_map(|entry| {
             let at = parse_backup_time(entry.file_name().to_str()?)?;
             // A symlink or folder with a matching name is not ours: never count or delete it.
-            entry.file_type().ok()?.is_file().then(|| (entry.path(), at))
+            entry
+                .file_type()
+                .ok()?
+                .is_file()
+                .then(|| (entry.path(), at))
         })
         .collect();
     found.sort_by_key(|a| std::cmp::Reverse(a.1));
@@ -256,7 +285,10 @@ pub fn clean_stale_temp_files(dir: &Path) {
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        if name.starts_with('.') && name.ends_with(".tmp") && entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+        if name.starts_with('.')
+            && name.ends_with(".tmp")
+            && entry.file_type().map(|t| t.is_file()).unwrap_or(false)
+        {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -264,7 +296,12 @@ pub fn clean_stale_temp_files(dir: &Path) {
 
 /// Writes one automatic backup now and rotates. Atomic: the file appears under its final name
 /// only when complete.
-pub fn create_local_backup(db_path: &Path, data_dir: &Path, now: DateTime<Utc>, keep: usize) -> Result<PathBuf, String> {
+pub fn create_local_backup(
+    db_path: &Path,
+    data_dir: &Path,
+    now: DateTime<Utc>,
+    keep: usize,
+) -> Result<PathBuf, String> {
     let dir = ensure_backup_dir(data_dir).map_err(|e| format!("create backup folder: {e}"))?;
     let final_path = dir.join(backup_file_name(now));
     if final_path.exists() {
@@ -283,11 +320,19 @@ pub fn create_local_backup(db_path: &Path, data_dir: &Path, now: DateTime<Utc>, 
 
 /// Makes a backup when one is due (none yet, or the newest is 24 hours old). Returns the new
 /// file, or `None` when nothing was needed or the feature is off.
-pub fn backup_if_due(state: &AppState, now: DateTime<Utc>, keep: usize) -> Option<Result<PathBuf, String>> {
+pub fn backup_if_due(
+    state: &AppState,
+    now: DateTime<Utc>,
+    keep: usize,
+) -> Option<Result<PathBuf, String>> {
     if keep == 0 {
         return None;
     }
-    let _serial = state.dbbackup.auto_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let _serial = state
+        .dbbackup
+        .auto_lock
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
     let dir = state.data_dir.join(BACKUP_DIR);
     let last = list_backups(&dir).first().map(|(_, at)| *at);
     if !is_due(last, now) {
@@ -306,10 +351,17 @@ pub fn spawn_auto_backup(state: AppState) {
         tokio::time::sleep(STARTUP_DELAY).await;
         loop {
             let worker = state.clone();
-            let outcome = tokio::task::spawn_blocking(move || backup_if_due(&worker, Utc::now(), keep_from_env())).await;
+            let outcome = tokio::task::spawn_blocking(move || {
+                backup_if_due(&worker, Utc::now(), keep_from_env())
+            })
+            .await;
             match outcome {
-                Ok(Some(Ok(path))) => tracing::info!(file = %path.display(), "automatic database backup written"),
-                Ok(Some(Err(err))) => tracing::error!(error = err, "automatic database backup failed"),
+                Ok(Some(Ok(path))) => {
+                    tracing::info!(file = %path.display(), "automatic database backup written")
+                }
+                Ok(Some(Err(err))) => {
+                    tracing::error!(error = err, "automatic database backup failed")
+                }
                 _ => {}
             }
             tokio::time::sleep(CHECK_EVERY).await;
@@ -326,9 +378,13 @@ fn register_for_shutdown(state: &AppState) {
 /// Call once after the server has stopped serving. Makes a final backup if the newest is older
 /// than 24 hours (so a machine that is only on for short sessions still gets one).
 pub fn backup_on_shutdown() {
-    let Some(state) = SHUTDOWN_STATE.get() else { return };
+    let Some(state) = SHUTDOWN_STATE.get() else {
+        return;
+    };
     match backup_if_due(state, Utc::now(), keep_from_env()) {
-        Some(Ok(path)) => tracing::info!(file = %path.display(), "database backup written on shutdown"),
+        Some(Ok(path)) => {
+            tracing::info!(file = %path.display(), "database backup written on shutdown")
+        }
         Some(Err(err)) => tracing::error!(error = err, "database backup on shutdown failed"),
         None => {}
     }
@@ -346,7 +402,11 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn new() -> Self {
-        Self { downloading: AtomicBool::new(false), last_download: Mutex::new(None), auto_lock: Mutex::new(()) }
+        Self {
+            downloading: AtomicBool::new(false),
+            last_download: Mutex::new(None),
+            auto_lock: Mutex::new(()),
+        }
     }
 
     /// Claims the single download slot, or says how long to wait.
@@ -354,12 +414,16 @@ impl Runtime {
         if self.downloading.swap(true, Ordering::SeqCst) {
             return Err(ApiError::too_many(5));
         }
-        let slot = DownloadSlot { runtime: self.clone() };
+        let slot = DownloadSlot {
+            runtime: self.clone(),
+        };
         let mut last = self.last_download.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(at) = *last {
             let since = now.saturating_duration_since(at);
             if since < DOWNLOAD_COOLDOWN {
-                return Err(ApiError::too_many((DOWNLOAD_COOLDOWN - since).as_secs().max(1)));
+                return Err(ApiError::too_many(
+                    (DOWNLOAD_COOLDOWN - since).as_secs().max(1),
+                ));
             }
         }
         *last = Some(now);
@@ -404,7 +468,11 @@ impl Drop for TempCleanup {
 }
 
 impl AsyncRead for TempFileReader {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
         Pin::new(&mut self.file).poll_read(cx, buf)
     }
 }
@@ -412,7 +480,10 @@ impl AsyncRead for TempFileReader {
 // ---------------------------------------------------------------- endpoints
 
 /// `GET /api/v1/system/backup` (admin): the database as a downloadable SQLite file.
-pub async fn download(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub async fn download(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let actor = auth::require(&state, &headers)?;
     sharing::require_admin(&state, actor.id)?;
     let slot = state.dbbackup.begin_download(Instant::now())?;
@@ -421,7 +492,10 @@ pub async fn download(State(state): State<AppState>, headers: HeaderMap) -> Resu
     let dir = ensure_backup_dir(&state.data_dir)?;
     let temp = dir.join(format!(".download-{}.tmp", auth::random_hex(8)));
     let db_path = crate::database_file(&state.data_dir);
-    let cleanup = TempCleanup { path: temp.clone(), _slot: slot };
+    let cleanup = TempCleanup {
+        path: temp.clone(),
+        _slot: slot,
+    };
     let made = {
         let temp = temp.clone();
         tokio::task::spawn_blocking(move || write_snapshot(&db_path, &temp, Scrub::Download)).await
@@ -442,14 +516,27 @@ pub async fn download(State(state): State<AppState>, headers: HeaderMap) -> Resu
     });
 
     let filename = format!("pocket-nas-backup-{}.db", now.format("%Y%m%d-%H%M%S"));
-    let body = Body::from_stream(ReaderStream::new(TempFileReader { file, _cleanup: cleanup }));
+    let body = Body::from_stream(ReaderStream::new(TempFileReader {
+        file,
+        _cleanup: cleanup,
+    }));
     let mut response = Response::new(body);
     let h = response.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/vnd.sqlite3"));
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/vnd.sqlite3"),
+    );
     h.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
-    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")).map_err(|_| ApiError::internal())?);
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+            .map_err(|_| ApiError::internal())?,
+    );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
     Ok(response)
 }
 
@@ -463,7 +550,10 @@ pub struct BackupStatus {
 }
 
 /// `GET /api/v1/system/backup/status` (admin)
-pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub async fn status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let actor = auth::require(&state, &headers)?;
     sharing::require_admin(&state, actor.id)?;
     let keep = keep_from_env();
@@ -472,7 +562,9 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> Result
     let body = BackupStatus {
         automatic_enabled: keep > 0,
         keep,
-        last_automatic_at: backups.first().map(|(_, at)| at.to_rfc3339_opts(SecondsFormat::Secs, true)),
+        last_automatic_at: backups
+            .first()
+            .map(|(_, at)| at.to_rfc3339_opts(SecondsFormat::Secs, true)),
         automatic_count: backups.len(),
         directory: dir.to_string_lossy().into_owned(),
     };
@@ -482,7 +574,14 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> Result
 // ------------------------------------------------------------------ restore
 
 /// Tables a valid Pocket NAS database always has.
-const REQUIRED_TABLES: &[&str] = &["users", "sessions", "shares", "settings", "uploads", "trash_items"];
+const REQUIRED_TABLES: &[&str] = &[
+    "users",
+    "sessions",
+    "shares",
+    "settings",
+    "uploads",
+    "trash_items",
+];
 
 #[derive(Debug)]
 pub struct Restored {
@@ -496,13 +595,16 @@ pub fn validate_backup_file(file: &Path) -> Result<(), String> {
     let mut header = [0u8; 16];
     {
         use std::io::Read;
-        let mut f = fs::File::open(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-        f.read_exact(&mut header).map_err(|_| "this is not a SQLite database file (too short)".to_string())?;
+        let mut f =
+            fs::File::open(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+        f.read_exact(&mut header)
+            .map_err(|_| "this is not a SQLite database file (too short)".to_string())?;
     }
     if &header != b"SQLite format 3\0" {
         return Err("this is not a SQLite database file".into());
     }
-    let conn = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| format!("cannot open the file: {e}"))?;
+    let conn = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("cannot open the file: {e}"))?;
     let check: String = conn
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .map_err(|e| format!("the file is damaged: {e}"))?;
@@ -518,10 +620,16 @@ pub fn validate_backup_file(file: &Path) -> Result<(), String> {
     }
     for table in REQUIRED_TABLES {
         let found: i64 = conn
-            .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [table], |r| r.get(0))
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [table],
+                |r| r.get(0),
+            )
             .map_err(|e| e.to_string())?;
         if found == 0 {
-            return Err(format!("this does not look like a Pocket NAS backup (no \"{table}\" table)"));
+            return Err(format!(
+                "this does not look like a Pocket NAS backup (no \"{table}\" table)"
+            ));
         }
     }
     Ok(())
@@ -530,13 +638,18 @@ pub fn validate_backup_file(file: &Path) -> Result<(), String> {
 /// Empties the sign-in and agent-token tables in the (private, staged) copy that is about to be installed.
 fn clear_logins_in(staged: &Path) -> Result<(), String> {
     let fail = |e: rusqlite::Error| format!("prepare the backup for use: {e}");
-    let conn = Connection::open_with_flags(staged, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(fail)?;
-    let _: String = conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0)).map_err(fail)?;
-    conn.pragma_update(None, "secure_delete", "ON").map_err(fail)?;
+    let conn =
+        Connection::open_with_flags(staged, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(fail)?;
+    let _: String = conn
+        .query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0))
+        .map_err(fail)?;
+    conn.pragma_update(None, "secure_delete", "ON")
+        .map_err(fail)?;
     let tx = conn.unchecked_transaction().map_err(fail)?;
     for table in RESTORE_CLEARED_TABLES {
         if table_exists(&tx, table).map_err(fail)? {
-            tx.execute(&format!("DELETE FROM \"{table}\""), []).map_err(fail)?;
+            tx.execute(&format!("DELETE FROM \"{table}\""), [])
+                .map_err(fail)?;
         }
     }
     tx.commit().map_err(fail)?;
@@ -553,12 +666,18 @@ pub fn ensure_database_not_in_use(db_path: &Path) -> Result<(), String> {
         Ok(conn) => conn,
         Err(_) => return Err(in_use.into()),
     };
-    probe.busy_timeout(Duration::from_millis(0)).map_err(|e| e.to_string())?;
     probe
-        .query_row("PRAGMA locking_mode = EXCLUSIVE", [], |r| r.get::<_, String>(0))
+        .busy_timeout(Duration::from_millis(0))
+        .map_err(|e| e.to_string())?;
+    probe
+        .query_row("PRAGMA locking_mode = EXCLUSIVE", [], |r| {
+            r.get::<_, String>(0)
+        })
         .map_err(|_| in_use.to_string())?;
     probe
-        .query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
+        .query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })
         .map_err(|_| in_use.to_string())?;
     // Fold any leftover write-ahead log into the main file, so the file moved aside is complete.
     let _ = probe.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
@@ -566,7 +685,11 @@ pub fn ensure_database_not_in_use(db_path: &Path) -> Result<(), String> {
 }
 
 /// Replaces `<data_dir>/hearth.db` with `source`. The server must not be running.
-pub fn restore_database(data_dir: &Path, source: &Path, now: DateTime<Utc>) -> Result<Restored, String> {
+pub fn restore_database(
+    data_dir: &Path,
+    source: &Path,
+    now: DateTime<Utc>,
+) -> Result<Restored, String> {
     if !source.is_file() {
         return Err(format!("{} is not a file", source.display()));
     }
@@ -581,7 +704,10 @@ pub fn restore_database(data_dir: &Path, source: &Path, now: DateTime<Utc>) -> R
 
     // Work on a private copy on the same disk: the original is never opened for writing, and
     // the final step is a rename.
-    let staged = data_dir.join(format!("hearth.db.restore-{}.tmp", now.format("%Y%m%dT%H%M%SZ")));
+    let staged = data_dir.join(format!(
+        "hearth.db.restore-{}.tmp",
+        now.format("%Y%m%dT%H%M%SZ")
+    ));
     let _ = fs::remove_file(&staged);
     fs::copy(source, &staged).map_err(|e| format!("copy backup: {e}"))?;
     let outcome = install_staged(data_dir, &live, &target, &staged, now);
@@ -589,7 +715,13 @@ pub fn restore_database(data_dir: &Path, source: &Path, now: DateTime<Utc>) -> R
     outcome
 }
 
-fn install_staged(data_dir: &Path, live: &Path, target: &Path, staged: &Path, now: DateTime<Utc>) -> Result<Restored, String> {
+fn install_staged(
+    data_dir: &Path,
+    live: &Path,
+    target: &Path,
+    staged: &Path,
+    now: DateTime<Utc>,
+) -> Result<Restored, String> {
     validate_backup_file(staged)?;
     restrict_permissions(staged);
     // A file the operator copied by hand may still hold live sign-in tokens: never carry those
@@ -600,9 +732,17 @@ fn install_staged(data_dir: &Path, live: &Path, target: &Path, staged: &Path, no
     if live.exists() {
         ensure_database_not_in_use(live)?;
         let stamp = now.format("%Y%m%dT%H%M%SZ");
-        let aside = data_dir.join(format!("{}.before-restore-{stamp}", live.file_name().and_then(|n| n.to_str()).unwrap_or("hearth.db")));
+        let aside = data_dir.join(format!(
+            "{}.before-restore-{stamp}",
+            live.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("hearth.db")
+        ));
         if aside.exists() {
-            return Err(format!("{} already exists; wait a second and try again", aside.display()));
+            return Err(format!(
+                "{} already exists; wait a second and try again",
+                aside.display()
+            ));
         }
         fs::rename(live, &aside).map_err(|e| format!("move the current database aside: {e}"))?;
         // Keep any write-ahead files with their database, so the copy aside stays usable.
@@ -630,7 +770,10 @@ fn install_staged(data_dir: &Path, live: &Path, target: &Path, staged: &Path, no
         return Err(format!("install the backup: {err}"));
     }
     restrict_permissions(target);
-    Ok(Restored { moved_aside, installed: target.to_path_buf() })
+    Ok(Restored {
+        moved_aside,
+        installed: target.to_path_buf(),
+    })
 }
 
 /// Like [`restore_database`], but first takes the data folder's single-server lock (the one
@@ -638,11 +781,17 @@ fn install_staged(data_dir: &Path, live: &Path, target: &Path, staged: &Path, no
 /// A server that is running, starting, or itself restoring is refused with a message that says
 /// so. This is the check that works even when the database file looks idle; the probe in
 /// [`ensure_database_not_in_use`] stays as a second line of defence.
-pub fn restore_database_locked(data_dir: &Path, source: &Path, now: DateTime<Utc>) -> Result<Restored, String> {
+pub fn restore_database_locked(
+    data_dir: &Path,
+    source: &Path,
+    now: DateTime<Utc>,
+) -> Result<Restored, String> {
     let _lock = match crate::instance::acquire(data_dir) {
         Ok(lock) => Some(lock),
         Err(crate::instance::LockError::AlreadyRunning { port }) => {
-            let at = port.map(|p| format!(" (it listens on port {p})")).unwrap_or_default();
+            let at = port
+                .map(|p| format!(" (it listens on port {p})"))
+                .unwrap_or_default();
             return Err(format!(
                 "Pocket NAS is running with this data folder{at}. Quit it first (tray menu or Ctrl-C), then run the restore again"
             ));
@@ -659,9 +808,16 @@ pub fn restore_database_locked(data_dir: &Path, source: &Path, now: DateTime<Utc
 pub fn restore_cli(file: &Path) -> Result<String, String> {
     let data_dir = crate::default_data_dir();
     let restored = restore_database_locked(&data_dir, file, Utc::now())?;
-    let mut text = format!("Restored the database from {}\n  installed: {}\n", file.display(), restored.installed.display());
+    let mut text = format!(
+        "Restored the database from {}\n  installed: {}\n",
+        file.display(),
+        restored.installed.display()
+    );
     match &restored.moved_aside {
-        Some(aside) => text.push_str(&format!("  the previous database was kept as: {}\n", aside.display())),
+        Some(aside) => text.push_str(&format!(
+            "  the previous database was kept as: {}\n",
+            aside.display()
+        )),
         None => text.push_str("  there was no previous database\n"),
     }
     text.push_str("Start Pocket NAS again. Everyone will need to sign in again, and the assistant API key (if you use one) must be entered again.\n");

@@ -59,11 +59,19 @@ pub fn choose_data_dir(inputs: &DataDirInputs) -> PathBuf {
 /// `PocketNAS` inside the user's application data folder, for `os` as in `std::env::consts::OS`.
 /// `get` reads an environment variable. Linux and other systems have none (they keep `data`).
 pub fn app_support_dir(os: &str, get: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    let non_empty = |key: &str| get(key).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let non_empty = |key: &str| {
+        get(key)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
     match os {
         "windows" => non_empty("APPDATA").map(|dir| PathBuf::from(dir).join("PocketNAS")),
-        "macos" => non_empty("HOME")
-            .map(|home| PathBuf::from(home).join("Library").join("Application Support").join("PocketNAS")),
+        "macos" => non_empty("HOME").map(|home| {
+            PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("PocketNAS")
+        }),
         _ => None,
     }
 }
@@ -71,11 +79,17 @@ pub fn app_support_dir(os: &str, get: impl Fn(&str) -> Option<String>) -> Option
 /// True when `exe_dir` or a folder above it is a Pocket NAS source checkout (it has both `server`
 /// and `web`) or a cargo `target` folder next to a `Cargo.toml`. `is_dir` and `is_file` answer
 /// questions about the disk, so tests can fake them.
-pub fn in_dev_tree(exe_dir: &Path, is_dir: impl Fn(&Path) -> bool, is_file: impl Fn(&Path) -> bool) -> bool {
+pub fn in_dev_tree(
+    exe_dir: &Path,
+    is_dir: impl Fn(&Path) -> bool,
+    is_file: impl Fn(&Path) -> bool,
+) -> bool {
     exe_dir.ancestors().any(|dir| {
         let checkout = is_dir(&dir.join("server")) && is_dir(&dir.join("web"));
         let cargo_target = dir.file_name().is_some_and(|name| name == "target")
-            && dir.parent().is_some_and(|parent| is_file(&parent.join("Cargo.toml")));
+            && dir
+                .parent()
+                .is_some_and(|parent| is_file(&parent.join("Cargo.toml")));
         checkout || cargo_target
     })
 }
@@ -92,7 +106,9 @@ impl DataDirInputs {
             if is_checkout(&cwd) {
                 Some(cwd)
             } else {
-                cwd.parent().filter(|parent| is_checkout(parent)).map(Path::to_path_buf)
+                cwd.parent()
+                    .filter(|parent| is_checkout(parent))
+                    .map(Path::to_path_buf)
             }
         });
         let exe_dir = std::env::current_exe()
@@ -100,10 +116,18 @@ impl DataDirInputs {
             .and_then(|path| path.parent().map(Path::to_path_buf))
             .unwrap_or_else(|| PathBuf::from("."));
         let beside = exe_dir.join("data");
-        let existing_next_to_exe = beside.join("hearth.db").is_file() || beside.join("nas.db").is_file();
+        let existing_next_to_exe =
+            beside.join("hearth.db").is_file() || beside.join("nas.db").is_file();
         let exe_in_dev_tree = in_dev_tree(&exe_dir, |p| p.is_dir(), |p| p.is_file());
         let app_support = app_support_dir(std::env::consts::OS, |key| std::env::var(key).ok());
-        DataDirInputs { env_override, dev_checkout_root, exe_dir, existing_next_to_exe, exe_in_dev_tree, app_support }
+        DataDirInputs {
+            env_override,
+            dev_checkout_root,
+            exe_dir,
+            existing_next_to_exe,
+            exe_in_dev_tree,
+            app_support,
+        }
     }
 }
 
@@ -139,9 +163,14 @@ pub fn acquire(data_dir: &Path) -> Result<InstanceLock, LockError> {
         Ok(()) => {
             // Whatever is in the port file is left from an earlier run that is now gone.
             let _ = fs::remove_file(&port_path);
-            Ok(InstanceLock { _file: file, port_path })
+            Ok(InstanceLock {
+                _file: file,
+                port_path,
+            })
         }
-        Err(TryLockError::WouldBlock) => Err(LockError::AlreadyRunning { port: read_port(&port_path) }),
+        Err(TryLockError::WouldBlock) => Err(LockError::AlreadyRunning {
+            port: read_port(&port_path),
+        }),
         Err(TryLockError::Error(err)) => Err(LockError::Io(err)),
     }
 }
@@ -178,7 +207,9 @@ mod tests {
             exe_dir: PathBuf::from("/opt/pocket-nas"),
             existing_next_to_exe: false,
             exe_in_dev_tree: false,
-            app_support: Some(PathBuf::from("/Users/a/Library/Application Support/PocketNAS")),
+            app_support: Some(PathBuf::from(
+                "/Users/a/Library/Application Support/PocketNAS",
+            )),
         }
     }
 
@@ -240,7 +271,9 @@ mod tests {
         );
         assert_eq!(
             app_support_dir("macos", env),
-            Some(PathBuf::from("/Users/a/Library/Application Support/PocketNAS"))
+            Some(PathBuf::from(
+                "/Users/a/Library/Application Support/PocketNAS"
+            ))
         );
         assert_eq!(app_support_dir("linux", env), None);
         assert_eq!(app_support_dir("windows", |_| None), None);
@@ -249,12 +282,26 @@ mod tests {
 
     #[test]
     fn spots_checkouts_and_cargo_target_folders() {
-        let dirs = |p: &Path| p == Path::new("/src/pocket-nas/server") || p == Path::new("/src/pocket-nas/web");
+        let dirs = |p: &Path| {
+            p == Path::new("/src/pocket-nas/server") || p == Path::new("/src/pocket-nas/web")
+        };
         let none = |_: &Path| false;
-        assert!(in_dev_tree(Path::new("/src/pocket-nas/server/target/release"), dirs, none));
+        assert!(in_dev_tree(
+            Path::new("/src/pocket-nas/server/target/release"),
+            dirs,
+            none
+        ));
         let cargo = |p: &Path| p == Path::new("/work/tool/Cargo.toml");
-        assert!(in_dev_tree(Path::new("/work/tool/target/debug"), none, cargo));
-        assert!(!in_dev_tree(Path::new("/Applications/Pocket NAS"), none, none));
+        assert!(in_dev_tree(
+            Path::new("/work/tool/target/debug"),
+            none,
+            cargo
+        ));
+        assert!(!in_dev_tree(
+            Path::new("/Applications/Pocket NAS"),
+            none,
+            none
+        ));
         // A folder that is only called "target" is not a cargo target folder.
         assert!(!in_dev_tree(Path::new("/home/a/target/bin"), none, none));
     }

@@ -15,7 +15,11 @@ pub struct ApiError {
 
 impl ApiError {
     pub fn new(status: StatusCode, message: &'static str) -> Self {
-        Self { status, message, retry_after: None }
+        Self {
+            status,
+            message,
+            retry_after: None,
+        }
     }
 
     pub fn too_many(retry_after: u64) -> Self {

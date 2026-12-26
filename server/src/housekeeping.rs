@@ -24,26 +24,50 @@ pub fn junk_group(name: &str, is_dir: bool, size: u64) -> Option<&'static str> {
         return (name == "__MACOSX").then_some(OS_JUNK);
     }
     let lower = name.to_ascii_lowercase();
-    if matches!(lower.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini") || name.starts_with("._") {
+    if matches!(lower.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini") || name.starts_with("._")
+    {
         return Some(OS_JUNK);
     }
-    if name.starts_with("~$") || [".tmp", ".temp", ".part", ".partial", ".crdownload"].iter().any(|ext| lower.ends_with(ext)) {
+    if name.starts_with("~$")
+        || [".tmp", ".temp", ".part", ".partial", ".crdownload"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+    {
         return Some(TEMP);
     }
     (size == 0).then_some(EMPTY_FILES)
 }
 
 const GROUPS: [(&str, &str, &str); 4] = [
-    (OS_JUNK, "System clutter", "Hidden files macOS and Windows leave behind, such as .DS_Store and Thumbs.db."),
-    (TEMP, "Temporary and partial files", "Office lock files and unfinished downloads."),
-    (EMPTY_FILES, "Empty files", "Files with no content. Some programs create these on purpose, so check before removing."),
-    (EMPTY_FOLDERS, "Empty folders", "Folders with nothing inside."),
+    (
+        OS_JUNK,
+        "System clutter",
+        "Hidden files macOS and Windows leave behind, such as .DS_Store and Thumbs.db.",
+    ),
+    (
+        TEMP,
+        "Temporary and partial files",
+        "Office lock files and unfinished downloads.",
+    ),
+    (
+        EMPTY_FILES,
+        "Empty files",
+        "Files with no content. Some programs create these on purpose, so check before removing.",
+    ),
+    (
+        EMPTY_FOLDERS,
+        "Empty folders",
+        "Folders with nothing inside.",
+    ),
 ];
 
 const MAX_JUNK_ITEMS: usize = 500;
 const TOP_FOLDERS: usize = 8;
 
-pub async fn summary(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn summary(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let body = state.with_conn(|conn| {
         let (files, bytes): (i64, i64) = conn
@@ -147,13 +171,23 @@ fn below(prefix: &str) -> (String, String) {
 
 /// True when the share folder holds anything besides the reserved trash folder.
 fn has_files_on_disk(root: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(root) else { return false };
-    entries.flatten().any(|entry| entry.file_name() != paths::TRASH_DIR)
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .any(|entry| entry.file_name() != paths::TRASH_DIR)
 }
 
-pub async fn space(State(state): State<AppState>, headers: HeaderMap, Query(query): Query<SpaceQuery>) -> Result<Json<Value>, ApiError> {
+pub async fn space(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<SpaceQuery>,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
-    let share_id = query.share_id.ok_or_else(|| ApiError::bad("share_id is required"))?;
+    let share_id = query
+        .share_id
+        .ok_or_else(|| ApiError::bad("share_id is required"))?;
     let parts = paths::normalize_relative(query.path.as_deref().unwrap_or(""))?;
     // The folder is only ever compared against the index. The client's path never reaches the disk.
     let folder = parts.join("/");
@@ -161,14 +195,22 @@ pub async fn space(State(state): State<AppState>, headers: HeaderMap, Query(quer
 
     // Adding up a big share is real work, and it holds the database lock: keep it off the async workers.
     let worker = state.clone();
-    let body = tokio::task::spawn_blocking(move || space_blocking(&worker, share_id, &folder, parent))
-        .await
-        .map_err(|_| ApiError::internal())??;
+    let body =
+        tokio::task::spawn_blocking(move || space_blocking(&worker, share_id, &folder, parent))
+            .await
+            .map_err(|_| ApiError::internal())??;
     Ok(Json(body))
 }
 
-fn space_blocking(state: &AppState, share_id: i64, folder: &str, parent: Option<String>) -> Result<Value, ApiError> {
-    let share = state.with_conn(|conn| db::get_share(conn, share_id)?.ok_or_else(|| ApiError::not_found("share not found")))?;
+fn space_blocking(
+    state: &AppState,
+    share_id: i64,
+    folder: &str,
+    parent: Option<String>,
+) -> Result<Value, ApiError> {
+    let share = state.with_conn(|conn| {
+        db::get_share(conn, share_id)?.ok_or_else(|| ApiError::not_found("share not found"))
+    })?;
     let online = Path::new(&share.path).is_dir();
     let scanned_at = index::status(state)?.scanned_at;
 
@@ -267,11 +309,22 @@ fn space_blocking(state: &AppState, share_id: i64, folder: &str, parent: Option<
 /// Bytes per file kind for the listed children, so each folder can be given its dominant category.
 /// Only the kept children are asked about, so the result is bounded by `MAX_SPACE_ITEMS` times the
 /// number of kinds.
-fn fill_kinds(conn: &rusqlite::Connection, share_id: i64, skip: i64, low: &str, high: Option<&str>, kept: &mut [Child]) -> Result<(), ApiError> {
+fn fill_kinds(
+    conn: &rusqlite::Connection,
+    share_id: i64,
+    skip: i64,
+    low: &str,
+    high: Option<&str>,
+    kept: &mut [Child],
+) -> Result<(), ApiError> {
     if kept.is_empty() {
         return Ok(());
     }
-    let range = if high.is_some() { "path >= ?2 AND path < ?4" } else { "path >= ?2" };
+    let range = if high.is_some() {
+        "path >= ?2 AND path < ?4"
+    } else {
+        "path >= ?2"
+    };
     let marks = vec!["?"; kept.len()].join(", ");
     let sql = format!(
         "SELECT child, kind, sum(size)
@@ -279,16 +332,30 @@ fn fill_kinds(conn: &rusqlite::Connection, share_id: i64, skip: i64, low: &str, 
                FROM (SELECT substr(path, ?3) AS rest, kind, size FROM file_index WHERE share_id = ?1 AND is_dir = 0 AND {range}))
          WHERE child IN ({marks}) GROUP BY child, kind"
     );
-    let mut params: Vec<rusqlite::types::Value> = vec![share_id.into(), low.to_string().into(), skip.into()];
+    let mut params: Vec<rusqlite::types::Value> =
+        vec![share_id.into(), low.to_string().into(), skip.into()];
     if let Some(high) = high {
         params.push(high.to_string().into());
     }
-    params.extend(kept.iter().map(|c| rusqlite::types::Value::from(c.name.clone())));
+    params.extend(
+        kept.iter()
+            .map(|c| rusqlite::types::Value::from(c.name.clone())),
+    );
     let mut stmt = conn.prepare(&sql).map_err(db_err)?;
     let rows = stmt
-        .query_map(rusqlite::params_from_iter(params), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+        .query_map(rusqlite::params_from_iter(params), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })
         .map_err(db_err)?;
-    let index: HashMap<String, usize> = kept.iter().enumerate().map(|(i, c)| (c.name.clone(), i)).collect();
+    let index: HashMap<String, usize> = kept
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.name.clone(), i))
+        .collect();
     for row in rows {
         let (child, kind, bytes) = row.map_err(db_err)?;
         if let Some(&i) = index.get(&child) {
@@ -326,13 +393,20 @@ fn clean_one(state: &AppState, item: &CleanItem) -> Result<(), ApiError> {
     }
     // The index may be minutes old: a folder that was empty then can hold something now.
     let meta = std::fs::symlink_metadata(&resolved.lexical)?;
-    if meta.is_dir() && !item.allow_non_empty && std::fs::read_dir(&resolved.lexical)?.next().is_some() {
+    if meta.is_dir()
+        && !item.allow_non_empty
+        && std::fs::read_dir(&resolved.lexical)?.next().is_some()
+    {
         return Err(ApiError::conflict("folder is not empty"));
     }
     trash::move_to_trash(state, &share, &resolved.relative, &resolved.lexical)
 }
 
-pub async fn clean(State(state): State<AppState>, headers: HeaderMap, AppJson(body): AppJson<CleanBody>) -> Result<Json<Value>, ApiError> {
+pub async fn clean(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AppJson(body): AppJson<CleanBody>,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     if body.items.is_empty() || body.items.len() > MAX_CLEAN_ITEMS {
         return Err(ApiError::bad("send between 1 and 500 items"));
@@ -342,13 +416,18 @@ pub async fn clean(State(state): State<AppState>, headers: HeaderMap, AppJson(bo
     for item in &body.items {
         match clean_one(&state, item) {
             Ok(()) => trashed += 1,
-            Err(err) => failed.push(json!({ "share_id": item.share_id, "path": item.path, "error": err.message })),
+            Err(err) => failed.push(
+                json!({ "share_id": item.share_id, "path": item.path, "error": err.message }),
+            ),
         }
     }
     Ok(Json(json!({ "trashed": trashed, "failed": failed })))
 }
 
-pub async fn junk(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn junk(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let groups = state.with_conn(|conn| {
         let mut stmt = conn
@@ -429,16 +508,35 @@ mod tests {
 
     #[test]
     fn operating_system_clutter() {
-        for name in [".DS_Store", "Thumbs.db", "thumbs.db", "desktop.ini", "Desktop.INI", "._photo.jpg"] {
+        for name in [
+            ".DS_Store",
+            "Thumbs.db",
+            "thumbs.db",
+            "desktop.ini",
+            "Desktop.INI",
+            "._photo.jpg",
+        ] {
             assert_eq!(junk_group(name, false, 10), Some(OS_JUNK), "{name}");
         }
         assert_eq!(junk_group("__MACOSX", true, 0), Some(OS_JUNK));
-        assert_eq!(junk_group("__MACOSX", false, 10), None, "only the folder is junk");
+        assert_eq!(
+            junk_group("__MACOSX", false, 10),
+            None,
+            "only the folder is junk"
+        );
     }
 
     #[test]
     fn temporary_and_partial_files() {
-        for name in ["~$report.docx", "a.tmp", "a.TEMP", "video.part", "x.partial", "y.crdownload", "Z.CRDOWNLOAD"] {
+        for name in [
+            "~$report.docx",
+            "a.tmp",
+            "a.TEMP",
+            "video.part",
+            "x.partial",
+            "y.crdownload",
+            "Z.CRDOWNLOAD",
+        ] {
             assert_eq!(junk_group(name, false, 10), Some(TEMP), "{name}");
         }
     }
@@ -447,16 +545,32 @@ mod tests {
     fn zero_byte_files_that_are_not_already_junk() {
         assert_eq!(junk_group("empty.txt", false, 0), Some(EMPTY_FILES));
         assert_eq!(junk_group("empty.txt", false, 5), None);
-        assert_eq!(junk_group(".DS_Store", false, 0), Some(OS_JUNK), "not repeated as an empty file");
+        assert_eq!(
+            junk_group(".DS_Store", false, 0),
+            Some(OS_JUNK),
+            "not repeated as an empty file"
+        );
         assert_eq!(junk_group("a.tmp", false, 0), Some(TEMP));
     }
 
     #[test]
     fn ordinary_names_are_not_junk() {
-        for name in ["report.docx", "tmp", "temp", "part", "notes.partial.txt", "photo.jpg", "my.ini.bak"] {
+        for name in [
+            "report.docx",
+            "tmp",
+            "temp",
+            "part",
+            "notes.partial.txt",
+            "photo.jpg",
+            "my.ini.bak",
+        ] {
             assert_eq!(junk_group(name, false, 10), None, "{name}");
         }
-        assert_eq!(junk_group("Docs", true, 0), None, "folders are judged by the index");
+        assert_eq!(
+            junk_group("Docs", true, 0),
+            None,
+            "folders are judged by the index"
+        );
     }
 
     fn child(kinds: &[(&str, i64)]) -> Child {
@@ -473,10 +587,21 @@ mod tests {
 
     #[test]
     fn a_folders_category_is_the_kind_with_the_most_bytes() {
-        assert_eq!(child(&[("image", 10), ("video", 500), ("doc", 20)]).category(), "video");
+        assert_eq!(
+            child(&[("image", 10), ("video", 500), ("doc", 20)]).category(),
+            "video"
+        );
         assert_eq!(child(&[("image", 10)]).category(), "image");
-        assert_eq!(child(&[]).category(), "other", "an empty folder has no dominant kind");
-        assert_eq!(child(&[("video", 5), ("audio", 5), ("doc", 5)]).category(), "audio", "ties go to the first name, always");
+        assert_eq!(
+            child(&[]).category(),
+            "other",
+            "an empty folder has no dominant kind"
+        );
+        assert_eq!(
+            child(&[("video", 5), ("audio", 5), ("doc", 5)]).category(),
+            "audio",
+            "ties go to the first name, always"
+        );
     }
 
     #[test]
@@ -486,8 +611,17 @@ mod tests {
         for inside in ["Photos/a", "Photos/2019/b.jpg"] {
             assert!(inside >= low.as_str() && inside < high.as_str(), "{inside}");
         }
-        for outside in ["Photos", "Photos 2/a", "Photos-old/a", "Photos0/a", "Photosx/a"] {
-            assert!(!(outside >= low.as_str() && outside < high.as_str()), "{outside}");
+        for outside in [
+            "Photos",
+            "Photos 2/a",
+            "Photos-old/a",
+            "Photos0/a",
+            "Photosx/a",
+        ] {
+            assert!(
+                !(outside >= low.as_str() && outside < high.as_str()),
+                "{outside}"
+            );
         }
     }
 }

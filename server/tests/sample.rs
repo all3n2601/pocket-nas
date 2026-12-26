@@ -19,12 +19,18 @@ async fn start(data: &Path) -> Running {
     });
     Running {
         base: format!("http://{addr}"),
-        client: reqwest::Client::builder().cookie_store(true).build().unwrap(),
+        client: reqwest::Client::builder()
+            .cookie_store(true)
+            .build()
+            .unwrap(),
     }
 }
 
 fn new_client() -> reqwest::Client {
-    reqwest::Client::builder().cookie_store(true).build().unwrap()
+    reqwest::Client::builder()
+        .cookie_store(true)
+        .build()
+        .unwrap()
 }
 
 /// A server whose owner has finished setup with one ordinary share.
@@ -50,7 +56,12 @@ async fn owner_server() -> (tempfile::TempDir, Running) {
 }
 
 async fn call(server: &Running, method: reqwest::Method, path: &str) -> reqwest::Response {
-    server.client.request(method, format!("{}{}", server.base, path)).send().await.unwrap()
+    server
+        .client
+        .request(method, format!("{}{}", server.base, path))
+        .send()
+        .await
+        .unwrap()
 }
 
 async fn json_of(response: reqwest::Response) -> Value {
@@ -58,7 +69,11 @@ async fn json_of(response: reqwest::Response) -> Value {
 }
 
 async fn shares(server: &Running) -> Vec<Value> {
-    json_of(call(server, reqwest::Method::GET, "/api/v1/shares").await).await.as_array().unwrap().clone()
+    json_of(call(server, reqwest::Method::GET, "/api/v1/shares").await)
+        .await
+        .as_array()
+        .unwrap()
+        .clone()
 }
 
 async fn member_client(server: &Running) -> reqwest::Client {
@@ -85,8 +100,14 @@ async fn member_client(server: &Running) -> reqwest::Client {
 async fn adding_sample_files_creates_a_writable_indexed_share_inside_the_data_folder() {
     let (dir, server) = owner_server().await;
     let status = json_of(call(&server, reqwest::Method::GET, "/api/v1/sample").await).await;
-    assert_eq!(status, json!({ "installed": false, "share_id": null, "can_manage": true }));
-    assert!(!dir.path().join("data/sample-files").exists(), "nothing exists until the click");
+    assert_eq!(
+        status,
+        json!({ "installed": false, "share_id": null, "can_manage": true })
+    );
+    assert!(
+        !dir.path().join("data/sample-files").exists(),
+        "nothing exists until the click"
+    );
 
     let response = call(&server, reqwest::Method::POST, "/api/v1/sample").await;
     assert_eq!(response.status(), 201);
@@ -104,7 +125,9 @@ async fn adding_sample_files_creates_a_writable_indexed_share_inside_the_data_fo
     assert!(sample.join(".DS_Store").is_file());
     assert!(sample.join("Projects/Empty folder").is_dir());
     // Nothing was written outside the sample folder, and the other share is untouched.
-    let media: Vec<_> = std::fs::read_dir(dir.path().join("media")).unwrap().collect();
+    let media: Vec<_> = std::fs::read_dir(dir.path().join("media"))
+        .unwrap()
+        .collect();
     assert!(media.is_empty());
 
     assert_eq!(shares(&server).await.len(), 2);
@@ -115,15 +138,37 @@ async fn adding_sample_files_creates_a_writable_indexed_share_inside_the_data_fo
 
     // Search works straight away, with no waiting for the next scan.
     let found = json_of(call(&server, reqwest::Method::GET, "/api/v1/search?q=lemon").await).await;
-    let names: Vec<&str> = found["results"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> = found["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
     assert!(names.contains(&"Lemon pasta.md"), "{names:?}");
-    let recent = json_of(call(&server, reqwest::Method::GET, "/api/v1/search?share_id=2&limit=3").await).await;
+    let recent = json_of(
+        call(
+            &server,
+            reqwest::Method::GET,
+            "/api/v1/search?share_id=2&limit=3",
+        )
+        .await,
+    )
+    .await;
     assert_eq!(recent["results"].as_array().unwrap().len(), 3);
 
     // Tidy up has something to show: junk, and the exact duplicates.
-    let junk = json_of(call(&server, reqwest::Method::GET, "/api/v1/housekeeping/junk").await).await;
-    let ids: Vec<&str> = junk["groups"].as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap()).collect();
-    assert!(ids.contains(&"os-junk") && ids.contains(&"empty-files") && ids.contains(&"empty-folders"), "{ids:?}");
+    let junk =
+        json_of(call(&server, reqwest::Method::GET, "/api/v1/housekeeping/junk").await).await;
+    let ids: Vec<&str> = junk["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        ids.contains(&"os-junk") && ids.contains(&"empty-files") && ids.contains(&"empty-folders"),
+        "{ids:?}"
+    );
 }
 
 #[tokio::test]
@@ -140,8 +185,14 @@ async fn adding_sample_files_twice_changes_nothing() {
     assert_eq!(body["already_installed"], true);
     assert_eq!(body["created_files"], 0);
     assert_eq!(shares(&server).await.len(), 2);
-    assert_eq!(std::fs::read_to_string(sample.join("Documents/Meeting notes.md")).unwrap(), "mine");
-    assert!(!sample.join(".DS_Store").exists(), "a file the owner cleaned up is not brought back");
+    assert_eq!(
+        std::fs::read_to_string(sample.join("Documents/Meeting notes.md")).unwrap(),
+        "mine"
+    );
+    assert!(
+        !sample.join(".DS_Store").exists(),
+        "a file the owner cleaned up is not brought back"
+    );
 }
 
 #[tokio::test]
@@ -158,8 +209,20 @@ async fn only_an_admin_can_add_or_remove_sample_files() {
     assert_eq!(status["can_manage"], false);
 
     let anonymous = new_client();
-    for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::DELETE] {
-        assert_eq!(anonymous.request(method, &url).send().await.unwrap().status(), 401);
+    for method in [
+        reqwest::Method::GET,
+        reqwest::Method::POST,
+        reqwest::Method::DELETE,
+    ] {
+        assert_eq!(
+            anonymous
+                .request(method, &url)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            401
+        );
     }
     assert!(!dir.path().join("data/sample-files").exists());
     assert_eq!(shares(&server).await.len(), 1);
@@ -179,7 +242,10 @@ async fn removing_sample_files_takes_the_share_and_only_generated_files_away() {
     assert_eq!(body["folder_removed"], false);
     assert!(body["removed_files"].as_u64().unwrap() > 30);
     assert_eq!(body["kept_files"], json!([]));
-    assert_eq!(std::fs::read_to_string(sample.join("Documents/diary.txt")).unwrap(), "private");
+    assert_eq!(
+        std::fs::read_to_string(sample.join("Documents/diary.txt")).unwrap(),
+        "private"
+    );
     assert!(!sample.join("Welcome to Pocket NAS.md").exists());
     assert_eq!(shares(&server).await.len(), 1);
     let status = json_of(call(&server, reqwest::Method::GET, "/api/v1/sample").await).await;
@@ -208,7 +274,10 @@ async fn removing_refuses_a_sample_folder_that_points_somewhere_else() {
         let response = call(&server, method, "/api/v1/sample").await;
         assert_eq!(response.status(), 409);
     }
-    assert_eq!(std::fs::read_to_string(foreign.join("Welcome to Pocket NAS.md")).unwrap(), "not ours");
+    assert_eq!(
+        std::fs::read_to_string(foreign.join("Welcome to Pocket NAS.md")).unwrap(),
+        "not ours"
+    );
     assert_eq!(shares(&server).await.len(), 1);
 }
 
@@ -234,11 +303,15 @@ async fn setup_can_start_from_the_sample_folder_alone() {
     assert_eq!(list.len(), 1);
     assert_eq!(list[0]["name"], "Sample files");
     assert_eq!(list[0]["writable"], true);
-    assert!(dir.path().join("data/sample-files/Welcome to Pocket NAS.md").is_file());
+    assert!(dir
+        .path()
+        .join("data/sample-files/Welcome to Pocket NAS.md")
+        .is_file());
     let status = json_of(call(&server, reqwest::Method::GET, "/api/v1/sample").await).await;
     assert_eq!(status["installed"], true);
     // Search sees it at once: nobody has to click Rescan or wait for the next scan.
-    let found = json_of(call(&server, reqwest::Method::GET, "/api/v1/search?q=welcome").await).await;
+    let found =
+        json_of(call(&server, reqwest::Method::GET, "/api/v1/search?q=welcome").await).await;
     assert!(!found["results"].as_array().unwrap().is_empty());
 }
 
@@ -290,7 +363,12 @@ async fn sample_files_are_usable_through_their_share_but_the_data_folder_is_not(
     let installed = json_of(call(&server, reqwest::Method::POST, "/api/v1/sample").await).await;
     let id = installed["share"]["id"].as_i64().unwrap();
 
-    let listing = call(&server, reqwest::Method::GET, &format!("/api/v1/shares/{id}/files?path=")).await;
+    let listing = call(
+        &server,
+        reqwest::Method::GET,
+        &format!("/api/v1/shares/{id}/files?path="),
+    )
+    .await;
     assert_eq!(listing.status(), 200);
     let download = call(
         &server,
@@ -314,8 +392,17 @@ async fn sample_files_are_usable_through_their_share_but_the_data_folder_is_not(
 
     // ... but the share cannot be used to climb into the rest of the data folder.
     for escape in ["..%2Fhearth.db", "..%2F..%2Fdata%2Fhearth.db"] {
-        let response = call(&server, reqwest::Method::GET, &format!("/api/v1/shares/{id}/download?path={escape}")).await;
-        assert!(response.status().is_client_error(), "{escape}: {}", response.status());
+        let response = call(
+            &server,
+            reqwest::Method::GET,
+            &format!("/api/v1/shares/{id}/download?path={escape}"),
+        )
+        .await;
+        assert!(
+            response.status().is_client_error(),
+            "{escape}: {}",
+            response.status()
+        );
     }
 
     // An ordinary share of the data folder itself is still refused.

@@ -256,7 +256,7 @@ The database file keeps its older name, `hearth.db`, and the trash folder is sti
 <summary><strong>Run the checks</strong></summary>
 
 ```bash
-cd server && cargo test
+cd server && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
 cd web
 npm run build       # type-check and bundle

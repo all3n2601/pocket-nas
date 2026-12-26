@@ -13,10 +13,10 @@ use tokio_util::io::ReaderStream;
 
 use crate::auth;
 use crate::db::{self, ShareRecord};
-use crate::sharing::require_admin;
 use crate::error::AppJson;
 use crate::paths::{self, Resolved};
 use crate::range::{parse_range, RangeOutcome};
+use crate::sharing::require_admin;
 use crate::{error::ApiError, AppState};
 
 #[derive(Debug, Serialize)]
@@ -127,7 +127,11 @@ fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-pub(crate) fn duplicate_share(state: &AppState, path: &Path, ignore_id: Option<i64>) -> Result<(), ApiError> {
+pub(crate) fn duplicate_share(
+    state: &AppState,
+    path: &Path,
+    ignore_id: Option<i64>,
+) -> Result<(), ApiError> {
     state.with_conn(|conn| {
         for share in db::list_shares(conn)? {
             if ignore_id == Some(share.id) {
@@ -153,7 +157,9 @@ pub(crate) fn reject_data_dir(state: &AppState, share_path: &Path) -> Result<(),
         return Ok(());
     }
     if paths::is_inside(share_path, &data) || paths::is_inside(&data, share_path) {
-        return Err(ApiError::bad("a share cannot include the server's data folder"));
+        return Err(ApiError::bad(
+            "a share cannot include the server's data folder",
+        ));
     }
     Ok(())
 }
@@ -180,7 +186,13 @@ pub async fn create_share(
     reject_data_dir(&state, &path)?;
     duplicate_share(&state, &path, None)?;
     let share = state.with_conn(|conn| {
-        let id = db::insert_share(conn, &name, &path_string(&path), body.writable, &db::now_rfc3339())?;
+        let id = db::insert_share(
+            conn,
+            &name,
+            &path_string(&path),
+            body.writable,
+            &db::now_rfc3339(),
+        )?;
         db::get_share(conn, id)?.ok_or_else(ApiError::internal)
     })?;
     Ok((StatusCode::CREATED, Json(share_out(&share))))
@@ -212,13 +224,7 @@ pub async fn patch_share(
         None => None,
     };
     state.with_conn(|conn| {
-        db::update_share(
-            conn,
-            id,
-            name.as_deref(),
-            path.as_deref(),
-            body.writable,
-        )?;
+        db::update_share(conn, id, name.as_deref(), path.as_deref(), body.writable)?;
         Ok(())
     })?;
     let _ = current;
@@ -307,7 +313,9 @@ pub async fn download(
 ) -> Result<Response, ApiError> {
     auth::require(&state, &headers)?;
     let share = state.open_share(parse_share_id(&id)?, false)?;
-    let rel = query.path.ok_or_else(|| ApiError::bad("path is required"))?;
+    let rel = query
+        .path
+        .ok_or_else(|| ApiError::bad("path is required"))?;
     if rel.is_empty() {
         return Err(ApiError::bad("not a file"));
     }
@@ -345,7 +353,10 @@ pub(crate) async fn serve_file(
     let outcome = if headers.contains_key(header::IF_RANGE) {
         RangeOutcome::Full
     } else {
-        parse_range(headers.get(header::RANGE).and_then(|v| v.to_str().ok()), len)
+        parse_range(
+            headers.get(header::RANGE).and_then(|v| v.to_str().ok()),
+            len,
+        )
     };
 
     let builder = Response::builder()
@@ -435,7 +446,10 @@ pub async fn rename(
     }
     let parent_rel = to_parts[..to_parts.len() - 1].join("/");
     let parent = paths::resolve_existing_dir(root, &parent_rel)?;
-    let dest_name = to_parts.last().cloned().ok_or_else(|| ApiError::bad("invalid destination"))?;
+    let dest_name = to_parts
+        .last()
+        .cloned()
+        .ok_or_else(|| ApiError::bad("invalid destination"))?;
     let dest = parent.absolute.join(&dest_name);
     if std::fs::symlink_metadata(&dest).is_ok() {
         return Err(ApiError::conflict("destination exists"));

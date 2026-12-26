@@ -149,7 +149,10 @@ pub fn session_cookie(headers: &HeaderMap) -> Option<String> {
                 return Some(value.to_string());
             }
         }
-        if let Some(value) = part.strip_prefix("hearth_session=").or_else(|| part.strip_prefix("nas_session=")) {
+        if let Some(value) = part
+            .strip_prefix("hearth_session=")
+            .or_else(|| part.strip_prefix("nas_session="))
+        {
             if !value.is_empty() {
                 legacy = Some(value.to_string());
             }
@@ -174,7 +177,10 @@ pub fn require(state: &AppState, headers: &HeaderMap) -> Result<UserOut, ApiErro
 }
 
 /// Like [`require`], also returning the hash of the session token that was presented.
-pub fn require_session(state: &AppState, headers: &HeaderMap) -> Result<(UserOut, String), ApiError> {
+pub fn require_session(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<(UserOut, String), ApiError> {
     let cookie = session_cookie(headers);
     let bearer = bearer_token(headers);
     if cookie.is_none() && bearer.is_none() {
@@ -225,14 +231,33 @@ fn new_session_info(device_name: Option<&str>, headers: &HeaderMap, ip: String) 
         .collect();
     let device_name = crate::sessions::clean_device_name(device_name)
         .unwrap_or_else(|| crate::sessions::label_from_user_agent(&user_agent));
-    NewSession { device_name, user_agent, ip }
+    NewSession {
+        device_name,
+        user_agent,
+        ip,
+    }
 }
 
-fn issue_session(conn: &rusqlite::Connection, user_id: i64, info: &NewSession) -> Result<String, ApiError> {
+fn issue_session(
+    conn: &rusqlite::Connection,
+    user_id: i64,
+    info: &NewSession,
+) -> Result<String, ApiError> {
     let token = random_hex(32);
     let now = db::now_rfc3339();
-    let meta = db::SessionMeta { device_name: &info.device_name, user_agent: &info.user_agent, ip: &info.ip };
-    db::insert_session(conn, &token_hash(&token), user_id, &now, &db::expires_rfc3339(), &meta)?;
+    let meta = db::SessionMeta {
+        device_name: &info.device_name,
+        user_agent: &info.user_agent,
+        ip: &info.ip,
+    };
+    db::insert_session(
+        conn,
+        &token_hash(&token),
+        user_id,
+        &now,
+        &db::expires_rfc3339(),
+        &meta,
+    )?;
     Ok(token)
 }
 
@@ -290,7 +315,11 @@ pub async fn setup(
         if body.backup.share_path.trim().is_empty() {
             body.backup.share_path = path.clone();
         }
-        body.shares.push(SetupShare { name: crate::sample::SHARE_NAME.to_string(), path, writable: true });
+        body.shares.push(SetupShare {
+            name: crate::sample::SHARE_NAME.to_string(),
+            path,
+            writable: true,
+        });
     }
     let shares = prepare_shares(&body.shares)?;
     for share in &shares {
@@ -365,7 +394,12 @@ impl<S: Send + Sync> FromRequestParts<S> for Peer {
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        Ok(Peer(parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0)))
+        Ok(Peer(
+            parts
+                .extensions
+                .get::<ConnectInfo<SocketAddr>>()
+                .map(|c| c.0),
+        ))
     }
 }
 
@@ -388,7 +422,11 @@ pub(crate) fn unix_now() -> u64 {
 /// appended; anything earlier is client-controlled. Otherwise it is the TCP peer.
 /// IPv6 addresses are grouped by their /48 prefix (a customer's usual allocation) so one site cannot
 /// dodge the limit, or fill the tracker, by rotating through its own /64s.
-pub(crate) fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> String {
+pub(crate) fn client_ip(
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+    trust_proxy: bool,
+) -> String {
     let forwarded = trust_proxy.then(|| last_forwarded_for(headers)).flatten();
     rate_limit_key(forwarded.or_else(|| peer.map(|p| p.ip())))
 }
@@ -424,7 +462,11 @@ fn rate_limit_key(ip: Option<std::net::IpAddr>) -> String {
 /// a loopback peer while the built-in Cloudflare tunnel is on came through `cloudflared`: the
 /// real client is `CF-Connecting-IP` (falling back to the last `X-Forwarded-For` entry). That
 /// header is only believed in this case, never from other peers or behind an operator's own proxy.
-pub(crate) fn request_ip(state: &AppState, headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
+pub(crate) fn request_ip(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+) -> String {
     if !state.trust_proxy && state.tunnel_peer(peer) {
         let real = headers
             .get("cf-connecting-ip")
@@ -439,7 +481,11 @@ pub(crate) fn request_ip(state: &AppState, headers: &HeaderMap, peer: Option<Soc
 /// A request that carries `X-Forwarded-For` from a loopback or private address, while proxy
 /// trust is off, almost certainly came through a reverse proxy or tunnel: every client then
 /// shares that one address and one person's mistakes lock everyone out.
-pub(crate) fn should_warn_about_proxy(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> bool {
+pub(crate) fn should_warn_about_proxy(
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+    trust_proxy: bool,
+) -> bool {
     if trust_proxy || !headers.contains_key("x-forwarded-for") {
         return false;
     }
@@ -460,7 +506,9 @@ pub async fn login(
     let password = body.password.clone();
     let ip = request_ip(&state, &headers, peer);
     if should_warn_about_proxy(&headers, peer, state.proxy_trusted_for(peer))
-        && !state.proxy_warned.swap(true, std::sync::atomic::Ordering::Relaxed)
+        && !state
+            .proxy_warned
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
     {
         tracing::warn!(
             "login arrived through a proxy but POCKET_NAS_TRUST_PROXY is not set: all clients share one address for \
@@ -500,7 +548,9 @@ pub async fn login(
 }
 
 /// `Set-Cookie` headers that remove the session cookie (and the pre-rename ones).
-pub(crate) fn clear_cookies(secure: bool) -> axum::response::AppendHeaders<[(header::HeaderName, String); 3]> {
+pub(crate) fn clear_cookies(
+    secure: bool,
+) -> axum::response::AppendHeaders<[(header::HeaderName, String); 3]> {
     // AppendHeaders, not a plain array: a plain array would keep only the last Set-Cookie.
     let secure_suffix = if secure { "; Secure" } else { "" };
     axum::response::AppendHeaders([
@@ -516,7 +566,11 @@ pub(crate) fn clear_cookies(secure: bool) -> axum::response::AppendHeaders<[(hea
     ])
 }
 
-pub async fn logout(State(state): State<AppState>, Peer(peer): Peer, headers: HeaderMap) -> Response {
+pub async fn logout(
+    State(state): State<AppState>,
+    Peer(peer): Peer,
+    headers: HeaderMap,
+) -> Response {
     let cookie = session_cookie(&headers);
     let bearer = bearer_token(&headers);
     let _ = state.with_conn(|conn| {
@@ -534,7 +588,10 @@ pub async fn logout(State(state): State<AppState>, Peer(peer): Peer, headers: He
     (StatusCode::NO_CONTENT, clear_cookies(secure)).into_response()
 }
 
-pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<UserOut>, ApiError> {
+pub async fn me(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<UserOut>, ApiError> {
     Ok(Json(require(&state, &headers)?))
 }
 
@@ -559,12 +616,18 @@ mod tests {
 
     #[test]
     fn client_ip_uses_peer_by_default() {
-        assert_eq!(client_ip(&HeaderMap::new(), peer("10.0.0.7"), false), "10.0.0.7");
+        assert_eq!(
+            client_ip(&HeaderMap::new(), peer("10.0.0.7"), false),
+            "10.0.0.7"
+        );
     }
 
     #[test]
     fn client_ip_ignores_forwarded_header_unless_trusted() {
-        assert_eq!(client_ip(&forwarded("9.9.9.9"), peer("10.0.0.7"), false), "10.0.0.7");
+        assert_eq!(
+            client_ip(&forwarded("9.9.9.9"), peer("10.0.0.7"), false),
+            "10.0.0.7"
+        );
     }
 
     #[test]
@@ -580,28 +643,54 @@ mod tests {
     fn client_ip_reads_the_last_of_several_forwarded_header_lines() {
         let mut h = HeaderMap::new();
         h.append("x-forwarded-for", HeaderValue::from_static("6.6.6.6"));
-        h.append("x-forwarded-for", HeaderValue::from_static("5.5.5.5, 9.9.9.9"));
+        h.append(
+            "x-forwarded-for",
+            HeaderValue::from_static("5.5.5.5, 9.9.9.9"),
+        );
         assert_eq!(client_ip(&h, peer("10.0.0.7"), true), "9.9.9.9");
     }
 
     #[test]
     fn client_ip_keys_ipv4_mapped_addresses_by_their_ipv4_address() {
-        assert_eq!(client_ip(&HeaderMap::new(), peer_v6("::ffff:192.168.1.20"), false), "192.168.1.20");
-        assert_eq!(client_ip(&HeaderMap::new(), peer_v6("::ffff:192.168.1.21"), false), "192.168.1.21");
-        assert_eq!(client_ip(&forwarded("::ffff:9.9.9.9"), peer("10.0.0.7"), true), "9.9.9.9");
+        assert_eq!(
+            client_ip(&HeaderMap::new(), peer_v6("::ffff:192.168.1.20"), false),
+            "192.168.1.20"
+        );
+        assert_eq!(
+            client_ip(&HeaderMap::new(), peer_v6("::ffff:192.168.1.21"), false),
+            "192.168.1.21"
+        );
+        assert_eq!(
+            client_ip(&forwarded("::ffff:9.9.9.9"), peer("10.0.0.7"), true),
+            "9.9.9.9"
+        );
     }
 
     #[test]
     fn client_ip_ignores_an_unparseable_forwarded_value() {
-        assert_eq!(client_ip(&forwarded("not-an-ip"), peer("10.0.0.7"), true), "10.0.0.7");
-        assert_eq!(client_ip(&forwarded(&"9".repeat(5000)), peer("10.0.0.7"), true), "10.0.0.7");
+        assert_eq!(
+            client_ip(&forwarded("not-an-ip"), peer("10.0.0.7"), true),
+            "10.0.0.7"
+        );
+        assert_eq!(
+            client_ip(&forwarded(&"9".repeat(5000)), peer("10.0.0.7"), true),
+            "10.0.0.7"
+        );
     }
 
     #[test]
     fn client_ip_groups_ipv6_addresses_by_their_48_bit_prefix() {
         // A customer is usually given a /48 to /56, so rotating through its /64s must not mint new keys.
-        let a = client_ip(&HeaderMap::new(), peer_v6("2001:db8:1:2:aaaa:bbbb:cccc:dddd"), false);
-        let b = client_ip(&HeaderMap::new(), peer_v6("2001:db8:1:ffff:1111:2222:3333:4444"), false);
+        let a = client_ip(
+            &HeaderMap::new(),
+            peer_v6("2001:db8:1:2:aaaa:bbbb:cccc:dddd"),
+            false,
+        );
+        let b = client_ip(
+            &HeaderMap::new(),
+            peer_v6("2001:db8:1:ffff:1111:2222:3333:4444"),
+            false,
+        );
         let other = client_ip(&HeaderMap::new(), peer_v6("2001:db8:2:2::1"), false);
         assert_eq!(a, b);
         assert_ne!(a, other);
@@ -612,9 +701,18 @@ mod tests {
         let fwd = forwarded("9.9.9.9");
         assert!(should_warn_about_proxy(&fwd, peer("127.0.0.1"), false));
         assert!(should_warn_about_proxy(&fwd, peer("192.168.1.5"), false));
-        assert!(!should_warn_about_proxy(&fwd, peer("127.0.0.1"), true), "already trusted");
-        assert!(!should_warn_about_proxy(&fwd, peer("8.8.8.8"), false), "a public client sending the header is just a client");
-        assert!(!should_warn_about_proxy(&HeaderMap::new(), peer("127.0.0.1"), false), "no header, no proxy");
+        assert!(
+            !should_warn_about_proxy(&fwd, peer("127.0.0.1"), true),
+            "already trusted"
+        );
+        assert!(
+            !should_warn_about_proxy(&fwd, peer("8.8.8.8"), false),
+            "a public client sending the header is just a client"
+        );
+        assert!(
+            !should_warn_about_proxy(&HeaderMap::new(), peer("127.0.0.1"), false),
+            "no header, no proxy"
+        );
     }
 
     #[test]
@@ -625,6 +723,9 @@ mod tests {
 
     #[test]
     fn trusted_proxy_without_header_falls_back_to_peer() {
-        assert_eq!(client_ip(&HeaderMap::new(), peer("10.0.0.7"), true), "10.0.0.7");
+        assert_eq!(
+            client_ip(&HeaderMap::new(), peer("10.0.0.7"), true),
+            "10.0.0.7"
+        );
     }
 }

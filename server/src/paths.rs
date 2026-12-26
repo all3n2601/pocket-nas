@@ -98,8 +98,8 @@ pub fn prepare_share_dir(path: &str) -> Result<PathBuf, ApiError> {
     if path.is_empty() || path.contains('\0') {
         return Err(ApiError::bad("invalid share path"));
     }
-    let canon = dunce::canonicalize(Path::new(path))
-        .map_err(|_| ApiError::bad("share path not found"))?;
+    let canon =
+        dunce::canonicalize(Path::new(path)).map_err(|_| ApiError::bad("share path not found"))?;
     if !canon.is_dir() {
         return Err(ApiError::bad("share path is not a directory"));
     }
@@ -133,7 +133,10 @@ pub fn normalize_relative(input: &str) -> Result<Vec<String>, ApiError> {
     if parts.len() > 128 {
         return Err(ApiError::escape());
     }
-    if parts.first().is_some_and(|first| first.eq_ignore_ascii_case(TRASH_DIR)) {
+    if parts
+        .first()
+        .is_some_and(|first| first.eq_ignore_ascii_case(TRASH_DIR))
+    {
         return Err(ApiError::bad("reserved name"));
     }
     Ok(parts)
@@ -164,12 +167,19 @@ pub fn windows_unsafe_name(seg: &str) -> bool {
     if seg.ends_with('.') || seg.ends_with(' ') {
         return true;
     }
-    let stem = seg.split('.').next().unwrap_or(seg).trim_end_matches(' ').to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$")
-        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit()
-            && stem.as_bytes()[3] != b'0')
+    let stem = seg
+        .split('.')
+        .next()
+        .unwrap_or(seg)
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+    ) || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.len() == 4
+        && stem.as_bytes()[3].is_ascii_digit()
+        && stem.as_bytes()[3] != b'0')
 }
 
 fn is_single_segment(seg: &str) -> bool {
@@ -188,7 +198,11 @@ fn is_single_segment(seg: &str) -> bool {
     true
 }
 
-pub fn resolve_in_share(share_root: &Path, rel: &str, must_exist: bool) -> Result<Resolved, ApiError> {
+pub fn resolve_in_share(
+    share_root: &Path,
+    rel: &str,
+    must_exist: bool,
+) -> Result<Resolved, ApiError> {
     let parts = normalize_relative(rel)?;
     let root = dunce::canonicalize(share_root).map_err(|_| ApiError::escape())?;
 
@@ -303,7 +317,10 @@ pub fn collision_candidate(filename: &str, n: u32) -> String {
 }
 
 /// Create a new file in `dir` using the collision rule. `n = 1` keeps the original name.
-pub fn allocate_new_file(dir: &Path, filename: &str) -> Result<(String, std::fs::File, PathBuf), ApiError> {
+pub fn allocate_new_file(
+    dir: &Path,
+    filename: &str,
+) -> Result<(String, std::fs::File, PathBuf), ApiError> {
     if !is_single_segment(filename) && filename != "." && filename != ".." {
         // Filenames produced by collision_candidate stay a single segment.
         // Reject anything that is not a plain segment before we touch the disk.
@@ -389,7 +406,12 @@ pub fn safe_filename(name: &str) -> Result<String, ApiError> {
         }
         last = seg
             .chars()
-            .filter(|ch| !matches!(ch, ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0' | '/' | '\\'))
+            .filter(|ch| {
+                !matches!(
+                    ch,
+                    ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0' | '/' | '\\'
+                )
+            })
             .collect();
     }
     let cleaned = last.trim().trim_end_matches(['.', ' ']).to_string();
@@ -490,27 +512,43 @@ mod tests {
 
     #[test]
     fn normalize_relative_rejects_reserved_first_segment() {
-        for bad in [".hearth-trash", ".hearth-trash/x", ".hearth-trash\\x", "./.hearth-trash/a"] {
+        for bad in [
+            ".hearth-trash",
+            ".hearth-trash/x",
+            ".hearth-trash\\x",
+            "./.hearth-trash/a",
+        ] {
             assert!(normalize_relative(bad).is_err(), "{bad} should be rejected");
         }
-        assert_eq!(normalize_relative("a/.hearth-trash").unwrap(), ["a", ".hearth-trash"]);
+        assert_eq!(
+            normalize_relative("a/.hearth-trash").unwrap(),
+            ["a", ".hearth-trash"]
+        );
         assert!(normalize_folder(".hearth-trash").is_err());
     }
 
     #[test]
     fn tilde_names_are_plain_file_names() {
-        assert_eq!(normalize_relative("~$report.docx").unwrap(), ["~$report.docx"]);
+        assert_eq!(
+            normalize_relative("~$report.docx").unwrap(),
+            ["~$report.docx"]
+        );
         assert_eq!(normalize_relative("~").unwrap(), ["~"]);
         assert_eq!(normalize_relative("~/x").unwrap(), ["~", "x"]);
         assert_eq!(normalize_relative("~user\\a").unwrap(), ["~user", "a"]);
-        for bad in ["/x", "\\x", "C:/x", "c:x", "../x", "a/../x", "~/../x", "~\\..\\x"] {
+        for bad in [
+            "/x", "\\x", "C:/x", "c:x", "../x", "a/../x", "~/../x", "~\\..\\x",
+        ] {
             assert!(normalize_relative(bad).is_err(), "{bad} should be rejected");
         }
         let base = tempfile::tempdir().unwrap();
         std::fs::write(base.path().join("~$lock.docx"), b"x").unwrap();
         let hit = resolve_in_share(base.path(), "~$lock.docx", true).unwrap();
         assert!(hit.absolute.ends_with("~$lock.docx"));
-        assert!(is_inside(&dunce::canonicalize(base.path()).unwrap(), &hit.absolute));
+        assert!(is_inside(
+            &dunce::canonicalize(base.path()).unwrap(),
+            &hit.absolute
+        ));
     }
 
     #[test]
@@ -557,10 +595,32 @@ mod tests {
 
     #[test]
     fn windows_device_and_rewritten_names_are_recognised() {
-        for bad in ["CON", "con", "Nul.txt", "aux.tar.gz", "COM1", "lpt9.log", "COM1 .txt", "name.", "name ", ".hearth-trash.", "CONIN$"] {
+        for bad in [
+            "CON",
+            "con",
+            "Nul.txt",
+            "aux.tar.gz",
+            "COM1",
+            "lpt9.log",
+            "COM1 .txt",
+            "name.",
+            "name ",
+            ".hearth-trash.",
+            "CONIN$",
+        ] {
             assert!(windows_unsafe_name(bad), "{bad}");
         }
-        for ok in ["console", "COM0", "COM10", "LPT", "communication.txt", "a.con", "nul2", ".hearth-trash", "report.pdf"] {
+        for ok in [
+            "console",
+            "COM0",
+            "COM10",
+            "LPT",
+            "communication.txt",
+            "a.con",
+            "nul2",
+            ".hearth-trash",
+            "report.pdf",
+        ] {
             assert!(!windows_unsafe_name(ok), "{ok}");
         }
     }

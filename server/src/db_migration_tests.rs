@@ -40,7 +40,12 @@ fn columns(conn: &Connection, table: &str) -> Vec<String> {
 #[test]
 fn migration_numbers_are_sequential_from_one() {
     for (index, migration) in MIGRATIONS.iter().enumerate() {
-        assert_eq!(migration.version, index as i64 + 1, "migration {} is out of order", migration.name);
+        assert_eq!(
+            migration.version,
+            index as i64 + 1,
+            "migration {} is out of order",
+            migration.name
+        );
     }
     assert_eq!(latest_schema_version(), MIGRATIONS.len() as i64);
     assert!(latest_schema_version() >= 1);
@@ -63,19 +68,33 @@ fn legacy_database_without_a_version_is_upgraded_and_keeps_its_data() {
     let conn = open(&path).unwrap();
     assert_eq!(schema_version(&conn).unwrap(), latest_schema_version());
     for column in ["id", "device_name", "user_agent", "ip", "last_seen_at"] {
-        assert!(columns(&conn, "sessions").contains(&column.to_string()), "sessions.{column}");
+        assert!(
+            columns(&conn, "sessions").contains(&column.to_string()),
+            "sessions.{column}"
+        );
     }
     let (id, device, seen): (String, String, String) = conn
-        .query_row("SELECT id, device_name, last_seen_at FROM sessions WHERE token_hash = 't1'", [], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
+        .query_row(
+            "SELECT id, device_name, last_seen_at FROM sessions WHERE token_hash = 't1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
         .unwrap();
     assert!(!id.is_empty(), "existing sessions get an id");
     assert_eq!(device, "Unknown device");
     assert_eq!(seen, "2025-01-01T00:00:00Z");
-    let role: String = conn.query_row("SELECT role FROM users WHERE id = 1", [], |r| r.get(0)).unwrap();
-    assert_eq!(role, "owner", "the first account of an old install stays the owner");
-    let kept: String = conn.query_row("SELECT value FROM settings WHERE key = 'keep'", [], |r| r.get(0)).unwrap();
+    let role: String = conn
+        .query_row("SELECT role FROM users WHERE id = 1", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        role, "owner",
+        "the first account of an old install stays the owner"
+    );
+    let kept: String = conn
+        .query_row("SELECT value FROM settings WHERE key = 'keep'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
     assert_eq!(kept, "me");
 }
 
@@ -109,18 +128,26 @@ fn a_database_from_a_newer_build_is_refused_and_left_untouched() {
     let newer = latest_schema_version() + 1;
     {
         let conn = Connection::open(&path).unwrap();
-        conn.execute_batch("CREATE TABLE from_the_future (x INTEGER)").unwrap();
+        conn.execute_batch("CREATE TABLE from_the_future (x INTEGER)")
+            .unwrap();
         conn.pragma_update(None, "user_version", newer).unwrap();
     }
 
     let err = open_checked(&path).unwrap_err();
     assert!(matches!(err, OpenError::NewerSchema { found, .. } if found == newer));
     let text = err.to_string();
-    assert!(text.contains(&newer.to_string()) && text.contains("newer"), "{text}");
+    assert!(
+        text.contains(&newer.to_string()) && text.contains("newer"),
+        "{text}"
+    );
     assert!(open(&path).is_err());
 
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(schema_version(&conn).unwrap(), newer, "version must not be downgraded");
+    assert_eq!(
+        schema_version(&conn).unwrap(),
+        newer,
+        "version must not be downgraded"
+    );
     let tables: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
         .unwrap()
@@ -128,44 +155,76 @@ fn a_database_from_a_newer_build_is_refused_and_left_untouched() {
         .unwrap()
         .map(Result::unwrap)
         .collect();
-    assert_eq!(tables, vec!["from_the_future".to_string()], "no table was created in a newer database");
+    assert_eq!(
+        tables,
+        vec!["from_the_future".to_string()],
+        "no table was created in a newer database"
+    );
 }
 
 #[test]
 fn a_failing_migration_rolls_back_and_does_not_bump_the_version() {
     fn good(tx: &Transaction) -> Result<(), ApiError> {
-        tx.execute_batch("CREATE TABLE step_one (x INTEGER)").map_err(db_err)
+        tx.execute_batch("CREATE TABLE step_one (x INTEGER)")
+            .map_err(db_err)
     }
     fn broken(tx: &Transaction) -> Result<(), ApiError> {
-        tx.execute_batch("CREATE TABLE half_done (x INTEGER)").map_err(db_err)?;
-        tx.execute("INSERT INTO missing_table VALUES (1)", []).map_err(db_err)?;
+        tx.execute_batch("CREATE TABLE half_done (x INTEGER)")
+            .map_err(db_err)?;
+        tx.execute("INSERT INTO missing_table VALUES (1)", [])
+            .map_err(db_err)?;
         Ok(())
     }
     let list = [
-        Migration { version: 1, name: "good", apply: good },
-        Migration { version: 2, name: "broken", apply: broken },
+        Migration {
+            version: 1,
+            name: "good",
+            apply: good,
+        },
+        Migration {
+            version: 2,
+            name: "broken",
+            apply: broken,
+        },
     ];
     let (_dir, path) = temp_path();
     let mut conn = Connection::open(&path).unwrap();
     let err = run_migration_list(&mut conn, &list).unwrap_err();
     assert!(matches!(err, OpenError::Migration { version: 2, .. }));
-    assert_eq!(schema_version(&conn).unwrap(), 1, "step one stays, step two is rolled back");
+    assert_eq!(
+        schema_version(&conn).unwrap(),
+        1,
+        "step one stays, step two is rolled back"
+    );
     let half: i64 = conn
-        .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'half_done'", [], |r| r.get(0))
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'half_done'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(half, 0, "a failed step leaves no partial schema behind");
 }
 
 fn table_exists(conn: &Connection, name: &str) -> bool {
-    conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [name], |r| r.get::<_, i64>(0))
-        .unwrap()
+    conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [name],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap()
         > 0
 }
 
 #[test]
 fn migrations_after_the_baseline_are_numbered_and_named() {
     let names: Vec<_> = MIGRATIONS.iter().map(|m| (m.version, m.name)).collect();
-    assert!(names.iter().any(|(v, n)| *v >= 2 && n.contains("mcp_tokens")), "{names:?}");
+    assert!(
+        names
+            .iter()
+            .any(|(v, n)| *v >= 2 && n.contains("mcp_tokens")),
+        "{names:?}"
+    );
 }
 
 #[test]

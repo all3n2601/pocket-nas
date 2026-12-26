@@ -15,8 +15,8 @@ use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
-use crate::error::{db_err, is_constraint, ApiError, AppJson};
 use crate::auth::Peer;
+use crate::error::{db_err, is_constraint, ApiError, AppJson};
 use crate::{auth, db, paths, AppState};
 
 const MAX_PUBLIC_UPLOAD_BYTES: u64 = 256 * 1024 * 1024;
@@ -33,10 +33,14 @@ fn link_password<'a>(headers: &'a HeaderMap, query: &'a LinkAccessQuery) -> Opti
 
 pub(crate) fn require_admin(state: &AppState, user_id: i64) -> Result<(), ApiError> {
     let role: String = state.with_conn(|conn| {
-        conn.query_row("SELECT role FROM users WHERE id = ?1", params![user_id], |r| r.get(0))
-            .optional()
-            .map_err(db_err)?
-            .ok_or_else(ApiError::unauthorized)
+        conn.query_row(
+            "SELECT role FROM users WHERE id = ?1",
+            params![user_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db_err)?
+        .ok_or_else(ApiError::unauthorized)
     })?;
     if role == "owner" || role == "admin" {
         Ok(())
@@ -76,7 +80,10 @@ fn default_role() -> String {
     "member".to_string()
 }
 
-pub async fn list_links(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn list_links(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let body = state.with_conn(|conn| {
         let mut stmt = conn
@@ -121,14 +128,18 @@ pub async fn create_link(
         _ => return Err(ApiError::bad("mode must be download or upload")),
     };
     let rel = paths::normalize_relative(&body.path)?.join("/");
-    let password_hash = match body.password.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let password_hash = match body
+        .password
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(pw) => Some(auth::hash_password(pw)?),
         None => None,
     };
-    let expires_at = body
-        .expires_in_hours
-        .filter(|&h| h > 0)
-        .map(|h| (Utc::now() + Duration::hours(h.min(24 * 365))).to_rfc3339_opts(SecondsFormat::Secs, true));
+    let expires_at = body.expires_in_hours.filter(|&h| h > 0).map(|h| {
+        (Utc::now() + Duration::hours(h.min(24 * 365))).to_rfc3339_opts(SecondsFormat::Secs, true)
+    });
     let token = auth::random_hex(16);
     let now = db::now_rfc3339();
     let share_name = state.with_conn(|conn| {
@@ -241,7 +252,9 @@ async fn load_valid_link(
         }
         state.limiter.finish_success(&key, ip);
     }
-    let share = state.with_conn(|conn| db::get_share(conn, share_id)?.ok_or_else(|| ApiError::not_found("share not found")))?;
+    let share = state.with_conn(|conn| {
+        db::get_share(conn, share_id)?.ok_or_else(|| ApiError::not_found("share not found"))
+    })?;
     Ok((share_id, path, mode, share))
 }
 
@@ -290,7 +303,8 @@ pub async fn public_link_download(
     Query(query): Query<LinkAccessQuery>,
 ) -> Result<Response, ApiError> {
     let ip = auth::request_ip(&state, &headers, peer);
-    let (_share_id, path, mode, share) = load_valid_link(&state, &token, link_password(&headers, &query), &ip).await?;
+    let (_share_id, path, mode, share) =
+        load_valid_link(&state, &token, link_password(&headers, &query), &ip).await?;
     if mode != "download" {
         return Err(ApiError::forbidden("this link is for uploads only"));
     }
@@ -303,16 +317,25 @@ pub async fn public_link_download(
     let size = file.metadata().await?.len();
     let name = resolved.relative.rsplit('/').next().unwrap_or("download");
     let _ = state.with_conn(|conn| {
-        conn.execute("UPDATE share_links SET downloads = downloads + 1 WHERE token = ?1", params![token])
-            .map_err(db_err)?;
+        conn.execute(
+            "UPDATE share_links SET downloads = downloads + 1 WHERE token = ?1",
+            params![token],
+        )
+        .map_err(db_err)?;
         Ok(())
     });
     let stream = ReaderStream::new(file);
     Ok((
         StatusCode::OK,
         [
-            (header::CONTENT_TYPE, paths::content_type_for(name).to_string()),
-            (header::CONTENT_DISPOSITION, paths::content_disposition(name)),
+            (
+                header::CONTENT_TYPE,
+                paths::content_type_for(name).to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                paths::content_disposition(name),
+            ),
             (header::CONTENT_LENGTH, size.to_string()),
         ],
         Body::from_stream(stream),
@@ -329,7 +352,8 @@ pub async fn public_link_upload(
     mut multipart: Multipart,
 ) -> Result<Json<Value>, ApiError> {
     let ip = auth::request_ip(&state, &headers, peer);
-    let (_share_id, path, mode, share) = load_valid_link(&state, &token, link_password(&headers, &query), &ip).await?;
+    let (_share_id, path, mode, share) =
+        load_valid_link(&state, &token, link_password(&headers, &query), &ip).await?;
     if mode != "upload" {
         return Err(ApiError::forbidden("this link is read-only"));
     }
@@ -344,7 +368,11 @@ pub async fn public_link_upload(
     let mut uploaded = Vec::new();
     // The limit is for the whole request, not per file, so one request cannot add up to more.
     let mut request_total: u64 = 0;
-    while let Some(mut field) = multipart.next_field().await.map_err(|_| ApiError::bad("invalid upload"))? {
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| ApiError::bad("invalid upload"))?
+    {
         if uploaded.len() >= MAX_PUBLIC_UPLOAD_FILES {
             return Err(ApiError::bad("too many files in one upload"));
         }
@@ -353,7 +381,11 @@ pub async fn public_link_upload(
         let (final_name, std_file, dest) = paths::allocate_new_file(&dir.absolute, &safe)?;
         let mut file = tokio::fs::File::from_std(std_file);
         let write_result: Result<(), ApiError> = async {
-            while let Some(chunk) = field.chunk().await.map_err(|_| ApiError::bad("failed to read upload"))? {
+            while let Some(chunk) = field
+                .chunk()
+                .await
+                .map_err(|_| ApiError::bad("failed to read upload"))?
+            {
                 request_total = request_total.saturating_add(chunk.len() as u64);
                 if request_total > MAX_PUBLIC_UPLOAD_BYTES {
                     return Err(ApiError::bad("upload exceeds 256 MB link limit"));
@@ -377,7 +409,10 @@ pub async fn public_link_upload(
 
 // --- Activity Log ---
 
-pub async fn list_activity(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn list_activity(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let body = state.with_conn(|conn| {
         let mut stmt = conn
@@ -409,7 +444,10 @@ pub async fn list_activity(State(state): State<AppState>, headers: HeaderMap) ->
 
 // --- Multi-user management ---
 
-pub async fn list_users(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn list_users(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let body = state.with_conn(|conn| {
         let mut stmt = conn
@@ -481,13 +519,18 @@ pub async fn delete_user(
         return Err(ApiError::bad("cannot delete your own account"));
     }
     state.with_conn(|conn| {
-        let total: i64 = conn.query_row("SELECT count(*) FROM users", [], |r| r.get(0)).map_err(db_err)?;
+        let total: i64 = conn
+            .query_row("SELECT count(*) FROM users", [], |r| r.get(0))
+            .map_err(db_err)?;
         if total <= 1 {
             return Err(ApiError::bad("cannot delete the last account"));
         }
         let tx = conn.unchecked_transaction().map_err(db_err)?;
-        tx.execute("DELETE FROM sessions WHERE user_id = ?1", params![id]).map_err(db_err)?;
-        let n = tx.execute("DELETE FROM users WHERE id = ?1", params![id]).map_err(db_err)?;
+        tx.execute("DELETE FROM sessions WHERE user_id = ?1", params![id])
+            .map_err(db_err)?;
+        let n = tx
+            .execute("DELETE FROM users WHERE id = ?1", params![id])
+            .map_err(db_err)?;
         if n == 0 {
             return Err(ApiError::not_found("user not found"));
         }

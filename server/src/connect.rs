@@ -25,7 +25,9 @@ pub struct BrowseQuery {
 
 fn require_auth_or_setup(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
     let setup_required = state.with_conn(|conn| {
-        let count: i64 = conn.query_row("SELECT count(*) FROM users", [], |r| r.get(0)).map_err(db_err)?;
+        let count: i64 = conn
+            .query_row("SELECT count(*) FROM users", [], |r| r.get(0))
+            .map_err(db_err)?;
         Ok(count == 0)
     })?;
     if setup_required {
@@ -34,7 +36,6 @@ fn require_auth_or_setup(state: &AppState, headers: &HeaderMap) -> Result<(), Ap
     // The host's folder tree is only for the person adding shares.
     let user = auth::require(state, headers)?;
     crate::sharing::require_admin(state, user.id)
-
 }
 
 /// Host directory browser for picking share paths without typing raw paths.
@@ -52,11 +53,13 @@ pub async fn browse(
             .filter(|d| d.online)
             .map(|d| json!({ "name": format!("{} ({})", d.name, d.path), "path": d.path, "kind": d.kind }))
             .collect();
-        return Ok(Json(json!({ "path": "", "parent": null, "entries": roots })));
+        return Ok(Json(
+            json!({ "path": "", "parent": null, "entries": roots }),
+        ));
     }
 
-    let canon = dunce::canonicalize(Path::new(raw))
-        .map_err(|_| ApiError::not_found("folder not found"))?;
+    let canon =
+        dunce::canonicalize(Path::new(raw)).map_err(|_| ApiError::not_found("folder not found"))?;
     if !canon.is_dir() {
         return Err(ApiError::bad("path is not a folder"));
     }
@@ -66,7 +69,10 @@ pub async fn browse(
     let rd = fs::read_dir(&canon).map_err(|_| ApiError::forbidden("cannot read folder"))?;
     for item in rd.flatten() {
         let name = item.file_name().to_string_lossy().to_string();
-        if name == paths::TRASH_DIR || name.starts_with('$') || name.eq_ignore_ascii_case("System Volume Information") {
+        if name == paths::TRASH_DIR
+            || name.starts_with('$')
+            || name.eq_ignore_ascii_case("System Volume Information")
+        {
             continue;
         }
         let Ok(ft) = item.file_type() else { continue };
@@ -94,7 +100,9 @@ pub async fn browse(
 pub async fn healthz(State(state): State<AppState>) -> Json<Value> {
     let db_ok = state
         .with_conn(|conn| {
-            let _: i64 = conn.query_row("SELECT 1", [], |r| r.get(0)).map_err(db_err)?;
+            let _: i64 = conn
+                .query_row("SELECT 1", [], |r| r.get(0))
+                .map_err(db_err)?;
             Ok(())
         })
         .is_ok();
@@ -106,16 +114,29 @@ pub async fn healthz(State(state): State<AppState>) -> Json<Value> {
 }
 
 /// Authenticated runtime diagnostics for developers and operators.
-pub async fn system_info(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn system_info(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     let user = auth::require(&state, &headers)?;
     let (shares, users, indexed, trash_items) = state.with_conn(|conn| {
-        let shares: i64 = conn.query_row("SELECT count(*) FROM shares", [], |r| r.get(0)).map_err(db_err)?;
-        let users: i64 = conn.query_row("SELECT count(*) FROM users", [], |r| r.get(0)).map_err(db_err)?;
-        let indexed: i64 = conn.query_row("SELECT count(*) FROM file_index", [], |r| r.get(0)).map_err(db_err)?;
-        let trash_items: i64 = conn.query_row("SELECT count(*) FROM trash_items", [], |r| r.get(0)).map_err(db_err)?;
+        let shares: i64 = conn
+            .query_row("SELECT count(*) FROM shares", [], |r| r.get(0))
+            .map_err(db_err)?;
+        let users: i64 = conn
+            .query_row("SELECT count(*) FROM users", [], |r| r.get(0))
+            .map_err(db_err)?;
+        let indexed: i64 = conn
+            .query_row("SELECT count(*) FROM file_index", [], |r| r.get(0))
+            .map_err(db_err)?;
+        let trash_items: i64 = conn
+            .query_row("SELECT count(*) FROM trash_items", [], |r| r.get(0))
+            .map_err(db_err)?;
         Ok((shares, users, indexed, trash_items))
     })?;
-    let db_bytes = fs::metadata(state.data_dir.join("hearth.db")).map(|m| m.len()).unwrap_or(0);
+    let db_bytes = fs::metadata(state.data_dir.join("hearth.db"))
+        .map(|m| m.len())
+        .unwrap_or(0);
     let mut info = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS,
@@ -192,7 +213,9 @@ fn public_url() -> Option<String> {
     }
     let parsed = parse_public_url(raw);
     if parsed.is_none() && !PUBLIC_URL_WARNED.swap(true, Ordering::Relaxed) {
-        tracing::warn!("ignoring POCKET_NAS_PUBLIC_URL: expected an http:// or https:// URL with a host");
+        tracing::warn!(
+            "ignoring POCKET_NAS_PUBLIC_URL: expected an http:// or https:// URL with a host"
+        );
     }
     parsed
 }
@@ -237,7 +260,8 @@ fn remote_warnings(public_url: Option<&str>, trust_proxy: bool, bind: &str) -> V
     let mut warnings = Vec::new();
     if public_url.is_some() {
         if !trust_proxy {
-            warnings.push("Set POCKET_NAS_TRUST_PROXY=1 so login lockout sees real client addresses");
+            warnings
+                .push("Set POCKET_NAS_TRUST_PROXY=1 so login lockout sees real client addresses");
         }
         if binds_all_interfaces(bind) {
             warnings.push("Bind to 127.0.0.1 so only your tunnel can reach the server");
@@ -268,7 +292,10 @@ pub(crate) fn primary_url(port: u16) -> String {
     format_primary_url(detect_lan_ip().as_deref(), port)
 }
 
-pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn info(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let port = server_port();
     let lan_ip = detect_lan_ip();
@@ -281,7 +308,11 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
     let tunnel_url = state.tunnel.public_url();
     let public_url = configured_public_url.clone().or(tunnel_url);
     // The built-in tunnel needs no environment setup, so only a configured address warns.
-    let warnings = remote_warnings(configured_public_url.as_deref(), state.trust_proxy, &bind_address());
+    let warnings = remote_warnings(
+        configured_public_url.as_deref(),
+        state.trust_proxy,
+        &bind_address(),
+    );
     let primary_url = format_primary_url(lan_ip.as_deref(), port);
     let share_count = state.with_conn(|conn| Ok(db::list_shares(conn)?.len()))?;
 
@@ -310,7 +341,11 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
         }));
     }
     if let Some(url) = &public_url {
-        let label = if configured_public_url.is_some() { "Public address" } else { "Public link (Cloudflare tunnel)" };
+        let label = if configured_public_url.is_some() {
+            "Public address"
+        } else {
+            "Public link (Cloudflare tunnel)"
+        };
         urls.push(json!({
             "label": label,
             "kind": "public",
@@ -345,7 +380,10 @@ mod primary_url_tests {
 
     #[test]
     fn prefers_the_lan_address() {
-        assert_eq!(format_primary_url(Some("192.168.1.20"), 8787), "http://192.168.1.20:8787");
+        assert_eq!(
+            format_primary_url(Some("192.168.1.20"), 8787),
+            "http://192.168.1.20:8787"
+        );
     }
 
     #[test]
