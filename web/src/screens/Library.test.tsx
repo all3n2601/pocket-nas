@@ -12,6 +12,9 @@ vi.mock("../api", async (orig) => ({
   getBackupLibrary: vi.fn(),
   getBackupSettings: vi.fn(),
   getCapabilities: vi.fn(),
+  startConvert: vi.fn(),
+  getConvertStatus: vi.fn(),
+  cancelConvert: vi.fn(),
   postLogout: vi.fn(),
 }));
 
@@ -19,6 +22,7 @@ const getShares = vi.mocked(api.getShares);
 const getBackupLibrary = vi.mocked(api.getBackupLibrary);
 const getBackupSettings = vi.mocked(api.getBackupSettings);
 const getCapabilities = vi.mocked(api.getCapabilities);
+const startConvert = vi.mocked(api.startConvert);
 
 function asset(filename: string, taken_at: string, extra: Partial<BackupAsset> = {}): BackupAsset {
   return {
@@ -128,18 +132,19 @@ describe("Library", () => {
   });
 
   it("opens an MKV from the converted stream when transcoding is available", async () => {
+    startConvert.mockResolvedValue({ state: "ready", percent: 100, eta_seconds: 0, error: null });
     getCapabilities.mockResolvedValue({ video_transcoding: true });
     getBackupLibrary.mockResolvedValue({ items: [asset("clip.mkv", "2026-03-05T12:00:00Z")] });
     render(<Library onLogout={() => {}} />);
     await userEvent.click(await screen.findByRole("button", { name: "Open clip.mkv" }));
     const dialog = await screen.findByRole("dialog", { name: "clip.mkv" });
-    const video = dialog.querySelector("video");
-    expect(video).not.toBeNull();
-    expect(video!.getAttribute("src")).toBe(api.convertedStreamUrl(7, "Camera/Pixel/clip.mkv"));
-    expect(screen.getByRole("status")).toHaveTextContent("Converting video…");
+    await waitFor(() => expect(startConvert).toHaveBeenCalledWith(7, "Camera/Pixel/clip.mkv"));
+    await waitFor(() => expect(dialog.querySelector("video")).not.toBeNull());
+    expect(dialog.querySelector("video")!.getAttribute("src")).toBe(api.convertedStreamUrl(7, "Camera/Pixel/clip.mkv"));
   });
 
   it("retries a backup video with the converted stream after a direct failure", async () => {
+    startConvert.mockResolvedValue({ state: "ready", percent: 100, eta_seconds: 0, error: null });
     getCapabilities.mockResolvedValue({ video_transcoding: true });
     getBackupLibrary.mockResolvedValue({ items: [asset("clip.mp4", "2026-03-05T12:00:00Z")] });
     render(<Library onLogout={() => {}} />);
@@ -148,7 +153,10 @@ describe("Library", () => {
     const direct = dialog.querySelector("video") as HTMLVideoElement;
     expect(direct.getAttribute("src")).toContain("/download?");
     fireEvent.error(direct);
-    const converted = dialog.querySelector("video") as HTMLVideoElement;
-    expect(converted.getAttribute("src")).toBe(api.convertedStreamUrl(7, "Camera/Pixel/clip.mp4"));
+    await waitFor(() => expect(startConvert).toHaveBeenCalledWith(7, "Camera/Pixel/clip.mp4"));
+    await waitFor(() => {
+      const converted = dialog.querySelector("video") as HTMLVideoElement;
+      expect(converted.getAttribute("src")).toBe(api.convertedStreamUrl(7, "Camera/Pixel/clip.mp4"));
+    });
   });
 });

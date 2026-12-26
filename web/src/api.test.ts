@@ -5,7 +5,10 @@ import {
   deleteTrashItem,
   emptyTrash,
   getBackupDevices,
+  cancelConvert,
   getCapabilities,
+  getConvertStatus,
+  startConvert,
   getSessions,
   getTrash,
   getTunnel,
@@ -163,5 +166,21 @@ describe("api", () => {
     const err = await startTunnel().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiException);
     expect((err as ApiException).status).toBe(403);
+  });
+
+  it("talks to the convert routes with the path in the query", async () => {
+    const converting = { state: "converting", percent: 12, eta_seconds: 40, error: null };
+    fetchMock.mockResolvedValue(reply(200, converting));
+    expect(await getConvertStatus(2, "Movies/a b.mkv")).toEqual(converting);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/shares/2/convert-status?path=Movies%2Fa+b.mkv");
+
+    fetchMock.mockResolvedValue(reply(202, converting));
+    await startConvert(2, "Movies/a b.mkv");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/shares/2/convert?path=Movies%2Fa+b.mkv");
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "POST", credentials: "include" });
+
+    fetchMock.mockResolvedValue(reply(200, { state: "idle", percent: null, eta_seconds: null, error: null }));
+    await cancelConvert(2, "Movies/a b.mkv", { keepalive: true });
+    expect(fetchMock.mock.calls[2][1]).toMatchObject({ method: "DELETE", keepalive: true });
   });
 });
