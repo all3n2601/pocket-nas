@@ -28,6 +28,16 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
 
+  api-docs:
+    name: API.md lists every route
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-api-docs.mjs
+
   web:
     name: Web (type-check, build, unit tests)
     runs-on: ubuntu-latest
