@@ -223,10 +223,6 @@ void main() {
             'mdns': 'macbox.local',
             'lan_ip': '192.168.1.20',
             'tailscale': {'installed': false, 'ip': null, 'url': null},
-            'webdav': {
-              'enabled': true,
-              'url': 'http://192.168.1.20:8787/webdav/'
-            },
             'shares': 0,
             'urls': [
               {

@@ -34,7 +34,6 @@ function info(over: Partial<ConnectInfo> = {}): ConnectInfo {
     mdns: "nasbox.local",
     lan_ip: "192.168.1.10",
     tailscale: { installed: false, ip: null, url: null },
-    webdav: { enabled: true, url: "http://192.168.1.10:8787/webdav" },
     shares: 1,
     urls: [],
     tunnel: tunnel(),

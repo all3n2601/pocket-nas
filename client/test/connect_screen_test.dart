@@ -15,7 +15,6 @@ Map<String, Object?> connectJson() => {
         'ip': '100.64.0.2',
         'url': 'http://100.64.0.2:8787',
       },
-      'webdav': {'enabled': true, 'url': 'http://192.168.1.20:8787/webdav/'},
       'shares': 2,
       'urls': [
         {
@@ -127,7 +126,8 @@ void main() {
     expect(find.textContaining('Server 1.2.3'), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pumpAndSettle();
-    expect(find.text('http://192.168.1.20:8787/webdav/'), findsOneWidget);
+    // The server does not serve WebDAV, so the screen must not offer it.
+    expect(find.textContaining('WebDAV'), findsNothing);
   });
 
   testWidgets('copy buttons copy the primary and per-route addresses',

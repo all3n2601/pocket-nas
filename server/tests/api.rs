@@ -3399,6 +3399,9 @@ async fn system_health_and_connect_info() {
     let connect = get_json(&server, "/api/v1/system/connect").await;
     assert!(connect["primary_url"].as_str().unwrap().starts_with("http://"));
     assert!(!connect["urls"].as_array().unwrap().is_empty());
+    // The server does not serve WebDAV, so it must not advertise an address for it.
+    assert!(connect.get("webdav").is_none());
+    assert!(!connect.to_string().contains("webdav"));
 
     let healthz = reqwest::get(format!("{}/healthz", server.base)).await.unwrap();
     assert_eq!(healthz.status(), 200);

@@ -1,5 +1,5 @@
-//! Easy reach & discovery: LAN IP detection, hostname/mDNS `.local`, Tailscale detection,
-//! and WebDAV connection instructions.
+//! Easy reach & discovery: LAN IP detection, hostname/mDNS `.local`, Tailscale detection
+//! and remote-access (public address, tunnel) info.
 
 use std::fs;
 use std::net::{IpAddr, UdpSocket};
@@ -334,10 +334,6 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
         "tunnel": tunnel_value,
         "trust_proxy": state.trust_proxy,
         "remote_warnings": warnings,
-        "webdav": {
-            "enabled": true,
-            "url": format!("{primary_url}/webdav/"),
-        },
         "shares": share_count,
         "urls": urls,
     })))

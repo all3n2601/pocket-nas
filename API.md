@@ -1403,7 +1403,7 @@ A folder picker for the host's own file system, so an admin can choose a share p
 
 ### `GET /api/v1/system/connect`
 
-Requires a session (`401` otherwise). Lists ways to reach the server: `primary_url`, `port`, `hostname`, `mdns` (`<hostname>.local`), `lan_ip` (or `null`), `shares` (how many), `urls` (a list of `{ label, kind, url }`, where `kind` is `local`, `lan`, `mdns`, `tailscale` or `public`) and `webdav` (`{ "enabled": true, "url": "<primary_url>/webdav/" }`; this is only a suggested address, the server does not serve WebDAV itself yet, so clients must not rely on it). Remote access adds:
+Requires a session (`401` otherwise). Lists ways to reach the server: `primary_url`, `port`, `hostname`, `mdns` (`<hostname>.local`), `lan_ip` (or `null`), `shares` (how many), `urls` (a list of `{ label, kind, url }`, where `kind` is `local`, `lan`, `mdns`, `tailscale` or `public`). The server does not serve WebDAV, and the old `webdav` object that suggested an address for it has been removed. Remote access adds:
 
 ```json
 {

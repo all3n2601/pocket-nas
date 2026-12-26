@@ -309,7 +309,6 @@ export interface ConnectInfo {
   mdns: string;
   lan_ip: string | null;
   tailscale: { installed: boolean; ip: string | null; url: string | null };
-  webdav: { enabled: boolean; url: string };
   shares: number;
   urls: ConnectUrl[];
   // Remote-access fields; absent on older servers.
