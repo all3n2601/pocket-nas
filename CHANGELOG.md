@@ -2,7 +2,7 @@
 
 All notable changes to Pocket NAS are recorded here.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Pocket NAS has not had a tagged release yet, so everything so far is under **Unreleased**. Once releases begin, they will follow [Semantic Versioning](https://semver.org).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follow [Semantic Versioning](https://semver.org). The rules for choosing the next number are in [RELEASING.md](RELEASING.md#versioning).
 
 ## How to update this file
 
@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - When a release is cut, rename **Unreleased** to the version and date, and start a new empty **Unreleased** above it.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-26
+
+First release.
 
 ### Added
 
@@ -34,7 +38,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Agent access (MCP): an opt-in endpoint so AI agents such as Claude Code, Claude Desktop and Cursor can search, read and tidy files. Off by default. Each agent gets its own token, limited to the folders you pick and read-only unless you choose otherwise. Changes go through the usual path checks, deletes go to the trash and every change is in the activity log. See [docs/mcp.md](docs/mcp.md).
 - Static marketing site in `site/`.
 - One-command demo kit: `scripts/demo.sh` (macOS and Linux) and `scripts/demo.ps1` (Windows) start a throwaway demo with generated sample files and a ready-made account, and `--reset` wipes it. Includes a presenter's guide in `docs/demo.md`.
-- Release workflow: pushing a `v*` tag builds and publishes the server for Windows, macOS and Linux, a Windows installer, Android APK and AAB, an iOS IPA and a macOS DMG, with `SHA256SUMS`. Files are unsigned (and named so) until signing secrets are added.
+- Release workflow: pushing a `v*` tag builds and publishes the server for Windows, macOS and Linux, a Windows installer, Android APK and AAB, an iOS IPA and a macOS DMG, with `SHA256SUMS`. The Android, iOS and macOS files are signed with the maintainer's keys, and the macOS app is notarized. The Windows files are not code-signed.
 - Windows installer with a Start menu entry, an optional "start when I sign in" setting and an optional private-network firewall rule. Uninstalling never deletes your data.
 - Downloads guide that explains which file to pick and the unsigned-app warnings on Windows, macOS and iPhone.
 - Tray icon (Windows) and menu bar icon (macOS) with the address, Open Pocket NAS, Copy address, Open data folder, Start when I sign in and Quit. Turn it off with `--no-tray` or `POCKET_NAS_TRAY=0`. Linux is unchanged.
@@ -73,3 +77,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Home no longer lists the same disk twice. On a Mac the boot volume and its data volume were shown as two disks and their free space was added up twice; each volume now appears once, and the same goes for Linux disks mounted in several places.
 - `pocket-nas-server --restore-db` now refuses, with a clear message and a non-zero exit, while a server is running on the same data folder. It never opens the browser or shows the tray icon.
 - The sample files folder works together with the data-folder protection: it can be opened, searched and written through its share, and the rest of the data folder stays out of reach.
+
+[Unreleased]: https://github.com/all3n2601/pocket-nas/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/all3n2601/pocket-nas/releases/tag/v0.1.0

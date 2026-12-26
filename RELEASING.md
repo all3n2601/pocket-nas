@@ -2,13 +2,67 @@
 
 No keys, keystores, passwords, API keys, or real Apple team IDs belong in this repo. Values shown as `CHANGE_ME`, `YOUR_TEAM_ID`, or `/path/to/...` are placeholders; keep the real files local and gitignored.
 
+## Versioning
+
+Pocket NAS uses [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`, for example `0.3.2`. The tag is the only source of the number (see below), so choosing it is a human decision made when you tag.
+
+### What counts as "the public interface"
+
+Anything a person, an app or a script depends on:
+
+- The HTTP API in [`server/API.md`](server/API.md), including what the web UI and the Flutter app call.
+- The data folder: the database, the share and trash layout, and the `POCKET_NAS_*` settings and command-line flags.
+- What an upgrade does to an existing install. The database upgrades itself in numbered steps and **cannot be downgraded**: an older server refuses a database written by a newer one.
+
+### Which number to raise
+
+| Raise | When | Examples |
+|---|---|---|
+| **PATCH** `0.1.0` to `0.1.1` | Bug fixes and security fixes. No new features, nothing a user has to do. Safe to install over the last release | A crash, a wrong size shown, a hardened path check, a typo in the UI |
+| **MINOR** `0.1.1` to `0.2.0` | New features or visible improvements that keep everything that worked working. Adding an API endpoint or an optional field. A database upgrade step is fine, since it runs by itself | A new screen, a new setting, a new file type preview, a new download |
+| **MAJOR** `0.x` to `1.0.0`, then `1.x` to `2.0.0` | Something that can break an existing install or client, or that needs the owner to act. Removing or changing an API endpoint or field. Renaming or removing a setting. Changing the data folder layout. Dropping a platform. An upgrade that cannot be rolled back and needs a manual step | Removing `/api/v1/...`, a new required setting, moving the data folder |
+
+When a change fits two rows, use the higher one. When unsure, go higher, since nobody minds a minor number.
+
+### Before 1.0.0
+
+While the number starts with `0`, the project is young and the interface may still change. The usual convention applies: **MINOR is allowed to break things** (`0.2.0` can change what `0.1.x` did), and PATCH never does. Say so under **Changed** or **Removed** in the changelog, in plain words, with what the owner must do.
+
+`1.0.0` is a promise. Cut it when:
+
+- You would be happy for someone who is not a developer to install it, run it for a year and upgrade it without help.
+- The API in `server/API.md` and the data folder layout are ones you are willing to keep stable.
+- Upgrades from every earlier release have been tried on a copy of real data.
+- Windows has code signing, or the warning is explained clearly enough that you accept it.
+
+After `1.0.0`, MAJOR is only for a break, and a break needs a migration note in the changelog.
+
+### Pre-releases
+
+Use `-rc.N` (`v0.2.0-rc.1`) for a build you want people to try before it is final. It is published as a GitHub pre-release, so it is not "latest". Fix problems with `-rc.2`, and when it is good, tag the **same commit** as the final version (`v0.2.0`). Do not use pre-release tags for hotfixes.
+
+### Rules for tags
+
+- A tag is never moved or reused. If a release is wrong, ship the next patch (`v0.1.1`). Delete a release only if it is dangerous, and say why in the next one.
+- Tag only a commit on `main` that passed CI, and only after the changelog has been renamed (step 1 below).
+- Version numbers go up. `v0.10.0` is newer than `v0.9.0`.
+- Android and iOS need an always-increasing build number for stores. The workflow uses the run number, so you do not manage it.
+- Security fixes: release a patch for the newest version and say what was fixed in **Security**. Older releases are not patched while the project is `0.x`.
+
+### Choosing the number, step by step
+
+1. Read **Unreleased** in the changelog.
+2. Anything under **Removed**, or a **Changed** entry that needs the owner to act: raise MAJOR (or MINOR while still `0.x`).
+3. Else anything under **Added**: raise MINOR.
+4. Else, only **Fixed** or **Security**: raise PATCH.
+
 ## Automated release (recommended)
 
 One tag builds every download and publishes a GitHub Release. The workflow is [`.github/workflows/release.yml`](.github/workflows/release.yml).
 
 ### Cut a release
 
-1. Make sure `main` is green in [CI](.github/workflows/ci.yml), and that [`CHANGELOG.md`](CHANGELOG.md) has the **Unreleased** section ready. Rename it to the version and date.
+1. Make sure `main` is green in [CI](.github/workflows/ci.yml), and that [`CHANGELOG.md`](CHANGELOG.md) has the **Unreleased** section ready. Rename it to the version and date, add a new empty **Unreleased** above it, and update the links at the bottom. Pick the number with [Versioning](#versioning).
 2. Tag the commit and push the tag:
 
    ```bash
