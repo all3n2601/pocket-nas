@@ -223,10 +223,19 @@ fn blocked_ip(ip: std::net::IpAddr) -> Option<&'static str> {
         std::net::IpAddr::V6(v6) => v6.to_ipv4_mapped().map(std::net::IpAddr::V4).unwrap_or(ip),
         other => other,
     };
+    // Link-local covers the AWS/GCP/Azure/DigitalOcean metadata address 169.254.169.254. The rest
+    // are metadata endpoints that are not link-local: AWS IPv6, Alibaba, Azure's wire server and
+    // Oracle.
+    const METADATA_V4: [[u8; 4]; 3] = [[100, 100, 100, 200], [168, 63, 129, 16], [192, 0, 0, 192]];
     let bad = match ip {
-        std::net::IpAddr::V4(v4) => v4.is_link_local() || v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast(),
+        std::net::IpAddr::V4(v4) => {
+            v4.is_link_local() || v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast() || METADATA_V4.contains(&v4.octets())
+        }
         std::net::IpAddr::V6(v6) => {
-            v6.is_unspecified() || v6.is_multicast() || (v6.segments()[0] & 0xffc0) == 0xfe80
+            v6.is_unspecified()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+                || v6 == std::net::Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254)
         }
     };
     bad.then_some("base URL points at a link-local or otherwise unusable address")
@@ -374,12 +383,14 @@ pub async fn chat(
         let model = get_setting(conn, SETTING_MODEL).unwrap_or_else(|| "gpt-4o-mini".to_string());
         let base_url = get_setting(conn, SETTING_BASE_URL).unwrap_or_default();
         let mut enc_key = get_setting(conn, SETTING_API_KEY).unwrap_or_default();
-        // A key is only ever sent to the provider and base URL it was saved for. Keys saved
-        // before bindings existed have none and are used as before.
-        if let Some(bound) = get_setting(conn, SETTING_KEY_BINDING).filter(|b| !b.is_empty()) {
-            if bound != key_binding(&provider, &base_url) {
-                enc_key.clear();
-            }
+        // A key is only ever sent to the provider and base URL it was saved for. A key saved
+        // before bindings existed has none: the fixed-endpoint providers cannot send it anywhere
+        // new, but for a `compatible` base URL it could have been redirected before this check
+        // existed, so it is not used until an admin saves it again.
+        match get_setting(conn, SETTING_KEY_BINDING).filter(|b| !b.is_empty()) {
+            Some(bound) if bound != key_binding(&provider, &base_url) => enc_key.clear(),
+            None if provider == "compatible" && !base_url.is_empty() => enc_key.clear(),
+            _ => {}
         }
         let allowed = allowed_share_ids(conn);
         let matches = search_index_context(conn, &prompt, &allowed);
@@ -439,25 +450,33 @@ pub async fn chat(
     }
 }
 
-/// Re-checks the saved base URL right before use, including what its host name resolves to, so a
-/// name that now points at a link-local address (or a URL saved before these checks) is refused.
-async fn ensure_host_resolves_safely(base_url: &str) -> Result<(), String> {
+/// Re-checks the saved base URL right before use. A host name is resolved once here: a failed or
+/// empty lookup is refused, every address must be allowed, and the client is pinned to exactly
+/// those addresses so the name cannot resolve somewhere else between this check and the request
+/// (DNS rebinding). Returns the pinned `(host, addresses)` for a name, `None` for an IP literal.
+async fn resolve_base_url(base_url: &str) -> Result<Option<(String, Vec<std::net::SocketAddr>)>, String> {
     if let Some(problem) = base_url_problem(base_url) {
         return Err(problem.to_string());
     }
     let Ok(url) = reqwest::Url::parse(base_url) else { return Err("invalid base URL".to_string()) };
     let host = url.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']').to_string();
-    if !host.is_empty() && host.parse::<std::net::IpAddr>().is_err() {
-        let port = url.port_or_known_default().unwrap_or(80);
-        if let Ok(addrs) = tokio::net::lookup_host((host.as_str(), port)).await {
-            for addr in addrs {
-                if let Some(problem) = blocked_ip(addr.ip()) {
-                    return Err(problem.to_string());
-                }
-            }
+    if host.is_empty() || host.parse::<std::net::IpAddr>().is_ok() {
+        return Ok(None);
+    }
+    let port = url.port_or_known_default().unwrap_or(80);
+    let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+        .await
+        .map_err(|_| "could not resolve the base URL host".to_string())?
+        .collect();
+    if addrs.is_empty() {
+        return Err("could not resolve the base URL host".to_string());
+    }
+    for addr in &addrs {
+        if let Some(problem) = blocked_ip(addr.ip()) {
+            return Err(problem.to_string());
         }
     }
-    Ok(())
+    Ok(Some((host, addrs)))
 }
 
 async fn call_provider(
@@ -470,14 +489,17 @@ async fn call_provider(
 ) -> Result<String, String> {
     // Never follow redirects: a provider (or whatever sits at a base URL) must not be able to
     // bounce the request, or the key, to another address.
-    let client = reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| e.to_string())?;
+        .redirect(reqwest::redirect::Policy::none());
     if provider == "compatible" && !base_url.trim().is_empty() {
-        ensure_host_resolves_safely(base_url.trim()).await?;
+        // A proxy named in the environment would resolve the host itself and skip the pinning.
+        builder = builder.no_proxy();
+        if let Some((host, addrs)) = resolve_base_url(base_url.trim()).await? {
+            builder = builder.resolve_to_addrs(&host, &addrs);
+        }
     }
+    let client = builder.build().map_err(|e| e.to_string())?;
 
     match provider {
         "anthropic" => {
@@ -678,4 +700,39 @@ pub async fn undo_batch(
     })?;
     state.index_touch();
     Ok(Json(json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metadata_and_link_local_addresses_are_refused() {
+        for bad in [
+            "http://169.254.169.254/",
+            "http://169.254.0.5:8080/",
+            "http://[fe80::1]/",
+            "http://[::ffff:169.254.169.254]/",
+            "http://100.100.100.200/",
+            "http://168.63.129.16/",
+            "http://192.0.0.192/",
+            "http://[fd00:ec2::254]/",
+            "http://0.0.0.0/",
+            "http://metadata.google.internal./",
+            "http://user@example.com/",
+            "gopher://example.com/",
+        ] {
+            assert!(base_url_problem(bad).is_some(), "{bad}");
+        }
+        for good in ["http://127.0.0.1:11434/v1", "http://192.168.1.2:1234", "http://[::1]:11434", "https://api.example.com/v1", "http://10.0.0.5"] {
+            assert!(base_url_problem(good).is_none(), "{good}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_name_that_does_not_resolve_is_refused() {
+        assert!(resolve_base_url("http://this-name-does-not-exist.invalid/v1").await.is_err());
+        // An IP literal needs no lookup.
+        assert!(matches!(resolve_base_url("http://127.0.0.1:1/v1").await, Ok(None)));
+    }
 }

@@ -121,6 +121,7 @@ fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState
     std::fs::create_dir_all(data_dir.join("uploads")).unwrap_or_else(|err| {
         panic!("create data directory {}: {err}", data_dir.display());
     });
+    paths::protect_data_dir(&data_dir);
     let db_path = resolve_database_file(&data_dir);
     let conn = db::open(db_path).unwrap_or_else(|err| {
         panic!("open database: {}", err.message);

@@ -376,3 +376,68 @@ async fn a_share_cannot_expose_the_servers_data_folder() {
     assert_eq!(post(server.data.join("uploads")).await.status(), 400);
     assert_eq!(post(dir.path().to_path_buf()).await.status(), 400);
 }
+
+#[tokio::test]
+async fn a_compatible_key_without_a_binding_is_not_sent_and_names_are_pinned() {
+    let (_dir, server) = fresh().await;
+    let seen = Recorded::default();
+    let model = mock_model(seen.clone(), None).await;
+    // The mock listens on 127.0.0.1; reach it by name so the pinned-resolution path runs.
+    let by_name = model.replace("127.0.0.1", "localhost");
+    let saved = put_ai(
+        &server.client,
+        &server,
+        json!({ "provider": "compatible", "base_url": format!("{by_name}/v1"), "api_key": "sk-legacy", "allowed_share_ids": [1] }),
+    )
+    .await;
+    assert_eq!(saved.status(), 200);
+    let chat = || async {
+        let r = server.client.post(format!("{}/api/v1/ai/chat", server.base)).json(&json!({ "prompt": "hello there" })).send().await.unwrap();
+        r.json::<Value>().await.unwrap()
+    };
+    assert_eq!(chat().await["reply"], "mock reply");
+    assert_eq!(seen.0.lock().unwrap().as_slice(), ["Bearer sk-legacy"]);
+
+    // A database from before bindings existed has a key and no binding row.
+    let db = rusqlite::Connection::open(server.data.join("hearth.db")).unwrap();
+    db.execute("DELETE FROM settings WHERE key = 'ai_api_key_binding'", []).unwrap();
+    assert_eq!(chat().await["reply"], "mock reply");
+    let log = seen.0.lock().unwrap().clone();
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[1], "", "an unbound key must not be sent to a compatible base URL");
+}
+
+#[tokio::test]
+async fn an_old_share_that_contains_the_data_folder_cannot_reach_the_database() {
+    // Shares made before the data-folder check can still overlap it. Simulate one straight in
+    // the database, then try to read the account database and key file through it.
+    let (dir, server) = fresh().await;
+    put_ai(&server.client, &server, json!({ "provider": "openai", "api_key": "sk-x" })).await;
+    let db = rusqlite::Connection::open(server.data.join("hearth.db")).unwrap();
+    db.execute(
+        "INSERT INTO shares (name, path, writable, created_at) VALUES ('Old', ?1, 1, '2026-01-01T00:00:00Z')",
+        [dir.path().to_string_lossy().to_string()],
+    )
+    .unwrap();
+    let id = db.last_insert_rowid();
+    for file in ["data/hearth.db", "data/.hearth-ai-key", "data/HEARTH.DB"] {
+        let r = server
+            .client
+            .get(format!("{}/api/v1/shares/{id}/download", server.base))
+            .query(&[("path", file)])
+            .send()
+            .await
+            .unwrap();
+        assert!(r.status() == 400 || r.status() == 404, "{file} must not be readable, got {}", r.status());
+    }
+    // Ordinary files elsewhere in that share still work.
+    std::fs::write(dir.path().join("share").join("ok.txt"), b"fine").unwrap();
+    let r = server
+        .client
+        .get(format!("{}/api/v1/shares/{id}/download", server.base))
+        .query(&[("path", "share/ok.txt")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+}

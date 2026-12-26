@@ -60,6 +60,34 @@ fn components_eq(a: Component<'_>, b: Component<'_>) -> bool {
     }
 }
 
+/// Data folders of the servers running in this process. A share made before the data-folder
+/// check existed may still contain one; the files in it that hold secrets stay out of reach.
+static DATA_DIRS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Names inside a data folder that no share path may reach: the account database (password
+/// hashes, with its journal files) and the assistant key file.
+const PRIVATE_DATA_FILES: [&str; 7] =
+    ["hearth.db", "hearth.db-wal", "hearth.db-shm", "nas.db", "nas.db-wal", "nas.db-shm", ".hearth-ai-key"];
+
+/// Registers the server's data folder so [`resolve_in_share`] refuses its private files.
+pub fn protect_data_dir(data_dir: &Path) {
+    if let Ok(canon) = dunce::canonicalize(data_dir) {
+        let mut dirs = DATA_DIRS.lock().unwrap_or_else(|e| e.into_inner());
+        if !dirs.iter().any(|known| same_path(known, &canon)) {
+            dirs.push(canon);
+        }
+    }
+}
+
+fn is_private_data_file(path: &Path) -> bool {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return false;
+    };
+    let dirs = DATA_DIRS.lock().unwrap_or_else(|e| e.into_inner());
+    dirs.iter().any(|dir| same_path(dir, parent))
+        && PRIVATE_DATA_FILES.iter().any(|private| name.eq_ignore_ascii_case(private))
+}
+
 pub fn prepare_share_dir(path: &str) -> Result<PathBuf, ApiError> {
     if path.is_empty() || path.contains('\0') {
         return Err(ApiError::bad("invalid share path"));
@@ -190,6 +218,10 @@ pub fn resolve_in_share(share_root: &Path, rel: &str, must_exist: bool) -> Resul
     // share, a trailing dot or a short name on Windows cannot reach the trash by another name.
     if is_inside(&root.join(TRASH_DIR), &absolute) {
         return Err(ApiError::bad("reserved name"));
+    }
+
+    if is_private_data_file(&absolute) {
+        return Err(ApiError::escape());
     }
 
     let mut lexical = root.clone();
