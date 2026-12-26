@@ -138,6 +138,14 @@ export interface IndexStatus {
   scanning: boolean;
 }
 
+export interface DatabaseBackupStatus {
+  automatic_enabled: boolean;
+  keep: number;
+  last_automatic_at: string | null;
+  automatic_count: number;
+  directory: string;
+}
+
 export interface KindUsage {
   kind: string;
   files: number;

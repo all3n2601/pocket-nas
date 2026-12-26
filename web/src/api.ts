@@ -6,6 +6,7 @@ import type {
   Album,
   CleanResult,
   ConnectInfo,
+  DatabaseBackupStatus,
   DuplicateReport,
   FavoriteItem,
   FileVersion,
@@ -315,6 +316,22 @@ export function getIndexStatus(): Promise<IndexStatus> {
 
 export function rescanIndex(): Promise<IndexStatus> {
   return request<IndexStatus>("/index/rescan", { method: "POST" }).then((r) => r.data);
+}
+
+export function getDatabaseBackupStatus(): Promise<DatabaseBackupStatus> {
+  return request<DatabaseBackupStatus>("/system/backup/status").then((r) => r.data);
+}
+
+/** The database as a file (administrators only). Slow to repeat: the server allows one every 30 seconds. */
+export async function downloadDatabaseBackup(): Promise<{ blob: Blob; filename: string }> {
+  const path = "/system/backup";
+  const res = await fetch(`${API}${path}`, { credentials: "include" });
+  if (!res.ok) {
+    sessionEnded(path, res.status);
+    throw failure(res.status, await parseError(res));
+  }
+  const filename = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "pocket-nas-backup.db";
+  return { blob: await res.blob(), filename };
 }
 
 export function getStorageSummary(): Promise<StorageSummary> {

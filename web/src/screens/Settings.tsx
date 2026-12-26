@@ -6,6 +6,7 @@ import type { Share } from "../types";
 import { navigate } from "../utils";
 import { AppearancePanel } from "./settings/AppearancePanel";
 import { BackupPanel } from "./settings/BackupPanel";
+import { DatabaseBackupPanel } from "./settings/DatabaseBackupPanel";
 import { DevicesPanel } from "./settings/DevicesPanel";
 import { FoldersPanel } from "./settings/FoldersPanel";
 import { ProfileHeader } from "./settings/ProfileHeader";
@@ -77,7 +78,12 @@ export function Settings({ username, onLogout }: Props) {
           {section === "backup" && <BackupPanel shares={shares} listReady={sharesReady} onNotice={setNotice} onError={setError} />}
           {section === "devices" && <DevicesPanel />}
           {section === "appearance" && <AppearancePanel />}
-          {section === "server" && <ServerPanel />}
+          {section === "server" && (
+            <>
+              <ServerPanel />
+              <DatabaseBackupPanel />
+            </>
+          )}
         </div>
       </div>
     </AppShell>
