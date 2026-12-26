@@ -14,6 +14,34 @@ JSON uses `Content-Type: application/json`. Errors are:
 
 Timestamps are RFC3339 UTC (`2026-06-02T15:04:05Z`). Sizes and ids that are integers are JSON numbers. Paths inside a share are relative, use `/`, and have no leading slash. The share root is `""`.
 
+## Contents
+
+- [Auth](#auth) (including [cross-origin writes and security headers](#cross-origin-writes-and-security-headers))
+- [Data on disk](#data-on-disk)
+- [Objects](#objects)
+- [Setup and session](#setup-and-session)
+- [Assistant settings](#assistant-settings)
+- [Sessions and devices](#sessions-and-devices)
+- [Disks and shares](#disks-and-shares)
+- [Path jail](#path-jail)
+- [Remote access](#remote-access)
+- [Capabilities and video conversion](#capabilities-and-video-conversion)
+- [Files](#files)
+- [Resumable upload](#resumable-upload)
+- [Trash](#trash)
+- [Search and index](#search-and-index)
+- [Housekeeping](#housekeeping)
+- [Photo backup](#photo-backup)
+- [Static web UI](#static-web-ui)
+- [Server behavior](#server-behavior)
+- [Tests the server must include](#tests-the-server-must-include)
+- [Client notes](#client-notes)
+- [Database backup and restore (admin)](#database-backup-and-restore-admin)
+- [Image thumbnails](#image-thumbnails)
+- [Video conversion jobs](#video-conversion-jobs)
+- [Sample files](#sample-files)
+- [MCP (agent access)](#mcp-agent-access)
+
 ## Auth
 
 No accounts exist until setup succeeds.
@@ -36,6 +64,12 @@ Public routes (no session):
 Every other `/api/v1` route requires a session. Missing or dead session: `401` `{"error":"unauthorized"}`.
 
 Passwords: argon2 (`argon2` crate, default `Argon2` parameters). Never log passwords or tokens.
+
+### Cross-origin writes and security headers
+
+A `POST`, `PUT`, `PATCH` or `DELETE` that carries the session **cookie** and an `Origin` header is refused with `403` `{"error":"cross-origin request refused"}` unless the origin is this server's own. The `Origin` host (and port) must equal `Host`, or, behind a reverse proxy or tunnel that rewrites `Host`, an entry of `X-Forwarded-Host` (a comma separated list is accepted). A request whose `Sec-Fetch-Site` is `same-origin` is also accepted. Requests without a cookie (the phone and Mac app with a bearer token, scripts, `/mcp`) and all `GET`, `HEAD` and `OPTIONS` requests are not subject to this check. `/mcp` has its own `Origin` rule (see [MCP](#mcp-agent-access)) that follows the same host comparison.
+
+Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a restrictive `Permissions-Policy`, and `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` of `same-origin`. The web UI page also carries a `Content-Security-Policy` (own scripts only, no inline script; images and media from the server itself or `blob:`). API and `/mcp` answers carry `default-src 'none'; sandbox`, and their JSON is `Cache-Control: no-store`. See [docs/security-audit.md](docs/security-audit.md).
 
 ## Data on disk
 
@@ -343,7 +377,7 @@ Kind:
 { "name": "Media", "path": "/path/to/media", "writable": true }
 ```
 
-Same name and path rules as setup. Owner or admin only (`403` `{"error":"admin role required"}` for a member): a share exposes a folder of the host to every account. The path may not contain, or sit inside, the server's data folder (`400`). `201` share object.
+Same name and path rules as setup. Owner or admin only (`403` `{"error":"admin role required"}` for a member): a share exposes a folder of the host to every account. The path may not contain, or sit inside, the server's data folder (`400`), except for the sample files folder `<data dir>/sample-files`, which only [Sample files](#sample-files) creates. `201` share object.
 
 ### `PATCH /api/v1/shares/:id`
 
@@ -825,15 +859,15 @@ Web login and setup rely on the cookie (`credentials: "include"`). The Flutter a
 
 ## Database backup and restore (admin)
 
-This backs up Pocket NAS's own database (accounts, shares, tags, share links, activity), not the files on the shares and not the phone photo backup in "Photo backup" above. The user guide is `docs/backup-and-restore.md`.
+This backs up Pocket NAS's own database (accounts, shares, tags, activity), not the files on the shares and not the phone photo backup in "Photo backup" above. The user guide is `docs/backup-and-restore.md`.
 
 ### `GET /api/v1/system/backup`
 
 Owner or admin only (`401` signed out, `403` `{"error":"admin role required"}` for a member). Streams a consistent snapshot of the database as a SQLite file:
 
 - `200`, `Content-Type: application/vnd.sqlite3`, `Content-Disposition: attachment; filename="pocket-nas-backup-YYYYMMDD-HHMMSS.db"`, `Content-Length`, `Cache-Control: no-store`.
-- The snapshot is taken with `VACUUM INTO`, so it is consistent while the server is in use. It is **scrubbed**: the `sessions`, `uploads`, `file_index`, `file_fts` and `file_hash` tables are empty (sign-in tokens, unfinished uploads and the search and duplicate caches, which the server rebuilds), and the stored assistant API key (`ai_api_key_enc`) is blanked. The key that decrypts that value lives in `<data dir>/.hearth-ai-key`, a separate file that is never part of a download.
-- It still contains password hashes, share link tokens and the activity log. Treat the file as a secret.
+- The snapshot is taken with `VACUUM INTO`, so it is consistent while the server is in use. It is **scrubbed**: the `sessions`, `mcp_tokens`, `uploads`, `file_index`, `file_fts` and `file_hash` tables are empty (sign-in tokens, agent access tokens, unfinished uploads and the search and duplicate caches, which the server rebuilds), `share_links` is empty (a link token is the whole credential for its download), and the stored assistant API key (`ai_api_key_enc`) is blanked. The key that decrypts that value lives in `<data dir>/.hearth-ai-key`, a separate file that is never part of a download.
+- It still contains password hashes and the activity log. Treat the file as a secret. Share links and agent tokens have to be created again after a restore from a download.
 - One download runs at a time and a new one is accepted at most every 30 seconds. Otherwise `429` with a `Retry-After` header and `retry_after_seconds`.
 - The temporary copy is written to `<data dir>/backups/.download-*.tmp` and removed when the response ends, is cancelled or fails. Leftovers from a crash are removed at start-up.
 - Each download is recorded in the activity log as `db_backup_download`.
@@ -857,15 +891,15 @@ Owner or admin only. `200`:
 
 ### Automatic backups
 
-When enabled (`POCKET_NAS_BACKUP_KEEP` above `0`, default `7`), the server writes `<data dir>/backups/pocket-nas-backup-YYYYMMDDTHHMMSSZ.db` when the newest one is at least 24 hours old (checked 30 seconds after start and then hourly), and once more on a clean shutdown if the newest is older than 24 hours. Only the newest `keep` files named like that are kept; other files in the folder are never touched. These files keep the stored assistant key (they sit next to the key file) but, like downloads, hold no sessions. Folder mode `0700`, files `0600` where the platform supports it.
+When enabled (`POCKET_NAS_BACKUP_KEEP` above `0`, default `7`), the server writes `<data dir>/backups/pocket-nas-backup-YYYYMMDDTHHMMSSZ.db` when the newest one is at least 24 hours old (checked 30 seconds after start and then hourly), and once more on a clean shutdown if the newest is older than 24 hours. Only the newest `keep` files named like that are kept; other files in the folder are never touched. These files keep the stored assistant key and the share links (they sit next to the key file) but, like downloads, hold no sessions and no agent tokens. Folder mode `0700`, files `0600` where the platform supports it.
 
 ### Restore (command line, server stopped)
 
 `pocket-nas-server --restore-db <file>` replaces `<data dir>/hearth.db` and exits. It:
 
 1. copies the file next to the database and checks the copy: SQLite header, `PRAGMA integrity_check`, `user_version` not newer than this build knows, and the core tables present;
-2. refuses (exit `1`, nothing changed) while another process has the database open;
-3. empties `sessions` and `uploads` in the copy;
+2. takes the data folder's single-server lock (the one a running server holds, see `instance.rs`) and refuses (exit `1`, nothing changed, no browser is opened) while a server runs, and then refuses while any other process has the database open;
+3. empties `sessions`, `mcp_tokens` and `uploads` in the copy;
 4. moves the current database to `hearth.db.before-restore-<YYYYMMDDTHHMMSSZ>` (with its `-wal` and `-shm` files) and installs the copy.
 
 Exit codes: `0` restored, `1` refused or failed, `2` bad usage. There is no HTTP route for restore.
@@ -877,6 +911,7 @@ The database records its schema version in `PRAGMA user_version`. The server app
 ### Abandoned uploads
 
 Resumable uploads (`POST /api/v1/uploads`) that see no data for `POCKET_NAS_UPLOAD_TTL_HOURS` (default `24`) are deleted at start-up and then hourly: the row and its partial file. A client that comes back later gets `404` `upload not found` on `PATCH` or `complete` and must start the upload again. An upload that is receiving a chunk is never removed.
+
 ## Image thumbnails
 
 ### `GET /api/v1/shares/:id/thumb?path=&size=`
@@ -902,6 +937,7 @@ Errors never use `500` for a file that cannot be thumbnailed. Clients show the f
 - `413` `{"error":"image too large"}` for a source file over 64 MiB, a picture wider or taller than 20,000 pixels, or one that would need more than 384 MiB to decode.
 
 Generated thumbnails are cached under `{data_dir}/thumbs/{share id}/{key}.jpg` or `.webp`, where `key` is a SHA-256 of the share, relative path, source modified time, source size and `size`. The cache is capped at 512 MiB; least-recently-used thumbnails are evicted, and stale partial files are removed. Removing a share (`DELETE /api/v1/shares/:id`) deletes its cached thumbnails. Decoding runs off the request threads, at most two pictures at a time.
+
 ## Video conversion jobs
 
 `GET /shares/:id/stream` (see [Capabilities and video conversion](#capabilities-and-video-conversion)) still converts a video the first time it is asked for, and holds the request open until the MP4 is ready. These routes let a client start that conversion without waiting, show how far it has got, and cancel it. They are what the web UI and the app use. A client that ignores them keeps working exactly as before.
@@ -955,6 +991,7 @@ If an open `stream` request is still waiting for this file, the conversion carri
 - **Same safety as `stream`.** ffmpeg only reads the one local file, through the container demuxers listed under `stream`; the file name is never part of an option; converted files stay in the data folder, never in a share, and the cache cap and least-recently-used eviction are unchanged.
 
 A client that wants to play a video that needs conversion calls `POST convert`, polls `GET convert-status` about once a second, and loads `GET stream` when the state is `ready`. On `failed` or `unsupported` it offers the original file through `download`.
+
 ## Sample files
 
 Optional, opt-in, and never created on their own. A fresh install has no shares and no files; these routes only run when an admin asks. The files are made from code at the moment of the request: no download, no personal data, a few dozen small files well under 2 MB.
@@ -1015,6 +1052,7 @@ Because these are made-up files that can be regenerated, this is the one removal
 ### First-run setup
 
 `POST /api/v1/setup` accepts one more optional field, `"sample_files": true`. It adds the sample folder as one more share (writable) in the same step, so `shares` may then be empty. `backup.share_path` may also be an empty string to use the sample folder as the backup share. Without the field, behaviour is exactly as described above and nothing is created. Once setup has finished, the field is refused with the usual `403`.
+
 ## MCP (agent access)
 
 An opt-in endpoint that lets AI agents use the Model Context Protocol to search, read and organise files. It is off until an owner or admin switches it on. The user guide is [docs/mcp.md](docs/mcp.md). Agent tokens are separate from sign-in tokens: they work only on `/mcp`, and sign-in tokens do not work there.
@@ -1067,7 +1105,7 @@ MCP over Streamable HTTP with JSON responses. Send `Authorization: Bearer pnmcp_
 | `202` | A notification or a client response was accepted. No body |
 | `400` | Not JSON (`-32700`), not a single object (`-32600`), unsupported version (`-32022`), header and body disagree (`-32020`) or missing `_meta` fields (`-32602`) in the `2026-07-28` revision |
 | `401` | Missing, unknown, expired or revoked token. `WWW-Authenticate: Bearer` |
-| `403` | An `Origin` header that is not this server's own host |
+| `403` | An `Origin` header that is not this server's own host (`Host`, or `X-Forwarded-Host` behind a proxy or tunnel) |
 | `404` | Agent access is off (every method), or an unknown method in the `2026-07-28` revision |
 | `405` | Not `POST`. `Allow: POST` |
 | `413` | Body over 1 MiB |

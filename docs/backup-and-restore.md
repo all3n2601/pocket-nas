@@ -4,12 +4,13 @@ Pocket NAS keeps its own settings in one small database file, `hearth.db`, in th
 
 ## What a backup contains, and what it does not
 
-**Contains:** user accounts (with password hashes), the list of shared folders, tags, favorites, albums, playlists, share links, file version records, trash records, the activity log and the assistant settings.
+**Contains:** user accounts (with password hashes), the list of shared folders, tags, favorites, albums, playlists, file version records, trash records, the activity log and the assistant settings.
 
 **Does not contain:**
 
 - **Your files.** Photos, videos and documents live in the folders you shared, not in the database. Back those folders up separately (another disk, Time Machine, File History, `rsync`). Without them, a restored database points at nothing.
-- Sign-in sessions. After a restore everyone signs in again.
+- Sign-in sessions and **agent access tokens** (MCP). After a restore everyone signs in again and agents need new tokens. This holds for every backup, including the automatic ones.
+- **Share links** in a *downloaded* backup. A link's token is the only thing needed to open the file, so it never leaves the machine in a download (automatic copies on the same machine keep them). Create the links again after restoring a download.
 - The search index and the duplicate finder's cache. They are rebuilt by the server after a restore.
 - Unfinished uploads.
 - **The assistant API key.** The key is stored encrypted in the database, but the secret that decrypts it is a separate file in the data folder (`.hearth-ai-key`). A downloaded backup has the stored key blanked, so even someone who holds both the backup and some other copy of the data folder gets nothing. After a restore, open Assistant settings and enter the API key again. Automatic backups (below) stay on the same machine next to the key file and do keep it.
@@ -17,7 +18,7 @@ Pocket NAS keeps its own settings in one small database file, `hearth.db`, in th
 
 ## The backup file is sensitive
 
-A backup holds everyone's **password hashes** and your **share link tokens**. Anyone with the file can try to crack the passwords offline and can open any share link that still exists. So:
+A backup holds everyone's **password hashes**. Anyone with the file can try to crack the passwords offline. (Share link and agent tokens are left out of a download, so they cannot be used from a copy.) The automatic copies in the data folder do hold the share links. So:
 
 - Keep it somewhere only you can open (an encrypted disk or a password manager's attachment storage).
 - Do not email it, put it in a public cloud folder or attach it to a bug report.
@@ -41,7 +42,7 @@ These copies live on the same disk as the database. They protect you from a mist
 
 You need the command line on the computer that runs Pocket NAS.
 
-1. **Stop Pocket NAS.** The restore refuses to run while the server has the database open.
+1. **Stop Pocket NAS** (tray menu, or Ctrl-C in its window). The restore takes the same lock the server uses for the data folder, so it refuses to run, with a message and a non-zero exit, while a server is running, and also while anything else has the database open.
 2. Run the server program with `--restore-db` and the backup file:
 
    ```bash

@@ -151,7 +151,7 @@ Files are addressed by share and a path inside it, such as `share: "Media"`, `pa
 | Protection | How |
 |---|---|
 | Off by default | Admin switch. `404` while off |
-| Own credentials | Dedicated tokens, 256 random bits, shown once, stored as SHA-256 hashes (like sign-in tokens). Not usable on `/api/v1`. Optional expiry. Revoke at any time |
+| Own credentials | Dedicated tokens, 256 random bits, shown once, stored as SHA-256 hashes (like sign-in tokens). Not usable on `/api/v1`. Optional expiry. Revoke at any time. Never included in a [database backup](backup-and-restore.md), and cleared by a restore: create the tokens again afterwards |
 | Least access | Per-token share list (none by default) and read-only by default |
 | Same path jail as the rest of the server | Every tool resolves paths with the same code as the web UI and app: `..`, absolute paths, drive letters, odd separators and symlinks that point out of the share are refused. Nothing joins a client path to a folder by hand |
 | Share rules still apply | A read-only share stays read-only for agents. An offline share stays offline |
@@ -170,7 +170,7 @@ Do **not** forward a router port to the NAS. Reach it the way [docs/remote-acces
 
 Tailscale already encrypts the traffic. If you expose `/mcp` through a public tunnel, use `https://` only, and keep the tokens read-only and narrow, because that address is open to the internet's guessing (the tokens are 256 random bits, so guessing does not work, but you should not rely on one layer).
 
-If your reverse proxy rewrites the `Host` header, a browser-based client may be refused by the Origin check. Agents that are not browsers are not affected.
+If your reverse proxy or tunnel rewrites the `Host` header, make it send `X-Forwarded-Host` with the public name (Caddy, nginx with `proxy_set_header X-Forwarded-Host $host`, and most others can); the Origin check accepts that name. Agents that are not browsers send no `Origin` and are not affected.
 
 ## Protocol details
 
