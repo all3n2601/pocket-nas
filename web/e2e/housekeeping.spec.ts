@@ -39,9 +39,14 @@ test.afterAll(async () => {
 test("scanning shows where the space goes", async () => {
   await page.getByRole("button", { name: "Tidy up" }).click();
   await expect(page).toHaveURL(/\/housekeeping$/);
-  // Straight after setup nothing is indexed yet; "Scan now" fills it in.
-  await page.getByRole("button", { name: "Scan now" }).click();
-  await expect(page.getByTestId("hk-total")).toContainText("files");
+  // Straight after setup nothing may be indexed yet, and "Scan now" fills it in. On a fast machine
+  // the first background scan has already finished and the total is there. Both are fine, so wait
+  // for whichever shows up instead of assuming one.
+  const scanNow = page.getByRole("button", { name: "Scan now" });
+  const total = page.getByTestId("hk-total");
+  await expect(scanNow.or(total)).toBeVisible();
+  if (await scanNow.isVisible()) await scanNow.click();
+  await expect(total).toContainText("files");
 });
 
 test("finds a duplicate and moves the older copy to the trash", async () => {

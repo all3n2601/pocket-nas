@@ -116,3 +116,30 @@ test("login and setup-free pages render without overflow at 360px", async ({ bro
   await page.screenshot({ path: path.join(shots, `${scheme}-360-login.png`) });
   await context.close();
 });
+
+// A Linux host reports device nodes as disk names and the e2e share lives in a deep folder. Home must
+// stay inside the screen for both.
+for (const width of WIDTHS) {
+  test(`Home with long disk names and a long share path fits at ${width}px`, async ({ page }) => {
+    await page.route(/\/api\/v1\/disks$/, (route) =>
+      route.fulfill({
+        json: [
+          { name: "/dev/nvme0n1p13", path: "/boot", total_bytes: 988_000_000, free_bytes: 841_000_000, kind: "internal", online: true },
+          { name: "/dev/nvme0n1p15", path: "/boot/efi", total_bytes: 104_000_000, free_bytes: 98_000_000, kind: "internal", online: true },
+        ],
+      }),
+    );
+    await page.route(/\/api\/v1\/shares$/, (route) =>
+      route.fulfill({
+        json: [
+          { id: 1, name: "Media", path: "/home/runner/work/pocket-nas/pocket-nas/web/test-results/e2e-work/shared/media", writable: true, online: true },
+        ],
+      }),
+    );
+    await page.setViewportSize({ width, height: width < 768 ? 740 : 800 });
+    await page.goto("/home");
+    await page.locator(".home-share-card").first().waitFor();
+    await settled(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+}
