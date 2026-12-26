@@ -805,3 +805,57 @@ Use `tempfile` directories only. Bind tests to `127.0.0.1:0` if a real socket is
 Web login and setup rely on the cookie (`credentials: "include"`). The Flutter app stores `token` from the auth object in secure storage and sends the bearer header. The web app must not depend on the token body.
 
 `POST /setup` is the only way to create the owner. The setup screen collects the shares and the backup target, then calls this route once.
+
+## Video conversion jobs
+
+`GET /shares/:id/stream` (see [Capabilities and video conversion](#capabilities-and-video-conversion)) still converts a video the first time it is asked for, and holds the request open until the MP4 is ready. These routes let a client start that conversion without waiting, show how far it has got, and cancel it. They are what the web UI and the app use. A client that ignores them keeps working exactly as before.
+
+All three routes need a session and use the same share, path-jail, reserved-name and directory/missing rules as `stream` (`401`, `400`, `404`). `path` is required.
+
+### Job status
+
+Every route below answers with the same object:
+
+```json
+{ "state": "converting", "percent": 42, "eta_seconds": 70, "error": null }
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `idle`: nothing is running and the file is not converted. `queued`: waiting for a free conversion slot. `converting`: ffmpeg is running. `ready`: the converted MP4 exists and `stream` serves it at once. `failed`: the last attempt failed. `unsupported`: this file can never be converted here. |
+| `percent` | Whole number from `0` to `100`, or `null` when it is not known (`idle`, `failed`, `unsupported`, or a video whose length ffmpeg cannot read, which clients show as an indeterminate bar). It stays at `99` or below until the file is in place, and is `100` only with `ready`. It never goes down during one job. |
+| `eta_seconds` | Estimated seconds left, or `null` while there is no estimate. `0` when `ready`. |
+| `error` | A short message for `failed` (`"could not convert video"`, `"video conversion took too long"`, `"video conversion stopped making progress"`) and `unsupported` (`"video conversion is not available"` when `ffmpeg` is missing, `"not a video file"` for a file whose name does not end in a known video extension). Otherwise `null`. |
+
+### `GET /api/v1/shares/:id/convert-status?path=`
+
+`200` with the status. Never starts anything. Asking also tells the server that somebody still cares about a running conversion (see "Who keeps a job alive").
+
+A failed job is reported for 10 minutes, then forgotten (`idle`).
+
+### `POST /api/v1/shares/:id/convert?path=`
+
+Starts converting in the background, or joins the conversion already running for the same file (one ffmpeg process per source file, however many clients ask). Answers at once:
+
+- `202` with the status (`queued` or `converting`).
+- `200` when there is nothing to wait for: `ready` (already converted) or `unsupported`.
+- `429` `{"error":"too many conversions waiting"}` when 32 conversions are already queued.
+
+A previously failed job is started again. A file whose size or modified time changed is a new job.
+
+### `DELETE /api/v1/shares/:id/convert?path=`
+
+Stops the conversion, kills its ffmpeg process and removes the partial output. `200` with the status afterwards, normally `idle`. It is safe to call when nothing is running, and it never removes a finished conversion (the status is then `ready`). It also clears a remembered failure.
+
+If an open `stream` request is still waiting for this file, the conversion carries on and the status is returned unchanged (`converting`), because cancelling would break that request. If the server is shutting down, a `stream` request that was waiting on the job answers `409` `{"error":"video conversion was cancelled"}`.
+
+### Rules
+
+- **Never a half-written file.** ffmpeg writes to `{data_dir}/transcode/{hash}.{job}.part`. Only when it exits successfully is the file renamed to `{hash}.mp4`. `stream` and `ready` only ever look at `.mp4`. Leftover `.part` files are removed when the server first starts a conversion.
+- **Slots.** At most two ffmpeg processes run at once (including the quick codec probe); other jobs are `queued` and start in turn.
+- **Progress.** The server runs ffmpeg with `-progress pipe:1 -nostats` and reads the length of the video from ffmpeg's own banner, so no `ffprobe` is needed.
+- **Who keeps a job alive.** A job is cancelled when no `stream` request is waiting on it and nobody has called `POST convert` or `GET convert-status` for 120 seconds, so closing a player (or a crashed client) does not leave ffmpeg running. A client that polls every second or two is safe. It is also cancelled by `DELETE`, and when the server shuts down.
+- **Limits.** A conversion that runs longer than 6 hours, or prints no progress for 10 minutes, is killed and reported as `failed`.
+- **Same safety as `stream`.** ffmpeg only reads the one local file, through the container demuxers listed under `stream`; the file name is never part of an option; converted files stay in the data folder, never in a share, and the cache cap and least-recently-used eviction are unchanged.
+
+A client that wants to play a video that needs conversion calls `POST convert`, polls `GET convert-status` about once a second, and loads `GET stream` when the state is `ready`. On `failed` or `unsupported` it offers the original file through `download`.
