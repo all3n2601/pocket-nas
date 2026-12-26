@@ -652,6 +652,64 @@ Counts cover files only (not folders). `by_kind` is sorted by bytes, largest fir
 
 Each group: `{"id", "label", "description", "items": [{"share_id", "share_name", "path", "name", "is_dir", "size"}], "total_bytes", "truncated"}`. `items` holds at most 500 entries (by share, then path); `total_bytes` and `truncated` cover the whole group.
 
+### `GET /api/v1/housekeeping/space`
+
+The Space map: one folder at a time, with what is inside it and how big each part is. Query parameters:
+
+| name | meaning |
+|---|---|
+| `share_id` | Required. A missing or non-numeric value is `400`; an unknown share is `404`. |
+| `path` | Folder inside the share, no leading slash. Empty or left out is the share root. `.` and empty segments are ignored; `..`, absolute paths, drive letters, NUL bytes and anything else that would leave the share are `400` `path escapes share`. The reserved trash folder is `400`. A folder the index does not know is `404`; a file is `400` `not a folder`. |
+
+Login is checked first. The answer comes from the file index, so it is as fresh as the index, and it works on read-only and offline shares (an offline share answers with its last known entries). `200`:
+
+```json
+{
+  "share_id": 1,
+  "share_name": "Media",
+  "path": "Photos/2019",
+  "parent": "Photos",
+  "total_bytes": 5100,
+  "total_files": 23,
+  "items": [
+    {
+      "name": "Trip",
+      "path": "Photos/2019/Trip",
+      "is_dir": true,
+      "size": 5000,
+      "files": 20,
+      "category": "image",
+      "modified_at": "2026-12-16T10:00:00Z"
+    },
+    {
+      "name": "c.jpg",
+      "path": "Photos/2019/c.jpg",
+      "is_dir": false,
+      "size": 100,
+      "files": 1,
+      "category": "image",
+      "modified_at": "2026-12-01T10:00:00Z"
+    }
+  ],
+  "truncated": false,
+  "other": { "items": 0, "bytes": 0, "files": 0 },
+  "read_only": false,
+  "online": true,
+  "indexed": true,
+  "scanned_at": "2026-12-16T10:00:00Z"
+}
+```
+
+- `parent` is `null` at the share root, `""` for a top-level folder (its parent is the root), otherwise the parent folder's path. Use `path` of an item to ask for that folder.
+- `total_bytes` and `total_files` cover everything below `path` (files only, at any depth), not only the items listed.
+- `items` are the immediate children, largest first (ties by name). For a folder, `size` is the sum of every file below it and `files` is that file count; for a file, `files` is `1`. At most 200 items are returned: the rest are folded into `other` (`items` how many children, `bytes` and `files` what they hold) and `truncated` is `true`.
+- `category` is one of `image`, `video`, `audio`, `doc`, `sheet`, `archive`, `code` or `other`, the same classes as `by_kind` in the summary. A file's category comes from its extension; a folder's is the category holding the most bytes below it (`other` when it holds nothing).
+- `modified_at` is the index's time for the file or folder itself.
+- `indexed` is `false` while the share has never been scanned (a new share, or right after the server starts with an empty index; a share with no entries yet but files on disk counts as not scanned): then `items` is empty and a client should say the files are still being looked through, not that the folder is empty. An empty folder in a scanned share is `indexed: true` with `items: []`. `POST /index/rescan` refreshes the index.
+- `read_only` and `online` mirror the share, so a client can turn off cleanup before the user ticks anything.
+
+To clean up what the map shows, send the chosen items to `POST /housekeeping/clean` (below) with `"allow_non_empty": true` on folders. Select either a folder or things inside it, not both: items are handled independently and a file inside an already-trashed folder is reported as `not found`.
+
 ### `POST /api/v1/housekeeping/duplicates/scan`
 
 Starts looking for duplicate files and returns `202` `{"scanning": true}` at once. If a scan is already running, nothing new starts and the same answer is returned. The scan first refreshes the file index, then reads files in the background without blocking the server.
