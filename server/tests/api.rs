@@ -3333,7 +3333,7 @@ async fn ai_settings_never_return_api_key_and_batch_rollback() {
     let save = server
         .client
         .put(format!("{}/api/v1/ai/settings", server.base))
-        .json(&serde_json::json!({ "provider": "openai", "model": "gpt-4o-mini", "api_key": "sk-super-secret-value", "allowed_share_ids": [] }))
+        .json(&serde_json::json!({ "provider": "openai", "model": "gpt-4o-mini", "api_key": "sk-super-secret-value", "allowed_share_ids": [1] }))
         .send()
         .await
         .unwrap();
@@ -3399,6 +3399,9 @@ async fn system_health_and_connect_info() {
     let connect = get_json(&server, "/api/v1/system/connect").await;
     assert!(connect["primary_url"].as_str().unwrap().starts_with("http://"));
     assert!(!connect["urls"].as_array().unwrap().is_empty());
+    // The server does not serve WebDAV, so it must not advertise an address for it.
+    assert!(connect.get("webdav").is_none());
+    assert!(!connect.to_string().contains("webdav"));
 
     let healthz = reqwest::get(format!("{}/healthz", server.base)).await.unwrap();
     assert_eq!(healthz.status(), 200);

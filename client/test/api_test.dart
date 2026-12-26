@@ -1319,7 +1319,6 @@ Map<String, Object?> connectJson() => {
         'ip': '100.64.0.2',
         'url': 'http://100.64.0.2:8787',
       },
-      'webdav': {'enabled': true, 'url': 'http://192.168.1.20:8787/webdav/'},
       'shares': 2,
       'urls': [
         {
@@ -1363,7 +1362,7 @@ Map<String, Object?> aiSettingsJson({bool hasKey = true}) => {
 
 void connectAndAiTests() {
   group('connect', () {
-    test('connectInfo parses addresses, tailscale and webdav', () async {
+    test('connectInfo parses addresses and tailscale', () async {
       final h = Harness({'GET /api/v1/system/connect': json(connectJson())});
       final info = await h.api.connectInfo();
       expect((
@@ -1383,8 +1382,6 @@ void connectAndAiTests() {
       ));
       expect((info.tailscale.installed, info.tailscale.ip, info.tailscale.url),
           (true, '100.64.0.2', 'http://100.64.0.2:8787'));
-      expect((info.webdav.enabled, info.webdav.url),
-          (true, 'http://192.168.1.20:8787/webdav/'));
       expect(info.urls.map((u) => (u.label, u.kind, u.url)).toList(), [
         ('This computer', 'local', 'http://127.0.0.1:8787'),
         ('Home Wi-Fi (LAN)', 'lan', 'http://192.168.1.20:8787'),
@@ -1402,7 +1399,6 @@ void connectAndAiTests() {
           'mdns': 'box.local',
           'lan_ip': null,
           'tailscale': {'installed': false, 'ip': null, 'url': null},
-          'webdav': {'enabled': true, 'url': 'http://127.0.0.1:8787/webdav/'},
           'shares': 0,
           'urls': <Object>[],
         }),

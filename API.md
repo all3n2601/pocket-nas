@@ -1323,7 +1323,7 @@ Any signed-in user. Runs a list of changes in order and records them so they can
 ```
 
 - `op` is `mkdir` (creates the folder and missing parents), `rename` (needs `to`, may move between folders of the same share) or `trash` (moves to the share's [trash](#trash)). Anything else is `400` `unsupported operation`; a missing `to` is `400` `rename target required`. `reason` is optional and not stored.
-- Every operation goes through the [path jail](#path-jail). The share must exist (`404`) and be writable (`403` `share is read-only`). The enabled-shares list only limits what chat shows; `apply` works on any writable share.
+- Every operation goes through the [path jail](#path-jail). The share must exist (`404`) and be writable (`403` `share is read-only`). Every `share_id` in the batch must be in the assistant's enabled-shares list (`allowed_share_ids` in [AI settings](#get-apiv1aisettings)); otherwise the whole batch is refused with `403` `share is not enabled for the assistant` before any operation runs. The list is checked when the batch is applied, so a share the admin switched off after the batch was proposed is refused too (an empty list means the assistant may change nothing).
 - At most 200 operations and a `summary` of at most 300 characters (`400` otherwise). A `rename` never replaces an existing file: `409` `destination exists`.
 - If an operation fails, the earlier `mkdir` and `rename` steps are reversed (best effort), the failing step's error is returned and nothing is recorded. Items already moved to the trash stay there and can be restored from [Trash](#trash).
 
@@ -1345,7 +1345,7 @@ Any signed-in user. Runs a list of changes in order and records them so they can
 
 ### `POST /api/v1/ai/batches/{id}/undo`
 
-Any signed-in user. No body. Moves renamed files back (skipping any whose old name is taken again) and removes the folders the batch created when they are empty. Trashed items are not brought back; restore them from [Trash](#trash). `200` `{ "ok": true }`. Unknown id: `404` `batch not found`. A batch that was already undone stays undone: `409` `batch already undone`.
+Any signed-in user. No body. Moves renamed files back (skipping any whose old name is taken again) and removes the folders the batch created when they are empty. Trashed items are not brought back; restore them from [Trash](#trash). `200` `{ "ok": true }`. Unknown id: `404` `batch not found`. If a share the batch touched is no longer enabled for the assistant, nothing is moved and the answer is `403` `share is not enabled for the assistant`; the batch stays undoable once the share is enabled again. A batch that was already undone stays undone: `409` `batch already undone`.
 
 ## System and health
 
@@ -1380,7 +1380,7 @@ Any signed-in user. A summary for a dashboard:
 
 ### `GET /api/v1/system/info`
 
-Any signed-in user. Runtime facts for support requests:
+Any signed-in user. Runtime facts for support requests. `data_dir` is only returned to an owner or admin; for a `member` the field is left out and everything else is the same:
 
 ```json
 {
@@ -1389,7 +1389,7 @@ Any signed-in user. Runtime facts for support requests:
 }
 ```
 
-`data_dir` is the absolute path of the server's data folder, so it can contain the operating system user name. Do not display it by default or paste it into public bug reports.
+`data_dir` (admins only) is the absolute path of the server's data folder, so it can contain the operating system user name. Do not display it by default or paste it into public bug reports. A client must treat it as optional.
 
 ### `GET /api/v1/system/browse?path=`
 
@@ -1403,7 +1403,7 @@ A folder picker for the host's own file system, so an admin can choose a share p
 
 ### `GET /api/v1/system/connect`
 
-Requires a session (`401` otherwise). Lists ways to reach the server: `primary_url`, `port`, `hostname`, `mdns` (`<hostname>.local`), `lan_ip` (or `null`), `shares` (how many), `urls` (a list of `{ label, kind, url }`, where `kind` is `local`, `lan`, `mdns`, `tailscale` or `public`) and `webdav` (`{ "enabled": true, "url": "<primary_url>/webdav/" }`; this is only a suggested address, the server does not serve WebDAV itself yet, so clients must not rely on it). Remote access adds:
+Requires a session (`401` otherwise). Lists ways to reach the server: `primary_url`, `port`, `hostname`, `mdns` (`<hostname>.local`), `lan_ip` (or `null`), `shares` (how many), `urls` (a list of `{ label, kind, url }`, where `kind` is `local`, `lan`, `mdns`, `tailscale` or `public`). The server does not serve WebDAV, and the old `webdav` object that suggested an address for it has been removed. Remote access adds:
 
 ```json
 {

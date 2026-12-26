@@ -566,6 +566,18 @@ async fn call_provider(
     }
 }
 
+/// The assistant may only touch shares an admin switched on. This is checked when a batch is
+/// applied (not only when chat reads the index), so a share removed from the list after a batch
+/// was proposed is refused too. It runs over the whole batch before anything is changed.
+fn require_allowed_shares(state: &AppState, share_ids: impl Iterator<Item = i64>) -> Result<(), ApiError> {
+    let allowed = state.with_conn(|conn| Ok(allowed_share_ids(conn)))?;
+    if share_ids.into_iter().all(|id| allowed.contains(&id)) {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden("share is not enabled for the assistant"))
+    }
+}
+
 pub async fn apply_batch(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -578,6 +590,9 @@ pub async fn apply_batch(
     if body.summary.chars().count() > 300 {
         return Err(ApiError::bad("summary is too long"));
     }
+    // Refuse the whole batch before changing anything when any operation names a share that is
+    // not enabled for the assistant.
+    require_allowed_shares(&state, body.ops.iter().map(|op| op.share_id))?;
     let mut executed = Vec::new();
     let mut undo_ops: Vec<Value> = Vec::new();
 
@@ -693,6 +708,8 @@ pub async fn undo_batch(
         return Err(ApiError::conflict("batch already undone"));
     }
     let ops: Vec<Value> = serde_json::from_str(&undo_json).unwrap_or_default();
+    // A share switched off since the batch ran is not touched, and the batch stays undoable.
+    require_allowed_shares(&state, ops.iter().filter_map(|op| op["share_id"].as_i64()))?;
     run_undo_ops(&state, &ops);
     state.with_conn(|conn| {
         conn.execute("UPDATE ai_batches SET status = 'undone' WHERE id = ?1", params![id]).map_err(db_err)?;

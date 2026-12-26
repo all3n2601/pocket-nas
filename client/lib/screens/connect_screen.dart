@@ -518,32 +518,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         ),
                     ],
                   ),
-                if (info.webdav.enabled && info.webdav.url.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text('WebDAV', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 10),
-                  GroupCard(
-                    children: [
-                      GroupRow(
-                        icon: Icons.folder_open_outlined,
-                        title: 'WebDAV address',
-                        subtitle: info.webdav.url,
-                        subtitleMaxLines: null,
-                        trailing: TextButton(
-                          onPressed: () => _copy(info.webdav.url),
-                          child: Text(_copied.contains(info.webdav.url)
-                              ? 'Copied'
-                              : 'Copy'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Point another app’s WebDAV client at this address to browse shares.',
-                    style: TextStyle(color: palette.muted, fontSize: 13),
-                  ),
-                ],
                 const SizedBox(height: 16),
                 GroupCard(
                   children: [

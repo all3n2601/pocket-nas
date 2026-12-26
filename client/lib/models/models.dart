@@ -1107,18 +1107,6 @@ class TunnelState {
   bool get isOn => state == 'on' && (url?.isNotEmpty ?? false);
 }
 
-class WebdavInfo {
-  const WebdavInfo({required this.enabled, required this.url});
-
-  factory WebdavInfo.fromJson(Map<String, dynamic> json) => WebdavInfo(
-        enabled: json['enabled'] as bool? ?? false,
-        url: json['url'] as String? ?? '',
-      );
-
-  final bool enabled;
-  final String url;
-}
-
 class ConnectInfo {
   const ConnectInfo({
     required this.primaryUrl,
@@ -1127,7 +1115,6 @@ class ConnectInfo {
     required this.mdns,
     this.lanIp,
     required this.tailscale,
-    required this.webdav,
     required this.shares,
     required this.urls,
     this.publicUrl,
@@ -1146,9 +1133,6 @@ class ConnectInfo {
         tailscale: json['tailscale'] is Map<String, dynamic>
             ? TailscaleInfo.fromJson(json['tailscale'] as Map<String, dynamic>)
             : const TailscaleInfo(installed: false),
-        webdav: json['webdav'] is Map<String, dynamic>
-            ? WebdavInfo.fromJson(json['webdav'] as Map<String, dynamic>)
-            : const WebdavInfo(enabled: false, url: ''),
         shares: (json['shares'] as num?)?.toInt() ?? 0,
         urls: ((json['urls'] as List<dynamic>?) ?? const [])
             .map((e) => ConnectUrl.fromJson(e as Map<String, dynamic>))
@@ -1175,7 +1159,6 @@ class ConnectInfo {
   final String mdns;
   final String? lanIp;
   final TailscaleInfo tailscale;
-  final WebdavInfo webdav;
   final int shares;
   final List<ConnectUrl> urls;
   final String? publicUrl;
