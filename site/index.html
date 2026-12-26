@@ -10,35 +10,70 @@
   <meta name="theme-color" content="#090A0D" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 
-  <!-- Open Graph / Twitter. The image path is relative so the page works anywhere;
-       most social networks want an absolute URL, so after you deploy, change it to
-       your full address (see site/README.md). -->
+  <!-- Open Graph / Twitter. Image paths are relative so the page works anywhere. Social networks
+       want absolute URLs: after you deploy, run `node tools/set-site-url.mjs https://your.domain/`
+       (see README.md). It rewrites only the block between the site-url markers. -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="Pocket NAS: a private file server on the computer you already own">
   <meta property="og:description" content="Open files from any browser, stream video to your phone and back up your camera roll. No cloud account. Free and open source.">
-  <meta property="og:image" content="assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Pocket NAS: a private file server on the computer you already own">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Pocket NAS: a private file server on the computer you already own">
   <meta name="twitter:description" content="Open files from any browser, stream video to your phone and back up your camera roll. No cloud account. Free and open source.">
+  <!--site-url:start-->
+  <meta property="og:image" content="assets/og.png">
   <meta name="twitter:image" content="assets/og.png">
+  <!--site-url:end-->
 
   <script>
-    /* Set the theme before first paint so there is no flash. Saved choice wins, otherwise the system setting. */
+    /* Runs before first paint, so there is no flash. It sets: the theme (saved choice, else the system
+       setting), the "m" class when motion is allowed (not reduced by the system or by the footer toggle),
+       and "intro-on" for the first visit of a session. Nothing here runs without JavaScript, and then the
+       page is simply fully visible. */
     (function () {
-      var root = document.documentElement;
+      var root = document.documentElement, ls = {}, ss = null, q = location.search;
       root.classList.add("js");
-      var saved = null;
-      try { saved = localStorage.getItem("pocket-nas-site-theme"); } catch (e) {}
-      var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-      root.setAttribute("data-theme", saved === "light" || saved === "dark" ? saved : dark ? "dark" : "light");
+      try { ls.theme = localStorage.getItem("pocket-nas-site-theme"); ls.motion = localStorage.getItem("pocket-nas-site-motion"); } catch (e) {}
+      var mm = function (x) { return window.matchMedia && window.matchMedia(x).matches; };
+      root.setAttribute("data-theme", ls.theme === "light" || ls.theme === "dark" ? ls.theme : mm("(prefers-color-scheme: dark)") ? "dark" : "light");
+      var motion = !mm("(prefers-reduced-motion: reduce)") && ls.motion !== "reduce";
+      if (motion) root.classList.add("m");
+      var skip = /[?&]nointro(?:[=&]|$)/.test(q);
+      if (skip) root.classList.add("ni");
+      if (motion && !skip && !location.hash) {
+        try {
+          if (!sessionStorage.getItem("pocket-nas-intro")) { sessionStorage.setItem("pocket-nas-intro", "1"); root.classList.add("intro-on"); }
+        } catch (e) {}
+      }
     })();
   </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <!-- First-visit intro. Hidden unless the head script added "intro-on". Decorative, so it is aria-hidden
+       and removed from the DOM when it ends. The Skip button sits outside the hidden layer so it stays
+       reachable by keyboard. -->
+  <div class="intro" id="intro" aria-hidden="true">
+    <div class="intro-panel intro-top"></div>
+    <div class="intro-panel intro-bot"></div>
+    <div class="intro-seam"></div>
+    <div class="intro-stage">
+      <div class="intro-glow"></div>
+      <svg class="intro-mark" viewBox="0 0 64 64" width="104" height="104" focusable="false">
+        <defs><linearGradient id="intro-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs>
+        <rect class="im-fill" width="64" height="64" rx="16" fill="url(#intro-g)"/>
+        <rect class="im-ring" pathLength="1" x="1" y="1" width="62" height="62" rx="15" fill="none" stroke="url(#intro-g)" stroke-width="1.5"/>
+        <circle class="im-dot" cx="32" cy="14.5" r="3" fill="#fff"/>
+        <path class="im-draw im-roof" pathLength="1" d="M18.5 33 32 22l13.5 11v12.5a2 2 0 0 1-2 2h-23a2 2 0 0 1-2-2z" fill="none" stroke="#fff" stroke-width="3.4" stroke-linejoin="round"/>
+        <path class="im-draw im-door" pathLength="1" d="M28 47.5v-8h8v8" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+      </svg>
+      <p class="intro-word"><span style="--i:0">P</span><span style="--i:1">o</span><span style="--i:2">c</span><span style="--i:3">k</span><span style="--i:4">e</span><span style="--i:5">t</span><span class="sp"></span><span style="--i:6">N</span><span style="--i:7">A</span><span style="--i:8">S</span></p>
+    </div>
+  </div>
+  <button class="intro-skip" id="intro-skip" type="button">Skip intro</button>
+
   <!-- Icon sprite. Inline so the page works from file:// and needs no requests. -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
     <defs>
@@ -46,7 +81,14 @@
         <stop offset="0" stop-color="#2563EB"/>
         <stop offset="1" stop-color="#38BDF8"/>
       </linearGradient>
+      <!--art:defs--><linearGradient id="ag" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="64" y2="64"><stop offset="0" style="stop-color:var(--art-a,#2563EB)"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8)"/></linearGradient>
+<linearGradient id="agb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--art-a,#2563EB)"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8)"/></linearGradient>
+<linearGradient id="ag-soft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--art-a,#2563EB);stop-opacity:.16"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8);stop-opacity:.04"/></linearGradient><!--/art:defs-->
     </defs>
+    <!--art:waves--><symbol id="wave-1" viewBox="0 0 1440 80" preserveAspectRatio="none"><path d="M0 38.21C12 36.23 48 27.74 72 26.28C96 24.83 120 28.22 144 29.48C168 30.75 192 32.58 216 33.88C240 35.17 264 35.97 288 37.26C312 38.55 336 40.79 360 41.61C384 42.43 408 41.29 432 42.18C456 43.07 480 44.03 504 46.96C528 49.89 552 57.53 576 59.77C600 62.01 624 63.07 648 60.39C672 57.71 696 48.44 720 43.69C744 38.94 768 33.97 792 31.89C816 29.81 840 31.18 864 31.19C888 31.2 912 31.28 936 31.93C960 32.58 984 34.02 1008 35.08C1032 36.14 1056 38.01 1080 38.28C1104 38.55 1128 35.92 1152 36.69C1176 37.46 1200 39.16 1224 42.88C1248 46.6 1272 55.79 1296 59.02C1320 62.25 1344 63.95 1368 62.24C1392 60.53 1428 51.01 1440 48.76L1440 80L0 80Z" stroke="none"/><path d="M0 38.21C12 36.23 48 27.74 72 26.28C96 24.83 120 28.22 144 29.48C168 30.75 192 32.58 216 33.88C240 35.17 264 35.97 288 37.26C312 38.55 336 40.79 360 41.61C384 42.43 408 41.29 432 42.18C456 43.07 480 44.03 504 46.96C528 49.89 552 57.53 576 59.77C600 62.01 624 63.07 648 60.39C672 57.71 696 48.44 720 43.69C744 38.94 768 33.97 792 31.89C816 29.81 840 31.18 864 31.19C888 31.2 912 31.28 936 31.93C960 32.58 984 34.02 1008 35.08C1032 36.14 1056 38.01 1080 38.28C1104 38.55 1128 35.92 1152 36.69C1176 37.46 1200 39.16 1224 42.88C1248 46.6 1272 55.79 1296 59.02C1320 62.25 1344 63.95 1368 62.24C1392 60.53 1428 51.01 1440 48.76" fill="none" vector-effect="non-scaling-stroke"/></symbol>
+<symbol id="wave-2" viewBox="0 0 1440 80" preserveAspectRatio="none"><path d="M0 48.4C12 49.59 48 54.07 72 55.56C96 57.05 120 58.5 144 57.33C168 56.16 192 51.51 216 48.52C240 45.53 264 40.84 288 39.38C312 37.93 336 39.4 360 39.78C384 40.16 408 42.1 432 41.64C456 41.18 480 38.6 504 37.02C528 35.43 552 33.08 576 32.14C600 31.2 624 31.35 648 31.35C672 31.35 696 31.02 720 32.14C744 33.26 768 34.94 792 38.06C816 41.17 840 47.46 864 50.81C888 54.17 912 57.85 936 58.17C960 58.49 984 54.85 1008 52.73C1032 50.6 1056 46.85 1080 45.43C1104 44.01 1128 44.6 1152 44.21C1176 43.81 1200 43.81 1224 43.07C1248 42.32 1272 40.62 1296 39.75C1320 38.89 1344 38.82 1368 37.87C1392 36.91 1428 34.66 1440 34.02L1440 80L0 80Z" stroke="none"/><path d="M0 48.4C12 49.59 48 54.07 72 55.56C96 57.05 120 58.5 144 57.33C168 56.16 192 51.51 216 48.52C240 45.53 264 40.84 288 39.38C312 37.93 336 39.4 360 39.78C384 40.16 408 42.1 432 41.64C456 41.18 480 38.6 504 37.02C528 35.43 552 33.08 576 32.14C600 31.2 624 31.35 648 31.35C672 31.35 696 31.02 720 32.14C744 33.26 768 34.94 792 38.06C816 41.17 840 47.46 864 50.81C888 54.17 912 57.85 936 58.17C960 58.49 984 54.85 1008 52.73C1032 50.6 1056 46.85 1080 45.43C1104 44.01 1128 44.6 1152 44.21C1176 43.81 1200 43.81 1224 43.07C1248 42.32 1272 40.62 1296 39.75C1320 38.89 1344 38.82 1368 37.87C1392 36.91 1428 34.66 1440 34.02" fill="none" vector-effect="non-scaling-stroke"/></symbol>
+<symbol id="wave-3" viewBox="0 0 1440 80" preserveAspectRatio="none"><path d="M0 40.92C12 40.99 48 42.74 72 41.34C96 39.95 120 34.62 144 32.53C168 30.43 192 28.91 216 28.78C240 28.66 264 30.64 288 31.75C312 32.86 336 32.67 360 35.47C384 38.26 408 43.75 432 48.52C456 53.28 480 61.92 504 64.07C528 66.23 552 64.23 576 61.46C600 58.7 624 51.52 648 47.48C672 43.43 696 40.51 720 37.2C744 33.89 768 29.74 792 27.63C816 25.51 840 23.22 864 24.52C888 25.82 912 32.25 936 35.43C960 38.61 984 42.56 1008 43.61C1032 44.66 1056 41.51 1080 41.73C1104 41.95 1128 43.31 1152 44.92C1176 46.54 1200 50.28 1224 51.43C1248 52.59 1272 51.58 1296 51.86C1320 52.15 1344 53.28 1368 53.14C1392 53.01 1428 51.39 1440 51.04L1440 80L0 80Z" stroke="none"/><path d="M0 40.92C12 40.99 48 42.74 72 41.34C96 39.95 120 34.62 144 32.53C168 30.43 192 28.91 216 28.78C240 28.66 264 30.64 288 31.75C312 32.86 336 32.67 360 35.47C384 38.26 408 43.75 432 48.52C456 53.28 480 61.92 504 64.07C528 66.23 552 64.23 576 61.46C600 58.7 624 51.52 648 47.48C672 43.43 696 40.51 720 37.2C744 33.89 768 29.74 792 27.63C816 25.51 840 23.22 864 24.52C888 25.82 912 32.25 936 35.43C960 38.61 984 42.56 1008 43.61C1032 44.66 1056 41.51 1080 41.73C1104 41.95 1128 43.31 1152 44.92C1176 46.54 1200 50.28 1224 51.43C1248 52.59 1272 51.58 1296 51.86C1320 52.15 1344 53.28 1368 53.14C1392 53.01 1428 51.39 1440 51.04" fill="none" vector-effect="non-scaling-stroke"/></symbol>
+<symbol id="wave-4" viewBox="0 0 1440 80" preserveAspectRatio="none"><path d="M0 32.82C12 32.91 48 31.61 72 33.33C96 35.06 120 40.21 144 43.15C168 46.08 192 49.15 216 50.96C240 52.78 264 53.83 288 54.05C312 54.26 336 54.01 360 52.26C384 50.52 408 46.03 432 43.57C456 41.11 480 38.04 504 37.52C528 37.01 552 40.08 576 40.48C600 40.88 624 41.41 648 39.94C672 38.47 696 33.34 720 31.66C744 29.99 768 28.87 792 29.89C816 30.91 840 35.1 864 37.78C888 40.46 912 43.57 936 45.97C960 48.37 984 50.9 1008 52.17C1032 53.45 1056 54.54 1080 53.63C1104 52.71 1128 48.7 1152 46.69C1176 44.68 1200 41.92 1224 41.59C1248 41.26 1272 44.44 1296 44.7C1320 44.95 1344 45.07 1368 43.12C1392 41.17 1428 34.69 1440 33L1440 80L0 80Z" stroke="none"/><path d="M0 32.82C12 32.91 48 31.61 72 33.33C96 35.06 120 40.21 144 43.15C168 46.08 192 49.15 216 50.96C240 52.78 264 53.83 288 54.05C312 54.26 336 54.01 360 52.26C384 50.52 408 46.03 432 43.57C456 41.11 480 38.04 504 37.52C528 37.01 552 40.08 576 40.48C600 40.88 624 41.41 648 39.94C672 38.47 696 33.34 720 31.66C744 29.99 768 28.87 792 29.89C816 30.91 840 35.1 864 37.78C888 40.46 912 43.57 936 45.97C960 48.37 984 50.9 1008 52.17C1032 53.45 1056 54.54 1080 53.63C1104 52.71 1128 48.7 1152 46.69C1176 44.68 1200 41.92 1224 41.59C1248 41.26 1272 44.44 1296 44.7C1320 44.95 1344 45.07 1368 43.12C1392 41.17 1428 34.69 1440 33" fill="none" vector-effect="non-scaling-stroke"/></symbol><!--/art:waves-->
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="i-transfer" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
     <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></symbol>
@@ -121,22 +163,26 @@
 
   <main id="main">
     <!-- Hero -->
-    <section class="hero" aria-labelledby="hero-title">
+    <section class="hero" id="hero" aria-labelledby="hero-title">
+      <!--art:hero-mesh--><svg preserveAspectRatio="xMidYMid slice" data-par="0.1" data-par-top class="art hero-mesh" viewBox="0 0 1200 760" aria-hidden="true" focusable="false"><path class="mesh-l" d="M105.28 39.43L156 43.02M105.28 39.43L27.36 205.93M105.28 39.43L260.62 174.27M156 43.02L319.31 23.34M156 43.02L260.62 174.27M319.31 23.34L423.53 23.95M319.31 23.34L260.62 174.27M423.53 23.95L571.41 89.68M423.53 23.95L445.01 190.92M571.41 89.68L663.44 80.43M571.41 89.68L575.94 222M571.41 89.68L617.18 215.41M663.44 80.43L783.66 109.26M663.44 80.43L617.18 215.41M783.66 109.26L853.76 105.52M783.66 109.26L798.13 214.4M853.76 105.52L911.32 157.26M853.76 105.52L798.13 214.4M1054.79 83.12L1152.15 90.62M1054.79 83.12L1131.8 193.88M1054.79 83.12L1038.78 226.67M1152.15 90.62L1131.8 193.88M1152.15 90.62L1038.78 226.67M27.36 205.93L88.09 300.22M27.36 205.93L182.25 272.07M221.99 232.88L182.25 272.07M221.99 232.88L260.62 174.27M221.99 232.88L283.19 270.03M260.62 174.27L283.19 270.03M260.62 174.27L182.25 272.07M445.01 190.92L510.73 270.64M445.01 190.92L408.08 297.82M445.01 190.92L575.94 222M575.94 222L617.18 215.41M575.94 222L510.73 270.64M575.94 222L656.93 326.15M617.18 215.41L656.93 326.15M617.18 215.41L510.73 270.64M798.13 214.4L783.78 325.4M911.32 157.26L798.13 214.4M911.32 157.26L783.66 109.26M1038.78 226.67L1001.72 309.17M1038.78 226.67L1131.8 193.88M1038.78 226.67L1172.72 269.59M1131.8 193.88L1172.72 269.59M88.09 300.22L182.25 272.07M88.09 300.22L221.99 232.88M182.25 272.07L283.19 270.03M408.08 297.82L510.73 270.64M408.08 297.82L404 421.31M656.93 326.15L641.54 442.27M656.93 326.15L783.78 325.4M783.78 325.4L862.5 394.84M910.62 340.83L862.5 394.84M910.62 340.83L1001.72 309.17M910.62 340.83L783.78 325.4M1001.72 309.17L979.57 464.41M1172.72 269.59L1149.85 408.33M13.94 477.26L79.42 524.1M13.94 477.26L88.09 300.22M13.94 477.26L63.61 678.6M217.68 423.32L322.23 445.17M217.68 423.32L182.25 272.07M217.68 423.32L283.19 270.03M322.23 445.17L404 421.31M322.23 445.17L435.02 526.85M404 421.31L435.02 526.85M404 421.31L525.54 421.1M525.54 421.1L641.54 442.27M525.54 421.1L435.02 526.85M641.54 442.27L768.94 475.42M768.94 475.42L862.5 394.84M768.94 475.42L801.5 597.29M768.94 475.42L699.47 585.69M979.57 464.41L891.25 545.81M979.57 464.41L1045.96 572.94M979.57 464.41L862.5 394.84M1149.85 408.33L1102.6 527.33M1149.85 408.33L1001.72 309.17M79.42 524.1L63.61 678.6M79.42 524.1L219.8 620.36M219.8 620.36L194.92 705.26M219.8 620.36L340.67 600.93M219.8 620.36L299.02 739.23M340.67 600.93L435.02 526.85M340.67 600.93L299.02 739.23M571.13 564.9L560.11 668.46M571.13 564.9L699.47 585.69M571.13 564.9L435.02 526.85M699.47 585.69L801.5 597.29M699.47 585.69L671.67 691.46M801.5 597.29L891.25 545.81M801.5 597.29L863.48 681.37M891.25 545.81L863.48 681.37M1045.96 572.94L1102.6 527.33M1045.96 572.94L891.25 545.81M1102.6 527.33L979.57 464.41M63.61 678.6L194.92 705.26M63.61 678.6L219.8 620.36M194.92 705.26L299.02 739.23M456.07 709.31L560.11 668.46M456.07 709.31L340.67 600.93M456.07 709.31L299.02 739.23M560.11 668.46L671.67 691.46M671.67 691.46L764.04 704.93M764.04 704.93L863.48 681.37M764.04 704.93L801.5 597.29M1033.87 737.45L1139.98 709.3M1033.87 737.45L1045.96 572.94M1033.87 737.45L863.48 681.37M1139.98 709.3L1045.96 572.94M1139.98 709.3L1102.6 527.33"/><path class="mesh-d" d="M103.08 39.43a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M153.8 43.02a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M317.11 23.34a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M569.21 89.68a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M661.24 80.43a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M781.46 109.26a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M851.56 105.52a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M1052.59 83.12a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M25.16 205.93a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M219.79 232.88a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M442.81 190.92a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M573.74 222a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M614.98 215.41a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M795.93 214.4a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M1036.58 226.67a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M1129.6 193.88a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M85.89 300.22a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M280.99 270.03a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M508.53 270.64a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M654.73 326.15a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M781.58 325.4a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M908.42 340.83a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M999.52 309.17a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M1170.52 269.59a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M11.74 477.26a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M215.48 423.32a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M320.03 445.17a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M401.8 421.31a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M523.34 421.1a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M639.34 442.27a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M766.74 475.42a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M860.3 394.84a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M977.37 464.41a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M1147.65 408.33a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M77.22 524.1a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M217.6 620.36a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M338.47 600.93a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M432.82 526.85a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M568.93 564.9a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M697.27 585.69a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M889.05 545.81a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M1043.76 572.94a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M1100.4 527.33a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M61.41 678.6a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M192.72 705.26a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M453.87 709.31a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M557.91 668.46a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M669.47 691.46a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M861.28 681.37a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M1031.67 737.45a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M1137.78 709.3a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0"/><circle class="tw halo" style="--i:0" cx="764.04" cy="704.93" r="13"/><circle class="tw halo" style="--i:1" cx="182.25" cy="272.07" r="13"/><circle class="tw halo" style="--i:2" cx="911.32" cy="157.26" r="13"/><circle class="tw halo" style="--i:3" cx="1152.15" cy="90.62" r="13"/><circle class="tw halo" style="--i:4" cx="423.53" cy="23.95" r="13"/><circle class="tw halo" style="--i:5" cx="260.62" cy="174.27" r="13"/><circle class="tw halo" style="--i:6" cx="299.02" cy="739.23" r="13"/><circle class="tw halo" style="--i:7" cx="801.5" cy="597.29" r="13"/><circle class="tw halo" style="--i:8" cx="408.08" cy="297.82" r="13"/><g class="mesh-h"><path class="tw" style="--i:0" d="M759.64 704.93a4.4 4.4 0 1 0 8.8 0a4.4 4.4 0 1 0 -8.8 0"/><path class="tw" style="--i:1" d="M177.85 272.07a4.4 4.4 0 1 0 8.8 0a4.4 4.4 0 1 0 -8.8 0"/><path class="tw" style="--i:2" d="M906.92 157.26a4.4 4.4 0 1 0 8.8 0a4.4 4.4 0 1 0 -8.8 0"/><path class="tw" style="--i:3" d="M1147.75 90.62a4.4 4.4 0 1 0 8.8 0a4.4 4.4 0 1 0 -8.8 0"/><path class="tw" style="--i:4" d="M419.13 23.95a4.4 4.4 0 1 0 8.8 0a4.4 4.4 0 1 0 -8.8 0"/><path class="tw" style="--i:5" d="M256.22 174.27a4.4 4.4 0 1 0 8.8 0a4.4 4.4 0 1 0 -8.8 0"/><path class="tw" style="--i:6" d="M294.62 739.23a4.4 4.4 0 1 0 8.8 0a4.4 4.4 0 1 0 -8.8 0"/><path class="tw" style="--i:7" d="M797.1 597.29a4.4 4.4 0 1 0 8.8 0a4.4 4.4 0 1 0 -8.8 0"/><path class="tw" style="--i:8" d="M403.68 297.82a4.4 4.4 0 1 0 8.8 0a4.4 4.4 0 1 0 -8.8 0"/></g></svg><!--/art:hero-mesh-->
+      <div class="hero-glow" aria-hidden="true"></div>
       <div class="container hero-grid">
         <div class="hero-copy">
-          <h1 id="hero-title">A private file server on the computer you already own.</h1>
-          <p class="lead">Open your files from any browser, stream video to your phone and back up your camera roll. No cloud account, no subscription, no new hardware.</p>
-          <div class="cta-row">
-            <a class="btn btn-primary" href="#install">Get started</a>
+          <h1 id="hero-title"><span class="ln"><span style="--n:0">A private file server</span></span>
+            <span class="ln"><span style="--n:1">on the computer</span></span>
+            <span class="ln"><span style="--n:2">you already own.</span></span></h1>
+          <p class="lead" data-in style="--n:3">Open your files from any browser, stream video to your phone and back up your camera roll. No cloud account, no subscription, no new hardware.</p>
+          <div class="cta-row" data-in style="--n:4">
+            <a class="btn btn-primary" href="#install" data-magnetic>Get started</a>
             <a class="btn btn-ghost" href="https://github.com/all3n2601/pocket-nas">
               <svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>
               View on GitHub
             </a>
           </div>
-          <p class="fineprint">Free and open source under the MIT licence. Early-stage software: today you install it from source, with a terminal.</p>
+          <p class="fineprint" data-in style="--n:5">Free and open source under the MIT licence. Early-stage software: today you install it from source, with a terminal.</p>
         </div>
 
-        <figure class="hero-scene" id="flow">
+        <figure class="hero-scene" id="flow" data-par="0.04" data-par-top data-in style="--n:3">
           <svg viewBox="0 0 640 470" role="img" aria-labelledby="flow-title flow-desc" xmlns="http://www.w3.org/2000/svg">
             <title id="flow-title">Files moving from a home computer to a phone and a laptop</title>
             <desc id="flow-desc">An animation of file icons travelling from a desktop computer at home to a phone and a laptop.</desc>
@@ -150,11 +196,12 @@
               <rect x="0" y="0" width="640" height="470" fill="url(#glow)"/>
 
               <!-- routes -->
-              <path id="route-phone" class="route" d="M196 206 C330 206 360 112 511 112"/>
-              <path id="route-laptop" class="route" d="M196 262 C330 262 350 372 536 372"/>
+              <path id="route-phone" class="flow-route" d="M196 206 C330 206 360 112 511 112"/>
+              <path id="route-laptop" class="flow-route" d="M196 262 C330 262 350 372 536 372"/>
 
               <!-- computer -->
               <g class="device" id="dev-pc" transform="translate(36 160)">
+                <g class="bob">
                 <rect class="body" width="208" height="140" rx="16"/>
                 <rect class="screen" x="10" y="10" width="188" height="112" rx="9"/>
                 <rect class="tile" x="24" y="24" width="46" height="36" rx="8"/>
@@ -162,15 +209,18 @@
                 <rect class="tile" x="136" y="24" width="46" height="36" rx="8"/>
                 <rect class="row" x="24" y="76" width="120" height="6" rx="3"/>
                 <rect class="row" x="24" y="92" width="86" height="6" rx="3"/>
+                <circle class="beat" cx="182" cy="95" r="4.5"/>
                 <circle class="live" cx="182" cy="95" r="4.5"/>
                 <rect class="neck" x="92" y="140" width="24" height="22"/>
                 <rect class="foot" x="62" y="160" width="84" height="9" rx="4.5"/>
+              </g>
               </g>
               <text class="label" x="140" y="342" text-anchor="middle">Your computer</text>
               <text class="sublabel" x="140" y="362" text-anchor="middle">Files stay on its disks</text>
 
               <!-- phone -->
               <g class="device" id="dev-phone" transform="translate(468 34)">
+                <g class="bob">
                 <rect class="body" width="86" height="158" rx="19"/>
                 <rect class="screen" x="6" y="6" width="74" height="146" rx="14"/>
                 <rect class="notch" x="30" y="11" width="26" height="6" rx="3"/>
@@ -181,10 +231,12 @@
                 <rect class="tile" x="14" y="92" width="27" height="27" rx="6"/>
                 <rect class="tile" x="45" y="92" width="27" height="27" rx="6"/>
               </g>
+              </g>
               <text class="label" x="511" y="226" text-anchor="middle">Your phone</text>
 
               <!-- laptop -->
               <g class="device" id="dev-laptop" transform="translate(436 322)">
+                <g class="bob">
                 <rect class="body" x="14" y="0" width="172" height="104" rx="11"/>
                 <rect class="screen" x="22" y="8" width="156" height="88" rx="6"/>
                 <rect class="tile" x="34" y="20" width="40" height="30" rx="7"/>
@@ -194,6 +246,7 @@
                 <rect class="row" x="34" y="76" width="68" height="6" rx="3"/>
                 <path class="foot" d="M0 108h200v3a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8z"/>
               </g>
+              </g>
               <text class="label" x="536" y="456" text-anchor="middle">Your laptop</text>
 
               <!-- arrival rings -->
@@ -201,6 +254,7 @@
               <circle class="ping" id="ping-laptop" cx="536" cy="372" r="64"/>
 
               <!-- files in flight -->
+              <g id="trails"></g>
               <g id="chips">
                 <g class="chip" data-route="route-phone" data-delay="0">
                   <rect class="chip-bg" width="150" height="34" rx="11"/>
@@ -231,6 +285,7 @@
           </svg>
         </figure>
       </div>
+      <div class="hero-fade" aria-hidden="true"><!--art:grid-fade--><svg class="art grid-fade" viewBox="0 0 1440 96" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><path d="M13.85 8h0M41.54 8h0M96.92 8h0M124.62 8h0M152.31 8h0M180 8h0M207.69 8h0M235.38 8h0M263.08 8h0M290.77 8h0M318.46 8h0M346.15 8h0M373.85 8h0M401.54 8h0M429.23 8h0M456.92 8h0M484.62 8h0M512.31 8h0M567.69 8h0M595.38 8h0M623.08 8h0M650.77 8h0M678.46 8h0M706.15 8h0M733.85 8h0M761.54 8h0M789.23 8h0M816.92 8h0M844.62 8h0M872.31 8h0M900 8h0M955.38 8h0M983.08 8h0M1010.77 8h0M1038.46 8h0M1066.15 8h0M1093.85 8h0M1121.54 8h0M1149.23 8h0M1176.92 8h0M1204.62 8h0M1232.31 8h0M1260 8h0M1287.69 8h0M1315.38 8h0M1343.08 8h0M1370.77 8h0M1398.46 8h0M1426.15 8h0M13.85 22h0M41.54 22h0M96.92 22h0M124.62 22h0M152.31 22h0M180 22h0M207.69 22h0M235.38 22h0M290.77 22h0M346.15 22h0M401.54 22h0M429.23 22h0M456.92 22h0M567.69 22h0M650.77 22h0M706.15 22h0M733.85 22h0M761.54 22h0M789.23 22h0M816.92 22h0M844.62 22h0M900 22h0M955.38 22h0M983.08 22h0M1010.77 22h0M1038.46 22h0M1066.15 22h0M1093.85 22h0M1121.54 22h0M1149.23 22h0M1232.31 22h0M1260 22h0M1287.69 22h0M1315.38 22h0M1343.08 22h0M1398.46 22h0M69.23 36h0M124.62 36h0M180 36h0M207.69 36h0M235.38 36h0M263.08 36h0M290.77 36h0M456.92 36h0M540 36h0M567.69 36h0M595.38 36h0M678.46 36h0M706.15 36h0M733.85 36h0M761.54 36h0M789.23 36h0M816.92 36h0M844.62 36h0M872.31 36h0M900 36h0M927.69 36h0M955.38 36h0M983.08 36h0M1010.77 36h0M1093.85 36h0M1121.54 36h0M1149.23 36h0M1176.92 36h0M1232.31 36h0M1260 36h0M1370.77 36h0M1426.15 36h0M41.54 50h0M124.62 50h0M152.31 50h0M263.08 50h0M290.77 50h0M346.15 50h0M373.85 50h0M456.92 50h0M540 50h0M567.69 50h0M623.08 50h0M789.23 50h0M927.69 50h0M983.08 50h0M1066.15 50h0M1093.85 50h0M1121.54 50h0M1232.31 50h0M1260 50h0M1287.69 50h0M13.85 64h0M69.23 64h0M318.46 64h0M401.54 64h0M595.38 64h0M623.08 64h0M650.77 64h0M844.62 64h0M1093.85 64h0M1121.54 64h0M1176.92 64h0M1204.62 64h0M1260 64h0M1315.38 64h0M1398.46 64h0M41.54 78h0M69.23 78h0M235.38 78h0M484.62 78h0M706.15 78h0M733.85 78h0M872.31 78h0M1149.23 78h0M1176.92 78h0M1398.46 78h0"/></svg><!--/art:grid-fade--></div>
     </section>
 
     <!-- Privacy and ownership -->
@@ -240,6 +295,27 @@
           <h2 id="promise-title">Your files stay on your machine.</h2>
           <p class="lead-sm">Pocket NAS is a server you run yourself. It reads and writes the folders you choose on your own disks, and that is where your files live.</p>
         </div>
+        <div class="promise-body">
+        <figure class="scene-fig art-host" id="privacy-scene"><!--art:privacy--><svg class="art scene-art" viewBox="0 0 560 340" role="img" aria-labelledby="pv-t pv-d"><title id="pv-t">Your files stay at home</title><desc id="pv-d">A house holding your computer and a locked drive. A dotted ring of your own devices (a phone, a laptop and a browser) surrounds it. A crossed-out cloud sits outside the ring.</desc><defs><radialGradient id="pv-glow" cx=".5" cy=".55" r=".5"><stop offset="0" style="stop-color:var(--art-a,#2563EB);stop-opacity:.2"/><stop offset="1" style="stop-color:var(--art-a,#2563EB);stop-opacity:0"/></radialGradient></defs><ellipse cx="280" cy="190" rx="262" ry="160" fill="url(#pv-glow)" stroke="none"/>
+<ellipse class="ring" cx="280" cy="186" rx="236" ry="138"/>
+<g class="sat s1"><g transform="translate(31 162) scale(1)"><rect class="fw" width="26" height="48" rx="7"/><path class="k2" d="M9.5 6h7"/><rect class="fs" x="5" y="12" width="16" height="11" rx="3"/><rect class="fs" x="5" y="27" width="16" height="11" rx="3"/></g></g>
+<g class="sat s2"><g transform="translate(516 184)"><rect class="fw" x="-23" y="-17" width="46" height="29" rx="5"/><rect class="fs" x="-17" y="-11" width="34" height="17" rx="2.5"/><path class="fw" d="M-31 16h62l-3.5 6.5h-55z"/></g></g>
+<g class="sat s3"><g transform="translate(280 48)"><rect class="fw" x="-31" y="-19" width="62" height="38" rx="7"/><path class="k2" d="M-31-8.5h62"/><circle class="k2" cx="-23.5" cy="-13.7" r="1.2"/><circle class="k2" cx="-18.5" cy="-13.7" r="1.2"/><rect class="fs" x="-24" y="-2" width="20" height="12" rx="3"/><path class="k2" d="M1 1h22M1 8h14"/></g></g>
+<path class="k2" d="M128 282H432"/>
+<path class="fw" d="M172 178v92a10 10 0 0 0 10 10h196a10 10 0 0 0 10-10v-92L280 98z"/>
+<path class="acb" style="stroke-width:3" d="M154 192 280 90l126 102"/>
+<circle class="fb" cx="280" cy="79" r="4"/>
+<circle class="fs" cx="280" cy="147" r="10"/><path class="k2" d="M280 137v20M270 147h20"/>
+<rect class="fw" x="196" y="192" width="68" height="46" rx="7"/>
+<rect class="fs" x="203" y="199" width="54" height="32" rx="3.5"/>
+<path class="k2" d="M210 208h26M210 215h18"/>
+<path class="k" d="M230 238v12M216 252h28"/>
+<rect class="fw" x="282" y="224" width="88" height="44" rx="10"/>
+<path class="k2" d="M292 237h30M292 247h30"/>
+<circle class="ok" cx="356" cy="256" r="3.4"/>
+<g class="lock hv" style="--ty:-2px"><path class="k" style="stroke-width:2.4" d="M338 214v-9a10 10 0 0 1 20 0v9"/><rect class="fb" x="330" y="212" width="36" height="28" rx="8"/><circle cx="348" cy="223.5" r="3.3" fill="#fff" stroke="none"/><path class="wl" style="stroke-width:2" d="M348 226.5v5"/></g>
+<g class="ghost" transform="translate(38 24) scale(3.4)"><path class="k2" style="stroke-width:.44;stroke-dasharray:1.2 1.3" d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 9.5 4 4 0 0 1 17.5 18z"/></g>
+<path class="k" style="stroke-width:1.5" d="M50 82 94 30"/></svg><!--/art:privacy--></figure>
         <ul class="promise-list">
           <li>
             <svg class="icon icon-lg" aria-hidden="true"><use href="#i-disk"/></svg>
@@ -263,17 +339,20 @@
             </div>
           </li>
         </ul>
+        </div>
       </div>
       <div class="container">
-        <aside class="callout" aria-label="What changes when you leave home">
+        <div class="callout" role="note" aria-label="What changes when you leave home">
           <svg class="icon icon-lg" aria-hidden="true"><use href="#i-globe"/></svg>
           <p><strong>Away from home is your choice.</strong> Remote access is optional and off by default. Tailscale keeps traffic between your own devices. A Cloudflare tunnel gives you a public web address, and your traffic then passes through Cloudflare. <a href="#anywhere">Compare the options</a>.</p>
-        </aside>
+        </div>
       </div>
     </section>
 
     <!-- Screenshots -->
-    <section class="section section-tint" id="screens" aria-labelledby="screens-title">
+    <div class="wave" aria-hidden="true"><svg viewBox="0 0 1440 80" preserveAspectRatio="none" focusable="false"><use href="#wave-1"/></svg></div>
+
+    <section class="section section-tint flush-b" id="screens" aria-labelledby="screens-title">
       <div class="container">
         <div class="section-head">
           <h2 id="screens-title">The real interface.</h2>
@@ -287,7 +366,7 @@
           </div>
 
           <div class="showcase-stage">
-            <div class="frame">
+            <div class="frame" data-tilt data-par="-0.03">
               <div class="frame-bar" aria-hidden="true"><span></span><span></span><span></span></div>
               <div class="tabpanel" role="tabpanel" id="panel-files" aria-labelledby="tab-files">
                 <img class="only-light" src="assets/shot-files-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Pocket NAS Files screen in light theme: a folder of eight generated landscape photos shown as a thumbnail grid, with Upload, New folder, Tidy up, ZIP, Search and Trash buttons above.">
@@ -299,7 +378,7 @@
               </div>
             </div>
 
-            <figure class="phone">
+            <figure class="phone" data-par="-0.07">
               <div class="phone-body">
                 <img class="only-light" src="assets/phone-photos-light.webp" width="780" height="1688" loading="lazy" decoding="async" alt="Pocket NAS Photos screen at phone width in light theme: backed-up photos grouped by day.">
                 <img class="only-dark" src="assets/phone-photos-dark.webp" width="780" height="1688" loading="lazy" decoding="async" alt="Pocket NAS Photos screen at phone width in dark theme: backed-up photos grouped by day.">
@@ -312,6 +391,8 @@
     </section>
 
     <!-- Features -->
+    <div class="wave wave-flip" aria-hidden="true"><svg viewBox="0 0 1440 80" preserveAspectRatio="none" focusable="false"><use href="#wave-2"/></svg></div>
+
     <section class="section" id="features" aria-labelledby="features-title">
       <div class="container">
         <div class="section-head">
@@ -319,63 +400,119 @@
           <p class="lead-sm">The web app does it all. The phone and Mac app covers the same ground, apart from first-time server setup and folder management, which are web-only.</p>
         </div>
         <ul class="feature-grid">
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-transfer"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-transfer--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><g class="hv" style="--ty:-3.5px"><rect class="fw" x="21" y="8" width="22" height="22" rx="3.5"/><path class="k2" d="M26 15h12M26 20h12M26 25h6"/></g>
+<path class="fw" d="M10 22a3 3 0 0 1 3-3h9l4 4h25a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3z"/>
+<g class="hv" style="--ty:-2.5px"><path class="ac" d="M25 44V34m-4 4 4-4 4 4"/></g>
+<g class="hv" style="--ty:2.5px"><path class="ac" d="M39 34v10m-4-4 4 4 4-4"/></g></svg><!--/art:icon-transfer--></span>
             <h3>Browse and transfer</h3>
             <p>Upload, download, rename, move, copy and zip. Large uploads can resume.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-video"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-video--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><rect class="fw" x="9" y="12" width="46" height="30" rx="7"/>
+<path class="k2" d="M14 17.5h6M44 17.5h6"/>
+<path class="fa hv" style="--s:1.18" d="M28 20.5v15l12.5-7.5z"/>
+<path class="k2" d="M13 51h38"/>
+<path class="ac pg" pathLength="1" style="--a:.55;--b:.86" d="M13 51h38"/>
+<circle class="fw hv" cx="13" cy="51" r="3.3" style="--tx0:21px;--tx:32px"/></svg><!--/art:icon-video--></span>
             <h3>Video that seeks</h3>
             <p>MP4, MOV, M4V and WebM play straight from the server. With ffmpeg installed, MKV, AVI and HEVC are converted to play too.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-search"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-search--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><rect class="fw" x="9" y="9" width="34" height="40" rx="5"/>
+<path class="k2" d="M15 18h22M15 25h22M15 32h12"/>
+<g class="hv" style="--tx:-4px;--ty:-3px"><circle class="ls" cx="41" cy="38" r="12"/><path class="k2" d="M35.5 36.5a6.5 6.5 0 0 1 5-4.2"/><path class="ac" style="stroke-width:3.2" d="M50 47l7 7"/></g></svg><!--/art:icon-search--></span>
             <h3>Search and Recent</h3>
             <p>Find files by name, or by what is inside text files. With nothing typed, you see what changed lately.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-sparkles"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-tidy--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><rect class="fw dd" x="12" y="13" width="26" height="32" rx="4"/>
+<g class="hv" style="--tx:5px;--ty:4px"><rect class="fw" x="20" y="21" width="26" height="33" rx="4"/><path class="k2" d="M26 30h14M26 36h14M26 42h8"/></g>
+<path class="fa hv" style="--r:90deg;--s:1.18" d="M46 6.5L47.56 13.44L54.5 15L47.56 16.56L46 23.5L44.44 16.56L37.5 15L44.44 13.44Z"/>
+<path class="fa hv" style="--r:-90deg;--s:1.3" d="M54 25.4L54.85 29.15L58.6 30L54.85 30.85L54 34.6L53.15 30.85L49.4 30L53.15 29.15Z"/></svg><!--/art:icon-tidy--></span>
             <h3>Tidy up</h3>
             <p>See where space goes, then clear out duplicates, large files, old files and junk. Everything goes to the trash first.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-star"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-favorites--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><path class="fa hv" style="--r:-14deg;--s:1.1" d="M25 10.5L28.64 19.98L38.79 20.52L30.9 26.92L33.52 36.73L25 31.2L16.48 36.73L19.1 26.92L11.21 20.52L21.36 19.98Z"/>
+<path class="k2" d="M46 12v7M42.5 15.5h7"/>
+<g class="hv" style="--r:-9deg;--tx:1px"><path class="fw" d="M32 39H45l9 9-9 9H32a3 3 0 0 1-3-3V42a3 3 0 0 1 3-3z"/><circle class="k" cx="35.5" cy="48" r="2"/></g></svg><!--/art:icon-favorites--></span>
             <h3>Favorites and tags</h3>
             <p>Pin what you open often and label files your own way. Apply actions to many files at once.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-link"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-share--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><g transform="rotate(-45 28 27)">
+<g class="hv" style="--tx:-3px"><rect class="fw" x="5" y="20.5" width="28" height="13" rx="6.5"/><rect class="k2" x="10" y="24.5" width="14" height="5" rx="2.5"/></g>
+<g class="hv" style="--tx:3px"><rect class="fw" x="23" y="20.5" width="28" height="13" rx="6.5"/><rect class="k2" x="32" y="24.5" width="14" height="5" rx="2.5"/></g>
+</g>
+<circle class="fw" cx="47" cy="46" r="11"/>
+<g class="hv" style="transform-box:view-box;transform-origin:47px 46px;--r:300deg"><path class="ac" d="M47 39.5V46l4 2.6"/></g>
+<path class="k2" d="M47 36.5v1.6M47 54v1.6M37.4 46H39M55 46h1.6"/></svg><!--/art:icon-share--></span>
             <h3>Share links</h3>
             <p>Make a download link or an upload link that expires, with an optional password. Revoke it any time.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-image"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-albums--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><rect class="fw hv" x="16" y="9" width="28" height="34" rx="4" style="--r0:-10deg;--r:-19deg;opacity:.7"/>
+<rect class="fw hv" x="20" y="10" width="28" height="34" rx="4" style="--r0:8deg;--r:16deg;opacity:.85"/>
+<g class="hv" style="--ty:-1.5px"><rect class="fw" x="13" y="14" width="32" height="36" rx="4.5"/>
+<circle class="fa" cx="23.5" cy="25" r="3.4"/>
+<path class="fs" d="M14.5 44l9.5-11 6.5 7 4.5-4.5 8 8.5z"/></g>
+<g class="hv" style="--ty:-2px;--s:1.1"><rect class="fa" x="34" y="38" width="22" height="17" rx="4.5"/><path class="wl" d="M39.5 44h6.5M39.5 49h4.5"/><path d="M50.3 43.2v6.6l4.4-3.3z" fill="#fff" stroke="#fff"/></g></svg><!--/art:icon-albums--></span>
             <h3>Albums and playlists</h3>
             <p>Group photos into albums and music or video into playlists, in the phone and Mac app.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-backup"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-backup--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><rect class="fw" x="17" y="8" width="27" height="47" rx="7.5"/>
+<path class="k2" d="M26 13h9"/>
+<rect class="fs" x="22.5" y="19" width="7.5" height="7.5" rx="2"/>
+<rect class="fa hv" x="31.5" y="19" width="7.5" height="7.5" rx="2" style="--ty:-4px;--tx:1.5px"/>
+<rect class="fs" x="22.5" y="29" width="7.5" height="7.5" rx="2"/>
+<rect class="fs" x="31.5" y="29" width="7.5" height="7.5" rx="2"/>
+<rect class="fs" x="22.5" y="39" width="7.5" height="7.5" rx="2"/>
+<g class="hv" style="--s:1.2"><circle class="fa" cx="46" cy="45" r="8"/><path class="wl" style="stroke-width:2" d="M42.3 45.3l2.7 2.7 4.8-5.2"/></g>
+<g class="hv" style="--ty:-3px"><path class="k2" d="M53 24V12m-4.5 4.5L53 12l4.5 4.5"/></g></svg><!--/art:icon-backup--></span>
             <h3>Phone photo backup</h3>
             <p>New photos upload from your camera roll on their own. Photos the server already has are skipped.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-history"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-versions--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><g class="hv" style="--tx:3px;--ty:-2.5px"><rect class="fw" x="28" y="7" width="24" height="30" rx="4" style="opacity:.6"/></g>
+<g class="hv" style="--tx:1.5px;--ty:-1.2px"><rect class="fw" x="22" y="13" width="24" height="30" rx="4" style="opacity:.82"/></g>
+<rect class="fw" x="14" y="20" width="24" height="31" rx="4"/>
+<path class="k2" d="M19.5 29h13M19.5 34.5h13M19.5 40h8"/>
+<circle class="fw" cx="46" cy="46" r="11"/>
+<g transform="translate(36.4 36.4) scale(.8)"><g class="hv" style="--r:-80deg"><path class="ac" style="stroke-width:1.9" d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5M3.5 4v4.5H8M12 8v4.5l3 1.8"/></g></g></svg><!--/art:icon-versions--></span>
             <h3>File versions</h3>
-            <p>Save a snapshot of a file and restore an earlier copy later.</p>
+            <p>Save a snapshot of a file by hand, then restore an earlier copy whenever you need it. Up to 20 are kept per file, and nothing is saved automatically.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-activity"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-users--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><circle class="fs" cx="42" cy="18" r="5.8"/><path class="fs" d="M32.5 37v-1a9.5 9.5 0 0 1 19 0v1z"/>
+<g class="hv" style="--ty:-1.5px"><circle class="fw" cx="25" cy="17" r="6.8"/></g>
+<path class="fw" d="M12.5 37.5V36a12.5 12.5 0 0 1 25 0v1.5z"/>
+<path class="k2" d="M9 43.5h46"/>
+<path class="ac hd" pathLength="1" d="M9 52h10.5l3.5-6.5 5 11.5 4.5-9 2.5 4H55"/></svg><!--/art:icon-users--></span>
             <h3>Users and activity log</h3>
             <p>Give family members their own sign-in and see what happened on the server.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-disk"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-disk--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><path class="k2" d="M16 26a16 16 0 0 1 32 0"/>
+<path class="ac" pathLength="1" style="stroke-dasharray:.62 1" d="M16 26a16 16 0 0 1 32 0"/>
+<g class="hv" style="transform-box:view-box;transform-origin:32px 26px;--r0:-38deg;--r:30deg"><path class="k" d="M32 26V13.5"/></g>
+<circle class="fw" cx="32" cy="26" r="2.6"/>
+<rect class="fw" x="9" y="32" width="46" height="21" rx="6"/>
+<rect class="k2" x="15" y="40" width="27" height="5.5" rx="2.75"/>
+<rect class="fa" x="15" y="40" width="17" height="5.5" rx="2.75"/>
+<circle class="ok hv" cx="48.5" cy="42.75" r="2.7" style="--s:1.35"/></svg><!--/art:icon-disk--></span>
             <h3>Disk health</h3>
             <p>Check that your disks are online and how full they are, before it becomes a problem.</p>
           </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-chat"/></svg>
+          <li class="art-host">
+            <span class="art-wrap"><!--art:icon-assistant--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><path class="fw" d="M9 12a4 4 0 0 1 4-4h22a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H22l-7 6v-6h-2a4 4 0 0 1-4-4z"/>
+<path class="k2" d="M15 15.5h18M15 21.5h10"/>
+<path class="fa hv" style="--r:90deg;--s:1.25" d="M48 6.5L49.38 12.62L55.5 14L49.38 15.38L48 21.5L46.62 15.38L40.5 14L46.62 12.62Z"/>
+<rect class="fw" x="22" y="38" width="35" height="17" rx="5"/>
+<rect class="fs" x="26" y="42.5" width="8" height="8" rx="2.4"/>
+<path class="k" d="M37 46.5h5.5m-2-2 2 2-2 2"/>
+<g class="hv" style="--s:1.2"><circle class="fa" cx="50.5" cy="46.5" r="4.6"/><path class="wl" style="stroke-width:1.7" d="M48.3 46.6l1.6 1.6 2.9-3.2"/></g></svg><!--/art:icon-assistant--></span>
             <h3>Assistant, if you want it</h3>
             <p>Bring your own API key to ask for files or reorganise a folder. It shows each move first and you approve it. Off by default.</p>
           </li>
@@ -384,7 +521,9 @@
     </section>
 
     <!-- Reach it from anywhere -->
-    <section class="section section-tint" id="anywhere" aria-labelledby="anywhere-title">
+    <div class="wave" aria-hidden="true"><svg viewBox="0 0 1440 80" preserveAspectRatio="none" focusable="false"><use href="#wave-3"/></svg></div>
+
+    <section class="section section-tint flush-b" id="anywhere" aria-labelledby="anywhere-title">
       <div class="container">
         <div class="section-head">
           <h2 id="anywhere-title">Reach it from anywhere, on your terms.</h2>
@@ -393,21 +532,35 @@
 
         <div class="route-grid">
           <article class="route">
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-wifi"/></svg>
+            <div class="route-fig"><!--art:route-wifi--><svg class="art route-art" viewBox="0 0 320 112" aria-hidden="true" focusable="false"><rect class="k2" x="8" y="8" width="304" height="96" rx="26" style="stroke-dasharray:2 6"/>
+<g transform="translate(24 32) scale(1)"><rect class="fw" width="26" height="48" rx="7"/><path class="k2" d="M9.5 6h7"/><rect class="fs" x="5" y="12" width="16" height="11" rx="3"/><rect class="fs" x="5" y="27" width="16" height="11" rx="3"/></g>
+<path class="k2" d="M60 76H222" style="stroke-dasharray:1 7"/>
+<g class="wifi"><path class="acb" d="M133.51 61.51 A12 12 0 0 1 150.49 61.51"/><path class="acb" d="M125.03 53.03 A24 24 0 0 1 158.97 53.03"/><path class="acb" d="M116.54 44.54 A36 36 0 0 1 167.46 44.54"/><circle class="fb" cx="142" cy="70" r="3"/></g>
+<g transform="translate(236 28)"><path class="fw" d="M3 27 28 6l25 21v26a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path class="acb" d="M0 29 28 4.5 56 29"/><rect class="fs" x="14" y="29" width="28" height="17" rx="3.5"/><path class="k2" d="M22 52h12"/><circle class="ok" cx="38" cy="42" r="2"/></g><circle class="packet" r="4.6" style="offset-path:path('M60 76H222')" fill="url(#agb)" stroke="none"/></svg><!--/art:route-wifi--></div>
             <h3>Same Wi-Fi</h3>
             <p class="route-tag">Home network only</p>
             <p>Nothing to install. Your phone and computer talk directly.</p>
             <p class="tradeoff"><strong>Trade-off:</strong> it stops working the moment you leave the house.</p>
           </article>
           <article class="route route-pick">
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-mesh"/></svg>
+            <div class="route-fig"><!--art:route-tailscale--><svg class="art route-art" viewBox="0 0 320 112" aria-hidden="true" focusable="false"><path class="k2" d="M56 66 146 40M174 40l90 26" style="stroke-dasharray:1 7"/>
+<path class="k2" d="M62 80C110 104 210 104 258 80" style="stroke-dasharray:1 7"/>
+<g class="node"><circle class="fw" cx="44" cy="78" r="19"/><rect class="k" x="38.5" y="68" width="11" height="20" rx="3.2"/><path class="k2" d="M42 71.5h4"/></g>
+<g class="node"><circle class="fw" cx="160" cy="30" r="19"/><rect class="k" x="150" y="23" width="20" height="12.5" rx="2.5"/><path class="k" d="M146.5 39.5h27"/></g>
+<g class="node"><circle class="fw" cx="276" cy="78" r="19"/><rect class="k" x="266" y="68.5" width="20" height="13.5" rx="3"/><path class="k" d="M276 82v4.5M270.5 87h11"/></g>
+<g class="hv" style="--s:1.12"><circle class="fb" cx="160" cy="97" r="9.5"/><path class="k" style="stroke:#fff" d="M156.4 96v-2a3.6 3.6 0 0 1 7.2 0v2"/><rect x="154.8" y="96" width="10.4" height="7" rx="2" fill="#fff" stroke="none"/></g><circle class="packet" r="4.6" style="offset-path:path('M62 80C110 104 210 104 258 80')" fill="url(#agb)" stroke="none"/></svg><!--/art:route-tailscale--></div>
             <h3>Tailscale</h3>
             <p class="route-tag">Private, recommended</p>
             <p>A private network that only your own devices can join. No router changes and no public address.</p>
             <p class="tradeoff"><strong>Trade-off:</strong> you need a free Tailscale account and its app on the computer and on every device you use.</p>
           </article>
           <article class="route">
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-cloud"/></svg>
+            <div class="route-fig"><!--art:route-cloudflare--><svg class="art route-art" viewBox="0 0 320 112" aria-hidden="true" focusable="false"><g transform="translate(22 34) scale(1)"><rect class="fw" width="26" height="48" rx="7"/><path class="k2" d="M9.5 6h7"/><rect class="fs" x="5" y="12" width="16" height="11" rx="3"/><rect class="fs" x="5" y="27" width="16" height="11" rx="3"/></g>
+<path class="k2" d="M60 58H262" style="stroke-dasharray:1 7"/>
+<path class="fw" d="M126 78a17 17 0 0 1-2-33 24 24 0 0 1 46-5 20 20 0 0 1 12 38z"/>
+<circle class="k2" cx="154" cy="58" r="11"/><path class="k2" d="M143 58h22M154 47c-5 6-5 16 0 22M154 47c5 6 5 16 0 22"/>
+<path class="acb" style="stroke-width:1.8" d="M126 78a17 17 0 0 1-2-33 24 24 0 0 1 46-5 20 20 0 0 1 12 38z" pathLength="1"/>
+<g transform="translate(236 28)"><path class="fw" d="M3 27 28 6l25 21v26a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path class="acb" d="M0 29 28 4.5 56 29"/><rect class="fs" x="14" y="29" width="28" height="17" rx="3.5"/><path class="k2" d="M22 52h12"/><circle class="ok" cx="38" cy="42" r="2"/></g><circle class="packet" r="4.6" style="offset-path:path('M60 58H262')" fill="url(#agb)" stroke="none"/></svg><!--/art:route-cloudflare--></div>
             <h3>Cloudflare quick tunnel</h3>
             <p class="route-tag">Public link</p>
             <p>One click gives you a temporary <code>https</code> address that works in any browser, with no open router port.</p>
@@ -429,6 +582,8 @@
     </section>
 
     <!-- Install -->
+    <div class="wave wave-flip" aria-hidden="true"><svg viewBox="0 0 1440 80" preserveAspectRatio="none" focusable="false"><use href="#wave-4"/></svg></div>
+
     <section class="section" id="install" aria-labelledby="install-title">
       <div class="container split split-install">
         <div class="split-lead split-sticky">
@@ -440,6 +595,8 @@
           </div>
         </div>
 
+        <div class="steps-wrap">
+        <div class="steps-line" aria-hidden="true"><!--art:steps--><svg preserveAspectRatio="none" class="art steps-art" viewBox="0 0 40 100" aria-hidden="true" focusable="false"><defs><linearGradient id="st-g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="100"><stop offset="0" style="stop-color:var(--art-a,#2563EB)"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8)"/></linearGradient></defs><path class="steps-draw" pathLength="1" d="M20 0V100"/></svg><!--/art:steps--></div>
         <ol class="steps">
           <li>
             <h3>Start the server</h3>
@@ -480,11 +637,14 @@
             <p class="step-note">On Windows, allow the program on private networks if the system asks, so phones on your Wi-Fi can reach it. The server stops when you close the terminal, and running it as a background service is up to you.</p>
           </li>
         </ol>
+        </div>
       </div>
     </section>
 
     <!-- Platforms -->
-    <section class="section section-tint" id="platforms" aria-labelledby="platforms-title">
+    <div class="wave" aria-hidden="true"><svg viewBox="0 0 1440 80" preserveAspectRatio="none" focusable="false"><use href="#wave-2"/></svg></div>
+
+    <section class="section section-tint flush-b" id="platforms" aria-labelledby="platforms-title">
       <div class="container">
         <div class="section-head">
           <h2 id="platforms-title">Where it runs, and how finished each part is.</h2>
@@ -520,6 +680,8 @@
     </section>
 
     <!-- FAQ -->
+    <div class="wave wave-flip" aria-hidden="true"><svg viewBox="0 0 1440 80" preserveAspectRatio="none" focusable="false"><use href="#wave-1"/></svg></div>
+
     <section class="section" id="faq" aria-labelledby="faq-title">
       <div class="container split">
         <div class="split-lead">
@@ -556,7 +718,7 @@
             <summary><span>How do I back up?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="faq-body">
               <p>For your phone, turn on Phone backup in the app: new photos upload to the folder you choose. For the server itself, your files are ordinary files in the folders you picked, so any backup tool you already use will work on them.</p>
-              <p>Pocket NAS does not copy your files to a second disk for you. The trash and saved versions help with mistakes, but they are not a backup.</p>
+              <p>Pocket NAS does not copy your files to a second disk for you. The trash and the file snapshots you save by hand help with mistakes, but they are not a backup.</p>
             </div>
           </details>
           <details>
@@ -570,11 +732,17 @@
     </section>
 
     <!-- Closing call -->
-    <section class="closing" aria-labelledby="closing-title">
+    <div class="wave wave-dark" aria-hidden="true"><svg viewBox="0 0 1440 80" preserveAspectRatio="none" focusable="false"><use href="#wave-3"/></svg></div>
+
+    <section class="closing" id="closing" aria-labelledby="closing-title">
+      <div class="closing-art" aria-hidden="true"><!--art:closing-mark--><svg class="art closing-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect class="cm-ring" pathLength="1" x="3" y="3" width="58" height="58" rx="16"/>
+<path class="cm-draw" pathLength="1" d="M18.5 33 32 22l13.5 11v12.5a2 2 0 0 1-2 2h-23a2 2 0 0 1-2-2z"/>
+<path class="cm-draw" pathLength="1" d="M28 47.5v-8h8v8"/>
+<circle class="cm-dot" cx="32" cy="14.5" r="3"/></svg><!--/art:closing-mark--></div>
       <div class="container closing-inner">
         <h2 id="closing-title">Put the computer you already own to work.</h2>
         <div class="cta-row">
-          <a class="btn btn-primary" href="#install">Get started</a>
+          <a class="btn btn-primary" href="#install" data-magnetic>Get started</a>
           <a class="btn btn-ghost" href="https://github.com/all3n2601/pocket-nas">
             <svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>
             View on GitHub
@@ -614,6 +782,13 @@
           <li><a href="https://github.com/all3n2601/pocket-nas/blob/main/API.md">HTTP API</a></li>
         </ul>
       </nav>
+    </div>
+    <div class="container footer-bottom">
+      <button class="motion-toggle" id="motion-toggle" type="button" aria-pressed="false">
+        <span class="mt-track" aria-hidden="true"><span class="mt-thumb"></span></span>
+        <span class="mt-label">Reduce motion</span>
+      </button>
+      <p class="mt-note" id="motion-note">Stops animation on this site. It follows your system setting, and you can override it here.</p>
     </div>
   </footer>
 
