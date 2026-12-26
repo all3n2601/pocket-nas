@@ -36,7 +36,7 @@ test.afterAll(async () => {
   await page.context().close();
 });
 
-test("the overview shows where the space goes", async () => {
+test("scanning shows where the space goes", async () => {
   await page.getByRole("button", { name: "Tidy up" }).click();
   await expect(page).toHaveURL(/\/housekeeping$/);
   // Straight after setup nothing is indexed yet; "Scan now" fills it in.
@@ -45,17 +45,20 @@ test("the overview shows where the space goes", async () => {
 });
 
 test("finds a duplicate and moves the older copy to the trash", async () => {
-  await page.getByRole("tab", { name: "Duplicates" }).click();
-  await page.getByRole("button", { name: "Find duplicates" }).click();
-  await expect(page.getByText("a-copy.bin")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("a.bin", { exact: true })).toBeVisible();
-  await expect(page.getByText("Newest", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Scan my files" }).click();
+  await page.getByRole("button", { name: "Review duplicates" }).click({ timeout: 15_000 });
+  const panel = page.getByRole("dialog", { name: "Duplicates" });
+  await expect(panel.getByText("a-copy.bin").first()).toBeVisible();
+  await expect(panel.getByText("a.bin", { exact: true }).first()).toBeVisible();
+  await expect(panel.getByText("Newest", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Select all but the newest" }).click();
-  await expect(page.getByRole("checkbox", { name: "Select a.bin" })).toBeChecked();
-  await expect(page.getByRole("checkbox", { name: "Select a-copy.bin" })).not.toBeChecked();
-  await page.getByRole("button", { name: /Move 1 item/ }).click();
-  await page.getByRole("button", { name: "Yes, move to trash" }).click();
+  await panel.getByRole("button", { name: "Select all but the newest" }).click();
+  await expect(panel.getByRole("checkbox", { name: /Select a\.bin/ })).toBeChecked();
+  await expect(panel.getByRole("checkbox", { name: /Select a-copy\.bin/ })).not.toBeChecked();
+  await panel.getByRole("button", { name: "Move to trash" }).click();
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm).toContainText("Nothing is deleted permanently");
+  await confirm.getByRole("button", { name: "Move to trash" }).click();
   await expect(page.getByText(/Moved 1 item to the trash/)).toBeVisible();
 
   await page.getByRole("button", { name: "Open trash" }).click();
@@ -65,16 +68,16 @@ test("finds a duplicate and moves the older copy to the trash", async () => {
 
 test("clears junk in one go", async () => {
   await page.goto("/housekeeping");
-  await page.getByRole("tab", { name: "Junk" }).click();
-  await expect(page.getByRole("checkbox", { name: "Select .DS_Store" })).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Select ~$draft.docx" })).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Select empty" })).toBeVisible();
-  for (const label of ["System clutter", "Temporary and partial files", "Empty folders"]) {
-    await page.getByRole("button", { name: `Select all in ${label}` }).click();
-  }
-  await page.getByRole("button", { name: /Move 3 items/ }).click();
-  await page.getByRole("button", { name: "Yes, move to trash" }).click();
+  await page.getByRole("button", { name: "Review junk" }).click();
+  const panel = page.getByRole("dialog", { name: "Junk" });
+  await expect(panel.getByRole("checkbox", { name: "Select .DS_Store" })).toBeVisible();
+  await expect(panel.getByRole("checkbox", { name: "Select ~$draft.docx" })).toBeVisible();
+  await expect(panel.getByRole("checkbox", { name: "Select empty" })).toBeVisible();
+  await panel.getByRole("button", { name: "Select all", exact: true }).click();
+  await panel.getByRole("button", { name: "Move to trash" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Move to trash" }).click();
   await expect(page.getByText(/Moved 3 items to the trash/)).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Select .DS_Store" })).toHaveCount(0);
-  await expect(page.getByText("No junk found")).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Review junk" })).toHaveCount(0);
 });
