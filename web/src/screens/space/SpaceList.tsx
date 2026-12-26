@@ -4,6 +4,7 @@ import { Icon } from "../../art/Icon";
 import type { SpaceItem } from "../../types";
 import { formatBytes } from "../../utils";
 import { plural, shortDate } from "../housekeeping/format";
+import { MiddleName } from "./MiddleName";
 import { categoryOf, iconKind, percent, percentValue, sortItems, SORTS, type SortKey } from "./categories";
 
 export type RowState = "off" | "on" | "covered";
@@ -115,7 +116,7 @@ export function SpaceList({ items, total, sort, onSort, stateOf, coveredName, ho
                   <FileIcon kind={iconKind(item)} size={26} />
                 </span>
                 <span className="sp-row-text">
-                  <span className="sp-row-name">{item.name}</span>
+                  <MiddleName className="sp-row-name" name={item.name} />
                   <span className="sp-row-sub">
                     {covered ? `Included with ${coveredName(item)}` : item.is_dir ? `${plural(item.files, "file")}` : shortDate(item.modified_at)}
                   </span>

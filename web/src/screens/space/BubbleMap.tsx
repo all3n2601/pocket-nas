@@ -2,8 +2,9 @@ import { useRef, type CSSProperties, type PointerEvent } from "react";
 import type { SpaceItem } from "../../types";
 import { formatBytes } from "../../utils";
 import { plural } from "../housekeeping/format";
-import type { Bubble, GroupBubble } from "./bubbles";
+import type { Bubble, GroupBubble, ItemBubble } from "./bubbles";
 import { categoryOf } from "./categories";
+import { planLabel, textWidth } from "./labels";
 
 export type MapProps = {
   bubbles: Bubble[];
@@ -30,17 +31,14 @@ export type MapProps = {
 };
 
 const LONG_PRESS_MS = 520;
-
-function fits(name: string, r: number, size: number): string {
-  const room = Math.floor((r * 2 * 0.8) / (size * 0.56));
-  if (name.length <= room) return name;
-  if (room < 4) return "";
-  return `${name.slice(0, room - 1).trimEnd()}…`;
-}
+const RING_MIN_R = 50;
 
 /** The map of bubbles. Pointer only: the list beside it is the keyboard and screen reader version. */
 export function BubbleMap(props: MapProps) {
   const { bubbles, width, height, label, hot, leaving, arrive } = props;
+  // The one worth looking at first: the biggest thing that is not a pile of small ones.
+  const items = bubbles.filter((b): b is ItemBubble => b.kind === "item");
+  const biggest = items.length > 1 ? items.reduce((m, b) => (b.item.size > m.item.size ? b : m)).id : null;
   return (
     <svg
       className="sp-svg"
@@ -54,13 +52,13 @@ export function BubbleMap(props: MapProps) {
       data-hot={hot ? "yes" : undefined}
     >
       {bubbles.map((bubble, n) => (
-        <BubbleView key={bubble.id} bubble={bubble} n={n} chosen={leaving === bubble.id} {...props} />
+        <BubbleView key={bubble.id} bubble={bubble} n={n} chosen={leaving === bubble.id} biggest={bubble.id === biggest} {...props} />
       ))}
     </svg>
   );
 }
 
-function BubbleView({ bubble, n, chosen, ...props }: { bubble: Bubble; n: number; chosen: boolean } & MapProps) {
+function BubbleView({ bubble, n, chosen, biggest, ...props }: { bubble: Bubble; n: number; chosen: boolean; biggest: boolean } & MapProps) {
   const { x, y, r } = bubble;
   const isGroup = bubble.kind === "group";
   const item = bubble.kind === "item" ? bubble.item : null;
@@ -77,21 +75,12 @@ function BubbleView({ bubble, n, chosen, ...props }: { bubble: Bubble; n: number
   const slot: CSSProperties = { transform: `translate(${x}px, ${y}px)` };
   const enter: CSSProperties = { "--n": Math.min(n, 22) } as CSSProperties;
 
-  const fontName = Math.max(11, Math.min(24, r * 0.17));
-  const showName = r >= 34;
-  const showSize = r >= 44;
-  const showMeta = r >= 62;
-  const showGlyph = r >= 52 && (isDir || isGroup);
-  const lineGap = fontName * 1.32;
-  const lines = 1 + (showSize ? 1 : 0) + (showMeta ? 1 : 0);
-  const top = -((lines - 1) * lineGap) / 2 + (showGlyph ? 8 : 0);
-
   const name = isGroup ? `${(bubble as GroupBubble).count} smaller` : (item as SpaceItem).name;
-  const meta = isGroup
-    ? "items"
-    : isDir
-      ? plural((item as SpaceItem).files, "file")
-      : "";
+  const meta = isGroup ? "items" : isDir ? plural((item as SpaceItem).files, "file") : "";
+  const sizeText = formatBytes(bubble.kind === "group" ? bubble.bytes : bubble.item.size);
+  // The inner ring only earns its place on a bubble big enough to leave the words room.
+  const ring = (isDir || isGroup) && r >= RING_MIN_R;
+  const plan = planLabel({ name, sizeText, meta, r, ring, glyph: ring && r >= 52 });
 
   function down(event: PointerEvent) {
     const touch = event.pointerType === "touch" || event.pointerType === "pen";
@@ -163,30 +152,37 @@ function BubbleView({ bubble, n, chosen, ...props }: { bubble: Bubble; n: number
         >
           <circle className="sp-halo" r={r + 7} />
           <circle className="sp-body" r={Math.max(1, r - 1)} />
-          {isDir && <circle className="sp-ring" r={Math.max(1, r * 0.86)} />}
-          {isGroup && <circle className="sp-ring is-dashed" r={Math.max(1, r * 0.86)} />}
-          {showGlyph && (
+          {isDir && ring && <circle className="sp-ring" r={Math.max(1, r * 0.86)} />}
+          {isGroup && ring && <circle className="sp-ring is-dashed" r={Math.max(1, r * 0.86)} />}
+          {plan && plan.glyphY !== null && (
             <path
               className="sp-glyph"
-              transform={`translate(-9 ${top - lineGap - 8}) scale(0.75)`}
+              transform={`translate(-9 ${plan.glyphY - 1}) scale(0.75)`}
               d={isGroup ? "M6 12h.01M12 12h.01M18 12h.01" : "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"}
             />
           )}
-          {showName && (
-            <text className="sp-name" textAnchor="middle" y={top} style={{ fontSize: fontName }}>
-              {fits(name, r, fontName)}
+          {plan &&
+            plan.lines.map((line, k) => (
+              <text key={k} className="sp-name" textAnchor="middle" y={plan.nameY[k]} style={{ fontSize: plan.font }}>
+                {line}
+              </text>
+            ))}
+          {plan && plan.sizeY !== null && (
+            <text className="sp-size" textAnchor="middle" y={plan.sizeY} style={{ fontSize: plan.sizeFont }}>
+              {sizeText}
             </text>
           )}
-          {showName && showSize && (
-            <text className="sp-size" textAnchor="middle" y={top + lineGap} style={{ fontSize: fontName * 0.9 }}>
-              {formatBytes(bubble.kind === "group" ? bubble.bytes : bubble.item.size)}
-            </text>
-          )}
-          {showName && showMeta && meta && (
-            <text className="sp-meta" textAnchor="middle" y={top + lineGap * 2} style={{ fontSize: fontName * 0.82 }}>
+          {plan && plan.metaY !== null && (
+            <text className="sp-meta" textAnchor="middle" y={plan.metaY} style={{ fontSize: plan.metaFont }}>
               {meta}
             </text>
           )}
+          {isGroup && !plan && r >= 16 && (
+            <text className="sp-name" textAnchor="middle" y={4} style={{ fontSize: Math.max(11, Math.min(16, r * 0.5)) }}>
+              +{(bubble as GroupBubble).count}
+            </text>
+          )}
+          {biggest && r >= 40 && <Crown r={r} />}
           {item && !props.readOnly && (
             <g className="sp-check" transform={`translate(${badge} ${-badge})`} onClick={check}>
               <circle className="sp-check-hit" r={Math.min(20, Math.max(14, r * 0.34))} />
@@ -196,6 +192,23 @@ function BubbleView({ bubble, n, chosen, ...props }: { bubble: Bubble; n: number
           )}
         </g>
       </g>
+    </g>
+  );
+}
+
+const CROWN_FONT = 10.5;
+
+/** A small tag on the biggest bubble, up on its left, so the eye goes to the best thing to clear first. */
+function Crown({ r }: { r: number }) {
+  const w = Math.round(textWidth("Biggest", CROWN_FONT) + 30);
+  const at = r * 0.707;
+  return (
+    <g className="sp-crown" transform={`translate(${-at} ${-at})`} aria-hidden="true">
+      <rect x={-w / 2} y={-10} width={w} height={20} rx={10} />
+      <path className="sp-crown-mark" transform={`translate(${-w / 2 + 8} -5) scale(0.82)`} d="M1 9 2 3.5 4.8 6.2 7 2 9.2 6.2 12 3.5 13 9Z" />
+      <text x={-w / 2 + 25} y={3.7} style={{ fontSize: CROWN_FONT }}>
+        Biggest
+      </text>
     </g>
   );
 }

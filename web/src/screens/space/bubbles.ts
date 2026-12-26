@@ -3,6 +3,9 @@ import { packCircles } from "./pack";
 
 export const GROUP_ID = "__smaller";
 
+/** Kept clear around the cluster so a hover ring, the tick badge and the 'Biggest' tag are never cut off by the stage. */
+const EDGE = 20;
+
 type Place = { x: number; y: number; r: number };
 
 export type ItemBubble = Place & { kind: "item"; id: string; item: SpaceItem };
@@ -56,7 +59,7 @@ export function layoutBubbles(items: SpaceItem[], other: Other, width: number, h
     const biggest = shown.length ? shown[0].size : groupBytes;
     const inputs = shown.map((i) => ({ id: i.path, value: i.size }));
     if (hasGroup) inputs.push({ id: GROUP_ID, value: Math.min(Math.max(groupBytes, smallest * 0.8), Math.max(biggest, smallest * 0.8)) });
-    const packed = packCircles(inputs, width, height);
+    const packed = packCircles(inputs, width, height, { margin: EDGE });
 
     const tooSmall = shown.filter((_, k) => packed[k].r < minRadius);
     if (tooSmall.length === 0 || shown.length <= 1 || round === 13) {

@@ -15,11 +15,12 @@ import { categoryOf, percent, type SortKey } from "./space/categories";
 import { Freed, reasonFor, type Result } from "./space/Freed";
 import { Head } from "./space/Head";
 import { HoverCard } from "./space/HoverCard";
+import { Hint } from "./space/Hint";
 import { pruneFolder } from "./space/prune";
-import { chunk, coveredBy, EMPTY, keyOf, pickedFrom, remove, toggle, without, type Key, type Selection } from "./space/selection";
+import { chunk, coveredBy, EMPTY, keyOf, pickedFrom, remove, toggle, totals, without, type Key, type Selection } from "./space/selection";
 import { SpaceList, type RowState } from "./space/SpaceList";
 import { Tray } from "./space/Tray";
-import { useMediaQuery, useStageSize } from "./space/useStageSize";
+import { useFitHeight, useMediaQuery, useMoreBelow, useStageSize } from "./space/useStageSize";
 import "./housekeeping.css";
 import "./space/space.css";
 
@@ -60,6 +61,8 @@ export function SpaceMap({ onLogout, pollMs = 2500 }: Props) {
   const [busy, setBusy] = useState(false);
   const [trayError, setTrayError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
+  // How tall the tray is right now, so the map and the list leave room for it.
+  const [trayH, setTrayH] = useState(0);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const request = useRef(0);
@@ -70,6 +73,10 @@ export function SpaceMap({ onLogout, pollMs = 2500 }: Props) {
   const { ref: stageRef, size } = useStageSize();
   const isPhone = useMediaQuery("(max-width: 767px)");
   const coarse = useMediaQuery("(pointer: coarse)");
+  const trayRoom = trayH > 0 ? trayH + 20 : 0;
+  const splitRef = useFitHeight(trayRoom, !isPhone);
+  const [listNode, setListNode] = useState<HTMLElement | null>(null);
+  const moreBelow = useMoreBelow(listNode);
 
   useEffect(() => {
     mounted.current = true;
@@ -310,6 +317,7 @@ export function SpaceMap({ onLogout, pollMs = 2500 }: Props) {
   }, [here?.path, rootLabel]);
 
   const biggest = here?.items[0];
+  const picked = totals(selection);
   const mapLabel = here
     ? `Bubble map of ${plural(here.items.length, "item")} in ${crumbs[crumbs.length - 1].label}.${biggest ? ` The biggest is ${biggest.name}, ${formatBytes(biggest.size)}.` : ""} The list has the same things.`
     : "Bubble map";
@@ -407,7 +415,7 @@ export function SpaceMap({ onLogout, pollMs = 2500 }: Props) {
                 </button>
               </div>
             )}
-            <div className="sp-split" data-view={view}>
+            <div ref={splitRef} className="sp-split" data-view={view}>
               <div className="sp-stage-col">
                 <div ref={stageRef} className="sp-stage" data-testid="sp-stage" onClick={() => setActive(null)}>
                   <BubbleMap
@@ -429,7 +437,7 @@ export function SpaceMap({ onLogout, pollMs = 2500 }: Props) {
                     readOnly={readOnly}
                     onTap={setActive}
                   />
-                  {hotBubble && !groupOpen && <HoverCard bubble={hotBubble} total={here.total_bytes} width={size.w} height={size.h} touch={coarse} />}
+                  {!groupOpen && <HoverCard bubble={hotBubble} bubbles={bubbles} total={here.total_bytes} width={size.w} height={size.h} touch={coarse} />}
                   {groupOpen && group && (
                     <div className="sp-group" role="dialog" aria-label={`${group.count} smaller items`}>
                       <div className="sp-group-head">
@@ -476,12 +484,9 @@ export function SpaceMap({ onLogout, pollMs = 2500 }: Props) {
                     )}
                   </div>
                 )}
-                {isPhone && view === "map" && (
-                  <p className="sp-hint muted small">Tap a bubble to select it. Hold a folder to open it.</p>
-                )}
-                {!isPhone && !coarse && !readOnly && <p className="sp-hint muted small">Click a folder to open it. Use the circle on a bubble to select it.</p>}
+                <Hint touch={isPhone || coarse} readOnly={readOnly} count={picked.count} bytes={picked.bytes} />
               </div>
-              <div className="sp-list-col">
+              <div ref={setListNode} className="sp-list-col" data-more={moreBelow ? "yes" : undefined}>
                 <SpaceList
                   items={here.items}
                   total={here.total_bytes}
@@ -508,7 +513,7 @@ export function SpaceMap({ onLogout, pollMs = 2500 }: Props) {
 
   return (
     <AppShell shares={[]} onSelectShare={() => {}} currentPath="/space" onLogout={() => void handleLogout()}>
-      <div className="sp-page" inert={confirming || result !== null}>
+      <div className="sp-page" inert={confirming || result !== null} style={{ "--tray-h": `${trayH}px`, "--tray-room": `${trayRoom}px` } as React.CSSProperties}>
         <header className="page-header reveal">
           <h1 id="sp-page-title">Space map</h1>
           <p className="muted">See what is taking up room, tick what you do not need, and move it to the trash. Nothing is deleted for good.</p>
@@ -525,6 +530,7 @@ export function SpaceMap({ onLogout, pollMs = 2500 }: Props) {
           error={trayError}
           onRemove={(key: Key) => setSelection((s) => remove(s, key))}
           onClear={() => setSelection(EMPTY)}
+          onHeight={setTrayH}
           onMove={() => (readOnly ? setTrayError("This drive is read-only, so nothing can be moved.") : setConfirming(true))}
         />
       </div>

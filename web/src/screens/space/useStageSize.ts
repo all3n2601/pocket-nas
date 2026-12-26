@@ -42,3 +42,55 @@ export function useMediaQuery(query: string): boolean {
   }, [query]);
   return matches;
 }
+
+/**
+ * Sizes the map to the window: whatever height is left below where the map starts, less the
+ * hint, the card's padding and (when something is ticked) the tray, so the whole map and the
+ * line beneath it are on screen at once. Written to `--fit-h` on the element, outside React.
+ */
+export function useFitHeight(trayRoom: number, enabled: boolean): (node: HTMLElement | null) => void {
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!node) return;
+    if (!enabled) {
+      node.style.removeProperty("--fit-h");
+      return;
+    }
+    const fit = () => {
+      const top = node.getBoundingClientRect().top + window.scrollY;
+      const below = 35 + 24 + (trayRoom > 0 ? trayRoom + 14 : 28);
+      node.style.setProperty("--fit-h", `${Math.max(0, Math.floor(window.innerHeight - top - below))}px`);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    if (typeof ResizeObserver === "undefined") return () => window.removeEventListener("resize", fit);
+    const observer = new ResizeObserver(fit);
+    const page = node.closest(".sp-page");
+    if (page) observer.observe(page);
+    return () => {
+      window.removeEventListener("resize", fit);
+      observer.disconnect();
+    };
+  }, [node, trayRoom, enabled]);
+  return setNode;
+}
+
+/** True while there is more to scroll to below what a scrolling element shows. */
+export function useMoreBelow(node: HTMLElement | null): boolean {
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    if (!node) return;
+    const look = () => setMore(node.scrollHeight - node.scrollTop - node.clientHeight > 4);
+    look();
+    node.addEventListener("scroll", look, { passive: true });
+    if (typeof ResizeObserver === "undefined") return () => node.removeEventListener("scroll", look);
+    const observer = new ResizeObserver(look);
+    observer.observe(node);
+    if (node.firstElementChild) observer.observe(node.firstElementChild);
+    return () => {
+      node.removeEventListener("scroll", look);
+      observer.disconnect();
+    };
+  }, [node]);
+  return more;
+}
