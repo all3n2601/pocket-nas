@@ -1,7 +1,9 @@
 import { FileIcon } from "../../art/FileIcon";
 import type { FileKind } from "../../fileKind";
 import type { StorageSummary } from "../../types";
-import { formatBytes } from "../../utils";
+import { formatBytes, navigate } from "../../utils";
+import { Icon } from "../../art/Icon";
+import { MiniMap } from "../space/Art";
 import { plural } from "./format";
 
 const KIND_LABELS: Record<string, string> = {
@@ -33,6 +35,24 @@ export function Breakdown({ summary }: { summary: StorageSummary }) {
           <strong>{formatBytes(summary.bytes)}</strong> in {plural(summary.files, "file")}
         </p>
       </header>
+      <a
+        className="sp-link"
+        href="/space"
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          navigate("/space");
+        }}
+      >
+        <span className="sp-link-text">
+          <h3>See it as a map</h3>
+          <p>Every folder becomes a bubble, sized by how much room it takes. Open one to look inside, then tick what you do not need.</p>
+          <span className="sp-link-cta">
+            Open Space map <Icon name="chevron-right" size={16} />
+          </span>
+        </span>
+        <MiniMap />
+      </a>
       <div className="hk-breakdown-grid">
         <div className="card hk-panelcard">
           <h3>By type</h3>

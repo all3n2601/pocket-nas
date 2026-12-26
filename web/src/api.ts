@@ -14,6 +14,7 @@ import type {
   JunkGroup,
   Playlist,
   ShareLink,
+  SpaceFolder,
   StorageSummary,
   IndexStatus,
   SearchResponse,
@@ -319,6 +320,12 @@ export function rescanIndex(): Promise<IndexStatus> {
 
 export function getStorageSummary(): Promise<StorageSummary> {
   return request<StorageSummary>("/housekeeping/summary").then((r) => r.data);
+}
+
+export function getSpace(shareId: number, path = ""): Promise<SpaceFolder> {
+  const query = new URLSearchParams({ share_id: String(shareId) });
+  if (path) query.set("path", path);
+  return request<SpaceFolder>(`/housekeeping/space?${query}`).then((r) => r.data);
 }
 
 export function getJunk(): Promise<{ groups: JunkGroup[] }> {
