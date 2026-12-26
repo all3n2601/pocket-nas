@@ -1746,6 +1746,387 @@ async fn ffmpeg_remuxes_mkv_and_transcodes_avi_in_cached_mp4() {
     );
 }
 
+// ---- Video conversion jobs: start, progress, cancel ----
+
+/// A shell script that behaves like ffmpeg for these tests: the probe call prints a ten
+/// second banner, the conversion call prints `steps` progress blocks `delay` seconds
+/// apart and then writes a small output file, or exits with an error when `fail` is set.
+#[cfg(unix)]
+fn fake_convert_ffmpeg(dir: &Path, steps: u32, delay: &str, fail: bool) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let finish = if fail {
+        "echo 'boom' >&2\nexit 1"
+    } else {
+        "printf 'fake mp4 data' > \"$last\"\necho progress=end\nexit 0"
+    };
+    let script = format!(
+        "#!/bin/sh\nlast=\"\"\nprog=\"\"\nfor a in \"$@\"; do\n  if [ \"$a\" = \"-progress\" ]; then prog=1; fi\n  last=\"$a\"\ndone\nif [ -z \"$prog\" ]; then\n  echo '  Duration: 00:00:10.00, start: 0.000000' >&2\n  echo '  Stream #0:0: Video: mpeg4, yuv420p, 64x64' >&2\n  exit 1\nfi\nprintf partial > \"$last\"\ni=1\nwhile [ $i -le {steps} ]; do\n  echo out_time_us=$((i * 1000000))\n  echo speed=2.0x\n  echo progress=continue\n  sleep {delay}\n  i=$((i + 1))\ndone\n{finish}\n"
+    );
+    let path = dir.join("fake-ffmpeg.sh");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+async fn convert_call(
+    server: &Running,
+    method: reqwest::Method,
+    route: &str,
+    path: &str,
+) -> reqwest::Response {
+    server
+        .client
+        .request(method, format!("{}/api/v1/shares/1/{route}", server.base))
+        .query(&[("path", path)])
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn convert_status_of(server: &Running, path: &str) -> serde_json::Value {
+    let response = convert_call(server, reqwest::Method::GET, "convert-status", path).await;
+    assert_eq!(response.status(), 200);
+    response.json().await.unwrap()
+}
+
+/// Polls `convert-status` until `done` is true, returning every distinct status seen.
+async fn poll_status(
+    server: &Running,
+    path: &str,
+    done: impl Fn(&serde_json::Value) -> bool,
+) -> Vec<serde_json::Value> {
+    let mut seen: Vec<serde_json::Value> = Vec::new();
+    for _ in 0..600 {
+        let body = convert_status_of(server, path).await;
+        if seen.last() != Some(&body) {
+            seen.push(body.clone());
+        }
+        if done(&body) {
+            return seen;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("conversion status never reached the wanted state: {seen:?}");
+}
+
+#[tokio::test]
+async fn convert_routes_require_login_and_enforce_the_path_jail() {
+    let (dir, server) = server_with_ffmpeg(None).await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("ok.mkv"), b"x").unwrap();
+    std::fs::create_dir(share.join("folder")).unwrap();
+    std::fs::write(dir.path().join("outside.mkv"), b"secret").unwrap();
+
+    let anon = reqwest::Client::new();
+    for (method, route) in [
+        (reqwest::Method::GET, "convert-status"),
+        (reqwest::Method::POST, "convert"),
+        (reqwest::Method::DELETE, "convert"),
+    ] {
+        let response = anon
+            .request(method.clone(), format!("{}/api/v1/shares/1/{route}", server.base))
+            .query(&[("path", "ok.mkv")])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 401, "{method} {route}");
+
+        for path in ["../outside.mkv", "folder/../../outside.mkv", ".hearth-trash/x.mkv", "", "folder"] {
+            let response = convert_call(&server, method.clone(), route, path).await;
+            assert_eq!(response.status(), 400, "{method} {route} {path:?}");
+        }
+        let missing = convert_call(&server, method.clone(), route, "nope.mkv").await;
+        assert_eq!(missing.status(), 404, "{method} {route}");
+        let no_path = server
+            .client
+            .request(method.clone(), format!("{}/api/v1/shares/1/{route}", server.base))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(no_path.status(), 400, "{method} {route}");
+        let unknown_share = server
+            .client
+            .request(method.clone(), format!("{}/api/v1/shares/99/{route}", server.base))
+            .query(&[("path", "ok.mkv")])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unknown_share.status(), 404, "{method} {route}");
+    }
+    assert!(!dir.path().join("data").join("transcode").exists());
+}
+
+#[tokio::test]
+async fn convert_status_reports_unsupported_without_ffmpeg() {
+    let (dir, server) = server_with_ffmpeg(None).await;
+    std::fs::write(share_dir(&dir).join("clip.mkv"), b"x").unwrap();
+    for (method, route, code) in [
+        (reqwest::Method::GET, "convert-status", 200),
+        (reqwest::Method::POST, "convert", 200),
+        (reqwest::Method::DELETE, "convert", 200),
+    ] {
+        let response = convert_call(&server, method, route, "clip.mkv").await;
+        assert_eq!(response.status(), code);
+        let body: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(body["state"], "unsupported");
+        assert_eq!(body["error"], "video conversion is not available");
+        assert!(body["percent"].is_null() && body["eta_seconds"].is_null());
+    }
+    assert!(!dir.path().join("data").join("transcode").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn convert_status_reports_unsupported_for_files_that_are_not_videos() {
+    let tools = tempfile::tempdir().unwrap();
+    let ffmpeg = fake_convert_ffmpeg(tools.path(), 3, "0.05", false);
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    std::fs::write(share_dir(&dir).join("notes.txt"), b"hello").unwrap();
+    std::fs::write(share_dir(&dir).join("noextension"), b"hello").unwrap();
+    for name in ["notes.txt", "noextension"] {
+        for (method, route) in [
+            (reqwest::Method::GET, "convert-status"),
+            (reqwest::Method::POST, "convert"),
+            (reqwest::Method::DELETE, "convert"),
+        ] {
+            let response = convert_call(&server, method, route, name).await;
+            assert_eq!(response.status(), 200, "{name} {route}");
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert_eq!(body["state"], "unsupported", "{name} {route}");
+            assert_eq!(body["error"], "not a video file");
+        }
+    }
+    assert!(
+        !dir.path().join("data").join("transcode").exists(),
+        "an unsupported file never starts a job"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn conversion_runs_in_the_background_and_is_served_only_when_complete() {
+    let tools = tempfile::tempdir().unwrap();
+    let ffmpeg = fake_convert_ffmpeg(tools.path(), 12, "0.1", false);
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    std::fs::write(share_dir(&dir).join("clip.mkv"), b"pretend video").unwrap();
+    let cache = dir.path().join("data").join("transcode");
+
+    let idle = convert_status_of(&server, "clip.mkv").await;
+    assert_eq!(idle, serde_json::json!({"state":"idle","percent":null,"eta_seconds":null,"error":null}));
+
+    let started = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(started.status(), 202);
+    let body: serde_json::Value = started.json().await.unwrap();
+    assert!(["queued", "converting"].contains(&body["state"].as_str().unwrap()), "{body}");
+
+    // Starting again joins the same job.
+    let again = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(again.status(), 202);
+
+    let seen = poll_status(&server, "clip.mkv", |s| s["state"] == "ready").await;
+    let percents: Vec<u64> = seen.iter().filter_map(|s| s["percent"].as_u64()).collect();
+    assert!(percents.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+    assert!(
+        seen.iter().any(|s| s["state"] == "converting" && s["percent"].as_u64().map_or(false, |p| p > 0 && p < 100)),
+        "never saw real progress: {seen:?}"
+    );
+    assert!(
+        seen.iter().any(|s| s["state"] == "converting" && s["eta_seconds"].is_u64()),
+        "never saw an estimate: {seen:?}"
+    );
+    for status in &seen {
+        assert!(status["error"].is_null(), "{status}");
+        if status["state"] == "converting" {
+            // `null` is fine until the first progress line arrives.
+            assert!(status["percent"].as_u64().map_or(true, |p| p <= 99));
+        }
+    }
+    let ready = seen.last().unwrap();
+    assert_eq!(ready["percent"], 100);
+    assert_eq!(ready["eta_seconds"], 0);
+
+    // The playable file exists only now, and nothing half-written is left over.
+    assert_eq!(mp4_files(&cache).len(), 1);
+    let leftovers: Vec<_> = std::fs::read_dir(&cache)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".part"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+
+    // A plain stream request now behaves exactly like a cached file.
+    let stream = server
+        .client
+        .get(format!("{}/api/v1/shares/1/stream", server.base))
+        .query(&[("path", "clip.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), 200);
+    assert_eq!(header(&stream, "content-type"), "video/mp4");
+    assert_eq!(stream.bytes().await.unwrap().as_ref(), b"fake mp4 data");
+    let ranged = server
+        .client
+        .get(format!("{}/api/v1/shares/1/stream", server.base))
+        .query(&[("path", "clip.mkv")])
+        .header("Range", "bytes=0-3")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ranged.status(), 206);
+    assert_eq!(ranged.bytes().await.unwrap().as_ref(), b"fake");
+
+    // Asking to convert something already converted answers at once.
+    let done = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(done.status(), 200);
+    assert_eq!(done.json::<serde_json::Value>().await.unwrap()["state"], "ready");
+    // And there is nothing to cancel.
+    let cancel = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+    assert_eq!(cancel.status(), 200);
+    assert_eq!(cancel.json::<serde_json::Value>().await.unwrap()["state"], "ready");
+    assert_eq!(mp4_files(&cache).len(), 1, "cancelling never removes a finished conversion");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_conversion_can_be_cancelled_and_started_again() {
+    let tools = tempfile::tempdir().unwrap();
+    let ffmpeg = fake_convert_ffmpeg(tools.path(), 400, "0.05", false);
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    std::fs::write(share_dir(&dir).join("clip.mkv"), b"pretend video").unwrap();
+    let cache = dir.path().join("data").join("transcode");
+    let parts = || -> usize {
+        std::fs::read_dir(&cache)
+            .map(|rd| rd.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".part")).count())
+            .unwrap_or(0)
+    };
+
+    let started = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(started.status(), 202);
+    poll_status(&server, "clip.mkv", |s| s["state"] == "converting" && s["percent"].as_u64().map_or(false, |p| p > 0)).await;
+    assert_eq!(parts(), 1);
+
+    let cancel = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+    assert_eq!(cancel.status(), 200);
+    let body: serde_json::Value = cancel.json().await.unwrap();
+    assert_eq!(body["state"], "idle");
+    assert_eq!(convert_status_of(&server, "clip.mkv").await["state"], "idle");
+    for _ in 0..100 {
+        if parts() == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(parts(), 0, "the partial output is removed");
+    assert!(mp4_files(&cache).is_empty());
+
+    // Cancelling again is fine, and the file can be converted again afterwards.
+    let again = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+    assert_eq!(again.json::<serde_json::Value>().await.unwrap()["state"], "idle");
+    let restarted = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(restarted.status(), 202);
+    convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stream_request_still_waits_for_the_conversion_and_blocks_cancel() {
+    let tools = tempfile::tempdir().unwrap();
+    let ffmpeg = fake_convert_ffmpeg(tools.path(), 15, "0.1", false);
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    std::fs::write(share_dir(&dir).join("clip.mkv"), b"pretend video").unwrap();
+
+    // An older client that knows nothing about progress just asks for the stream.
+    let waiting = {
+        let client = server.client.clone();
+        let url = format!("{}/api/v1/shares/1/stream", server.base);
+        tokio::spawn(async move {
+            client.get(url).query(&[("path", "clip.mkv")]).send().await.unwrap()
+        })
+    };
+    poll_status(&server, "clip.mkv", |s| s["state"] == "converting").await;
+
+    // Somebody is waiting for the bytes, so a cancel from elsewhere does not pull the rug.
+    let cancel = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+    assert_eq!(cancel.status(), 200);
+    assert_eq!(cancel.json::<serde_json::Value>().await.unwrap()["state"], "converting");
+
+    let response = waiting.await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(header(&response, "content-type"), "video/mp4");
+    assert_eq!(response.bytes().await.unwrap().as_ref(), b"fake mp4 data");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_failed_conversion_is_visible_and_can_be_retried() {
+    let tools = tempfile::tempdir().unwrap();
+    let ffmpeg = fake_convert_ffmpeg(tools.path(), 2, "0.05", true);
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    std::fs::write(share_dir(&dir).join("clip.mkv"), b"pretend video").unwrap();
+    let cache = dir.path().join("data").join("transcode");
+
+    convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    let seen = poll_status(&server, "clip.mkv", |s| s["state"] == "failed").await;
+    let failed = seen.last().unwrap();
+    assert_eq!(failed["error"], "could not convert video");
+    assert!(failed["percent"].is_null());
+    assert!(std::fs::read_dir(&cache).unwrap().next().is_none(), "no partial or cached output is left");
+
+    // The old blocking route reports the same failure the way it always has.
+    let stream = server
+        .client
+        .get(format!("{}/api/v1/shares/1/stream", server.base))
+        .query(&[("path", "clip.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), 422);
+    assert_eq!(stream.json::<serde_json::Value>().await.unwrap()["error"], "could not convert video");
+
+    // Starting again is a retry, not a stuck failure.
+    let retry = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(retry.status(), 202);
+    // Cancelling a failed job just clears the message.
+    poll_status(&server, "clip.mkv", |s| s["state"] == "failed").await;
+    let cleared = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+    assert_eq!(cleared.json::<serde_json::Value>().await.unwrap()["state"], "idle");
+}
+
+#[tokio::test]
+async fn real_ffmpeg_background_conversion_end_to_end() {
+    let Some(ffmpeg) = find_test_ffmpeg() else {
+        eprintln!("skipping real conversion test: ffmpeg not found");
+        return;
+    };
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg.clone())).await;
+    let share = share_dir(&dir);
+    make_clip(
+        &ffmpeg,
+        &share.join("clip.avi"),
+        &["-c:v", "mpeg4", "-q:v", "5", "-c:a", "pcm_s16le"],
+    );
+    let started = convert_call(&server, reqwest::Method::POST, "convert", "clip.avi").await;
+    assert!([200, 202].contains(&started.status().as_u16()));
+    let seen = poll_status(&server, "clip.avi", |s| s["state"] == "ready").await;
+    let percents: Vec<u64> = seen.iter().filter_map(|s| s["percent"].as_u64()).collect();
+    assert!(percents.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+    let stream = server
+        .client
+        .get(format!("{}/api/v1/shares/1/stream", server.base))
+        .query(&[("path", "clip.avi")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), 200);
+    let bytes = stream.bytes().await.unwrap();
+    assert_eq!(&bytes[4..8], b"ftyp");
+    let cache = mp4_files(&dir.path().join("data").join("transcode"));
+    assert_eq!(cache.len(), 1);
+    let probe = probe_media(&ffmpeg, &cache[0]);
+    assert!(probe.contains("Video: h264"), "{probe}");
+}
+
 // ---- Search and index ----
 
 async fn rescan(server: &Running) -> serde_json::Value {

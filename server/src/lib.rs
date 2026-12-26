@@ -86,6 +86,7 @@ pub fn build_server_app(data_dir: PathBuf) -> Router {
     let state = new_state_with_ffmpeg(data_dir, transcode::resolve_ffmpeg());
     trash::spawn_retention_task(state.clone());
     index::spawn_index_task(state.clone());
+    transcode::spawn_shutdown_watcher(state.transcode.clone());
     router_for(state)
 }
 
@@ -241,6 +242,11 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/shares/{id}/files", get(files::list_files).delete(files::delete_files))
         .route("/api/v1/shares/{id}/download", get(files::download))
         .route("/api/v1/shares/{id}/stream", get(transcode::stream))
+        .route("/api/v1/shares/{id}/convert-status", get(transcode::convert_status))
+        .route(
+            "/api/v1/shares/{id}/convert",
+            post(transcode::convert_start).delete(transcode::convert_cancel),
+        )
         .route("/api/v1/system/capabilities", get(transcode::capabilities))
         .route("/api/v1/system/tunnel", get(tunnel::status))
         .route("/api/v1/system/tunnel/start", post(tunnel::start))
