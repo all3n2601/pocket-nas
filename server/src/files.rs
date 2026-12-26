@@ -13,6 +13,7 @@ use tokio_util::io::ReaderStream;
 
 use crate::auth;
 use crate::db::{self, ShareRecord};
+use crate::sharing::require_admin;
 use crate::error::AppJson;
 use crate::paths::{self, Resolved};
 use crate::range::{parse_range, RangeOutcome};
@@ -140,6 +141,18 @@ fn duplicate_share(state: &AppState, path: &Path, ignore_id: Option<i64>) -> Res
     })
 }
 
+/// A share must not contain, or sit inside, the server's own data folder: that holds the account
+/// database (password hashes), the assistant key file and partial uploads.
+pub(crate) fn reject_data_dir(state: &AppState, share_path: &Path) -> Result<(), ApiError> {
+    let Ok(data) = dunce::canonicalize(&state.data_dir) else {
+        return Ok(());
+    };
+    if paths::is_inside(share_path, &data) || paths::is_inside(&data, share_path) {
+        return Err(ApiError::bad("a share cannot include the server's data folder"));
+    }
+    Ok(())
+}
+
 pub async fn list_shares(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -154,9 +167,12 @@ pub async fn create_share(
     headers: HeaderMap,
     AppJson(body): AppJson<ShareBody>,
 ) -> Result<(StatusCode, Json<ShareOut>), ApiError> {
-    auth::require(&state, &headers)?;
+    // Adding a share exposes a folder of the host to every account, so it needs an admin.
+    let user = auth::require(&state, &headers)?;
+    require_admin(&state, user.id)?;
     let name = paths::validate_share_name(&body.name)?;
     let path = paths::prepare_share_dir(&body.path)?;
+    reject_data_dir(&state, &path)?;
     duplicate_share(&state, &path, None)?;
     let share = state.with_conn(|conn| {
         let id = db::insert_share(conn, &name, &path_string(&path), body.writable, &db::now_rfc3339())?;
@@ -171,7 +187,8 @@ pub async fn patch_share(
     AxumPath(id): AxumPath<String>,
     AppJson(body): AppJson<SharePatch>,
 ) -> Result<Json<ShareOut>, ApiError> {
-    auth::require(&state, &headers)?;
+    let user = auth::require(&state, &headers)?;
+    require_admin(&state, user.id)?;
     let id = parse_share_id(&id)?;
     let current = state.with_conn(|conn| {
         db::get_share(conn, id)?.ok_or_else(|| ApiError::not_found("share not found"))
@@ -183,6 +200,7 @@ pub async fn patch_share(
     let path = match body.path {
         Some(path) => {
             let prepared = paths::prepare_share_dir(&path)?;
+            reject_data_dir(&state, &prepared)?;
             duplicate_share(&state, &prepared, Some(id))?;
             Some(path_string(&prepared))
         }
@@ -210,7 +228,8 @@ pub async fn delete_share(
     headers: HeaderMap,
     AxumPath(id): AxumPath<String>,
 ) -> Result<StatusCode, ApiError> {
-    auth::require(&state, &headers)?;
+    let user = auth::require(&state, &headers)?;
+    require_admin(&state, user.id)?;
     let id = parse_share_id(&id)?;
     let removed = state.with_conn(|conn| db::delete_share(conn, id))?;
     if !removed {

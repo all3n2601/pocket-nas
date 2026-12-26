@@ -343,21 +343,23 @@ Kind:
 { "name": "Media", "path": "/path/to/media", "writable": true }
 ```
 
-Same name and path rules as setup. `201` share object.
+Same name and path rules as setup. Owner or admin only (`403` `{"error":"admin role required"}` for a member): a share exposes a folder of the host to every account. The path may not contain, or sit inside, the server's data folder (`400`). `201` share object.
 
 ### `PATCH /api/v1/shares/:id`
 
-Any of `name`, `path`, `writable`. Omitted fields stay as they are. An empty object returns the current share. A new `path` must be an existing directory. Unknown id: `404`. `200` share object.
+Owner or admin only. Any of `name`, `path`, `writable`. Omitted fields stay as they are. An empty object returns the current share. A new `path` must be an existing directory. Unknown id: `404`. `200` share object.
 
 ### `DELETE /api/v1/shares/:id`
 
-`204`. Removes the row only. Does not delete files on the disk. Unknown id: `404`. Backup settings that still point at this id are left in place until the owner changes them. Backup upload then fails with `409` `{"error":"backup share is unavailable"}` when the share row is gone, or `503` when the directory is offline.
+Owner or admin only. `204`. Removes the row only. Does not delete files on the disk. Unknown id: `404`. Backup settings that still point at this id are left in place until the owner changes them. Backup upload then fails with `409` `{"error":"backup share is unavailable"}` when the share row is gone, or `503` when the directory is offline.
 
 ### `GET /api/v1/settings/backup`
 
 `200` backup settings object.
 
 ### `PUT /api/v1/settings/backup`
+
+Owner or admin only.
 
 ```json
 { "share_id": 1, "folder": "Camera" }

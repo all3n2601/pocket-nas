@@ -31,8 +31,10 @@ fn require_auth_or_setup(state: &AppState, headers: &HeaderMap) -> Result<(), Ap
     if setup_required {
         return Ok(());
     }
-    auth::require(state, headers)?;
-    Ok(())
+    // The host's folder tree is only for the person adding shares.
+    let user = auth::require(state, headers)?;
+    crate::sharing::require_admin(state, user.id)
+
 }
 
 /// Host directory browser for picking share paths without typing raw paths.

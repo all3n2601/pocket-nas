@@ -309,3 +309,70 @@ async fn ai_batches_do_not_overwrite_files_and_cannot_be_undone_twice() {
     let many: Vec<Value> = (0..201).map(|i| json!({ "op": "mkdir", "share_id": 1, "path": format!("d{i}") })).collect();
     assert_eq!(apply(Value::Array(many)).await.status(), 400);
 }
+
+#[tokio::test]
+async fn member_cannot_mount_host_folders_or_browse_the_host() {
+    let (dir, server) = fresh().await;
+    let bob = member(&server).await;
+    let extra = dir.path().join("extra");
+    std::fs::create_dir(&extra).unwrap();
+
+    // Adding a share would let a member read any folder the server user can (home, ssh keys, ...).
+    let create = bob
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&json!({ "name": "Evil", "path": &extra, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(create.status(), 403);
+    let patch = bob
+        .patch(format!("{}/api/v1/shares/1", server.base))
+        .json(&json!({ "path": &extra }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(patch.status(), 403);
+    let remove = bob.delete(format!("{}/api/v1/shares/1", server.base)).send().await.unwrap();
+    assert_eq!(remove.status(), 403);
+    let browse = bob.get(format!("{}/api/v1/system/browse?path=/", server.base)).send().await.unwrap();
+    assert_eq!(browse.status(), 403);
+    let backup = bob
+        .put(format!("{}/api/v1/settings/backup", server.base))
+        .json(&json!({ "share_id": 1, "folder": "Camera" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(backup.status(), 403);
+
+    // Nothing changed, and members still list shares and files as before.
+    let shares: Value = bob.get(format!("{}/api/v1/shares", server.base)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(shares.as_array().unwrap().len(), 1);
+    assert_eq!(shares[0]["name"], "Media");
+
+    // The owner still can.
+    let ok = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&json!({ "name": "Extra", "path": &extra, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), 201);
+    let browse = server.client.get(format!("{}/api/v1/system/browse?path=/", server.base)).send().await.unwrap();
+    assert_eq!(browse.status(), 200);
+}
+
+#[tokio::test]
+async fn a_share_cannot_expose_the_servers_data_folder() {
+    let (dir, server) = fresh().await;
+    let post = |path: std::path::PathBuf| {
+        let client = server.client.clone();
+        let url = format!("{}/api/v1/shares", server.base);
+        async move { client.post(url).json(&json!({ "name": "Data", "path": path, "writable": false })).send().await.unwrap() }
+    };
+    // The data folder itself, a folder inside it, and a parent that contains it.
+    assert_eq!(post(server.data.clone()).await.status(), 400);
+    std::fs::create_dir_all(server.data.join("uploads")).unwrap();
+    assert_eq!(post(server.data.join("uploads")).await.status(), 400);
+    assert_eq!(post(dir.path().to_path_buf()).await.status(), 400);
+}

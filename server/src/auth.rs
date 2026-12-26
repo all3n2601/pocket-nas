@@ -283,6 +283,9 @@ pub async fn setup(
     let username = validate_username(&body.username)?;
     validate_password(&body.password)?;
     let shares = prepare_shares(&body.shares)?;
+    for share in &shares {
+        crate::files::reject_data_dir(&state, &share.path)?;
+    }
     let backup_path = paths::prepare_share_dir(&body.backup.share_path)?;
     if !shares
         .iter()
