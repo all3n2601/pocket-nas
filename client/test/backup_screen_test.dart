@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocket_nas/backup/backup_runner.dart';
+import 'package:pocket_nas/photo/photo_roll_scanner.dart';
 import 'package:pocket_nas/screens/backup_screen.dart';
 import 'package:pocket_nas/services/app_preferences.dart';
 import 'package:pocket_nas/widgets/backup_ring.dart';
@@ -88,6 +89,8 @@ void main() {
     expect(find.text('Wi‑Fi only'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Device name'), findsOneWidget);
     expect(prefs.wifiOnly, isTrue);
+    // Without a camera roll (Linux desktop) the switch is disabled by design.
+    if (!photoRollSupported) return;
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(prefs.wifiOnly, isFalse);
