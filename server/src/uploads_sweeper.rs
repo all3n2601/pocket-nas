@@ -364,12 +364,17 @@ mod tests {
     fn only_well_formed_partial_files_are_touched() {
         let f = fixture();
         let later = Utc::now() + chrono::Duration::days(10);
+        // Every name uses a different id: on a case-insensitive disk (macOS, Windows) names that
+        // differ only in case are the same file, and an id made only of digits has no upper-case
+        // form at all. The upper-case id needs letters in it to be a different name on Linux.
+        let upper = format!("{:032x}", 0xabc_u64).to_uppercase();
+        assert_ne!(upper, upper.to_lowercase());
         let keep = [
             f.uploads.join("notes.txt"),
             f.uploads.join("short.partial"),
             f.uploads.join(format!("{}.PARTIAL", id(1))),
-            f.uploads.join(format!("{}.partial.bak", id(1))),
-            f.uploads.join(format!("{}.partial", id(1).to_uppercase())),
+            f.uploads.join(format!("{}.partial.bak", id(3))),
+            f.uploads.join(format!("{upper}.partial")),
         ];
         for path in &keep {
             fs::write(path, b"x").unwrap();
