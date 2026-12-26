@@ -22,6 +22,8 @@ Nothing here changes the API contract except two additive details, both in [`API
 | Medium | 7 | 7 |
 | Low | 5 | 5 |
 
+Three follow-up findings from a later review (#15 to #17, status: fixed) are listed at the end of the table below and are not counted here.
+
 The two high findings both let an ordinary signed-in account (a `member`) reach things only the owner should: the stored assistant API key, and any folder of the computer. Both are fixed.
 
 Roles recap: `owner` and `admin` are treated alike ("admin" below). A `member` can use every share, but cannot change server-wide settings.
@@ -44,6 +46,9 @@ Roles recap: `owner` and `admin` are treated alike ("admin" below). A `member` c
 | 12 | Low | A resumable-upload chunk was buffered in full (up to 512 MB) before being rejected for being over 32 MiB. | Refused while reading (`413`). | `upload_chunks_over_the_limit_are_refused_while_reading` |
 | 13 | Low | Unlimited zip builds at once, each up to 1 GiB in memory. | At most two at a time, held until the archive is sent or the client goes away (`503` otherwise). | `only_a_few_archives_are_built_at_once_and_a_dropped_one_frees_its_slot` |
 | 14 | Low | A public upload link allowed 256 MB per file, any number of files per request. | 256 MB and 50 files per request. | covered by the link limiter test; cap is a constant |
+| 15 | Medium | `POST /api/v1/ai/batches/apply` (and undo) worked on any writable share. The admin's enabled-shares list (`allowed_share_ids`) was only enforced when chat read the index, so the assistant could change shares that were never switched on. Status: **fixed** | Every `share_id` in a batch must be in the list, checked over the whole batch before any operation runs (`403` `share is not enabled for the assistant`, nothing changes). The check runs at apply time, so a share removed after the batch was proposed is refused. Undo re-checks the shares it would touch and leaves the batch undoable. An empty list means nothing may be changed. | `ai_batches_only_touch_shares_the_admin_enabled` |
+| 16 | Low | `GET /api/v1/system/info` returned the absolute `data_dir` (which can hold the OS user name) to any signed-in account; neither app displays it. Status: **fixed** | The field is returned to an owner or admin only and left out for a `member`. The rest of the object is unchanged. | `system_info_shows_the_data_folder_to_admins_only` |
+| 17 | Low | `GET /api/v1/system/connect` advertised a `webdav` address (`<primary_url>/webdav/`) for a route the server does not serve, and the app showed it as a WebDAV address to copy. Status: **fixed** | The `webdav` field, the web and app models and the app's WebDAV section are removed. WebDAV is not a feature of the server. | `system_health_and_connect_info` (no `webdav` field), `connect_screen_test.dart` (no WebDAV text) |
 
 The web UI and the app show the assistant settings editor only to an admin, and ask for a fresh key when the provider or base URL changes (`web/src/screens/Assistant.test.tsx`, `client/test/assistant_screen_test.dart`).
 
@@ -84,9 +89,10 @@ The web UI and the app show the assistant settings editor only to an admin, and 
 | `GET /api/v1/activity` | Any account |
 | `GET /api/v1/users` | Any account |
 | `POST /api/v1/users`, `DELETE /api/v1/users/{id}` | Admin (cannot delete yourself or the last account; deleting an account ends its sessions) |
-| `GET /api/v1/ai/settings`, `POST /api/v1/ai/chat`, `POST /api/v1/ai/batches/apply`, `POST /api/v1/ai/batches/{id}/undo` | Any account |
+| `GET /api/v1/ai/settings`, `POST /api/v1/ai/chat` | Any account |
+| `POST /api/v1/ai/batches/apply`, `POST /api/v1/ai/batches/{id}/undo` | Any account, and every share the batch touches must be enabled for the assistant (`403` otherwise) |
 | `PUT /api/v1/ai/settings` | Admin |
-| `GET /api/v1/system/capabilities`, `/system/connect`, `/system/info`, `/system/health`, `GET /system/tunnel` | Any account |
+| `GET /api/v1/system/capabilities`, `/system/connect`, `/system/info`, `/system/health`, `GET /system/tunnel` | Any account (`/system/info` carries `data_dir` for an admin only) |
 | `POST /api/v1/system/tunnel/start`, `POST /api/v1/system/tunnel/stop` | Admin |
 | `GET /api/v1/shares/{id}/thumb` | Any account (same share rules as `download`; only images the server can decode) |
 | `GET /api/v1/shares/{id}/convert-status`, `POST /api/v1/shares/{id}/convert`, `DELETE /api/v1/shares/{id}/convert` | Any account (same share rules as `stream`; converted files are written to the server's cache, never into a share) |
@@ -129,7 +135,8 @@ These were reviewed together with the hardening above, and are covered by tests 
 
 | Item | Risk | Recommendation |
 |---|---|---|
-| First-run setup (and the host folder browser) is open to anyone who can reach the server until an account exists. | Medium on a shared network, only until setup is done. | Print a one-time setup code in the server console and require it, or accept setup from loopback only unless `POCKET_NAS_BIND` is set deliberately. This changes first-run for phones, so it needs a product decision. |
+| First-run setup (and the host folder browser) is open to anyone who can reach the server until an account exists. **Accepted, known.** | Medium on a shared network, only until setup is done. | Print a one-time setup code in the server console and require it, or accept setup from loopback only unless `POCKET_NAS_BIND` is set deliberately. This changes first-run for phones, so it needs a product decision. |
+| Share-link tokens are stored in plain text in the database, on purpose: a link must stay copyable from the web UI and the app after it is made, which a hash would prevent. **Accepted.** (Database backups empty `share_links`, so a downloaded backup does not carry them.) | Low, needs the database file. | Keep as is. Revoke a link to kill it. |
 | No per-account share permissions: every account can read, write and empty the trash of every share, and see all links and activity. | Medium for households that do not trust each other. | Add per-share access lists and per-account trash. This is a design change. |
 | No way to change a password or a role. | Low | Add `POST /api/v1/me/password` that ends the other sessions, and a role change for admins. |
 | Password policy is 8 characters minimum, no breach check. Lockout is keyed by username, so someone can lock a known name out for 15 minutes. | Low, documented design. | Raise the minimum, consider a common-password list. |
