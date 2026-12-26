@@ -18,6 +18,7 @@ mod error;
 mod files;
 mod housekeeping;
 mod index;
+pub mod instance;
 mod media;
 mod organize;
 mod paths;
@@ -29,6 +30,7 @@ mod sessions;
 mod sharing;
 mod trash;
 mod transcode;
+pub mod tray;
 mod tunnel;
 mod uploads;
 mod web;
@@ -173,36 +175,9 @@ fn try_rename_db_files(data_dir: &Path, from: &str, to: &str) -> bool {
     true
 }
 
+/// The data folder for the real server process. See [`instance::choose_data_dir`] for the rules.
 pub fn default_data_dir() -> PathBuf {
-    for key in ["POCKET_NAS_DATA_DIR", "HEARTH_DATA_DIR", "NAS_DATA_DIR"] {
-        if let Ok(value) = std::env::var(key) {
-            if !value.is_empty() {
-                return PathBuf::from(value);
-            }
-        }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        if contains_server_and_web(&cwd) {
-            return cwd.join("data");
-        }
-        if let Some(parent) = cwd.parent() {
-            if contains_server_and_web(parent) {
-                return parent.join("data");
-            }
-        }
-    }
-    executable_dir().join("data")
-}
-
-fn contains_server_and_web(dir: &Path) -> bool {
-    dir.join("server").is_dir() && dir.join("web").is_dir()
-}
-
-fn executable_dir() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."))
+    instance::choose_data_dir(&instance::DataDirInputs::detect())
 }
 
 fn json_router() -> Router<AppState> {

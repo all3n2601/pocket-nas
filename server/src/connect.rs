@@ -248,6 +248,20 @@ pub(crate) fn server_port() -> u16 {
         .unwrap_or(8787)
 }
 
+/// The address the Connect page offers first: this computer's LAN address, or loopback when
+/// there is none.
+fn format_primary_url(lan_ip: Option<&str>, port: u16) -> String {
+    match lan_ip {
+        Some(ip) => format!("http://{ip}:{port}"),
+        None => format!("http://127.0.0.1:{port}"),
+    }
+}
+
+/// [`format_primary_url`] for this computer right now. The tray icon copies this.
+pub(crate) fn primary_url(port: u16) -> String {
+    format_primary_url(detect_lan_ip().as_deref(), port)
+}
+
 pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let port = server_port();
@@ -262,10 +276,7 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
     let public_url = configured_public_url.clone().or(tunnel_url);
     // The built-in tunnel needs no environment setup, so only a configured address warns.
     let warnings = remote_warnings(configured_public_url.as_deref(), state.trust_proxy, &bind_address());
-    let primary_url = lan_ip
-        .as_deref()
-        .map(|ip| format!("http://{ip}:{port}"))
-        .unwrap_or_else(|| format!("http://127.0.0.1:{port}"));
+    let primary_url = format_primary_url(lan_ip.as_deref(), port);
     let share_count = state.with_conn(|conn| Ok(db::list_shares(conn)?.len()))?;
 
     let mut urls = vec![json!({
@@ -324,4 +335,19 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
         "shares": share_count,
         "urls": urls,
     })))
+}
+
+#[cfg(test)]
+mod primary_url_tests {
+    use super::format_primary_url;
+
+    #[test]
+    fn prefers_the_lan_address() {
+        assert_eq!(format_primary_url(Some("192.168.1.20"), 8787), "http://192.168.1.20:8787");
+    }
+
+    #[test]
+    fn falls_back_to_loopback() {
+        assert_eq!(format_primary_url(None, 9000), "http://127.0.0.1:9000");
+    }
 }

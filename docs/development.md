@@ -97,6 +97,10 @@ Vite serves the UI and proxies `/api` to `127.0.0.1:8787`.
 | `POCKET_NAS_FFMPEG` | Path to `ffmpeg` if it is not on `PATH` |
 | `RUST_LOG` | Log level, for example `RUST_LOG=debug` |
 
+### Tray icon
+
+On Windows and macOS builds the server shows a tray or menu bar icon (`server/src/tray.rs` for the logic that has no UI, `server/src/tray/gui.rs` for the icon, `server/src/tray/sys.rs` for browser, clipboard and sign-in entry calls). While developing, `cargo run -- --no-tray` (or `POCKET_NAS_TRAY=0`) skips it. The `tray` Cargo feature is on by default, but its crates (`tray-icon`, `tao`, `png`, `winreg`) are Windows and macOS only, so Linux and CI never build them; `cargo build --no-default-features` leaves it out everywhere. The icons are in `server/assets`, made by `python3 server/assets/generate_icons.py`. Tests cover the pure parts only. Check the icon by hand on a real desktop: start the server and use each menu item. A binary in `target/` or inside the checkout keeps using `data` next to the checkout; `server/src/instance.rs` has the data folder rules and the one-server lock (`pocket-nas.lock` in the data folder).
+
 See the [Settings table in the README](../README.md#settings) for the full list.
 
 ### Phone or Mac app
