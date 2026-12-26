@@ -3333,7 +3333,7 @@ async fn ai_settings_never_return_api_key_and_batch_rollback() {
     let save = server
         .client
         .put(format!("{}/api/v1/ai/settings", server.base))
-        .json(&serde_json::json!({ "provider": "openai", "model": "gpt-4o-mini", "api_key": "sk-super-secret-value", "allowed_share_ids": [] }))
+        .json(&serde_json::json!({ "provider": "openai", "model": "gpt-4o-mini", "api_key": "sk-super-secret-value", "allowed_share_ids": [1] }))
         .send()
         .await
         .unwrap();

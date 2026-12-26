@@ -280,6 +280,7 @@ async fn ai_batches_do_not_overwrite_files_and_cannot_be_undone_twice() {
     let share = dir.path().join("share");
     std::fs::write(share.join("a.txt"), b"A").unwrap();
     std::fs::write(share.join("b.txt"), b"B").unwrap();
+    assert_eq!(put_ai(&server.client, &server, json!({ "provider": "openai", "allowed_share_ids": [1] })).await.status(), 200);
     let apply = |ops: Value| {
         let client = server.client.clone();
         let url = format!("{}/api/v1/ai/batches/apply", server.base);
@@ -308,6 +309,76 @@ async fn ai_batches_do_not_overwrite_files_and_cannot_be_undone_twice() {
     // Size caps.
     let many: Vec<Value> = (0..201).map(|i| json!({ "op": "mkdir", "share_id": 1, "path": format!("d{i}") })).collect();
     assert_eq!(apply(Value::Array(many)).await.status(), 400);
+}
+
+#[tokio::test]
+async fn ai_batches_only_touch_shares_the_admin_enabled() {
+    let (dir, server) = fresh().await;
+    let share = dir.path().join("share");
+    let other = dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(share.join("a.txt"), b"A").unwrap();
+    std::fs::write(other.join("o.txt"), b"O").unwrap();
+    let added = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&json!({ "name": "Other", "path": &other, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(added.status(), 201);
+    let apply = |ops: Value| {
+        let client = server.client.clone();
+        let url = format!("{}/api/v1/ai/batches/apply", server.base);
+        async move { client.post(url).json(&json!({ "summary": "t", "ops": ops })).send().await.unwrap() }
+    };
+    let undo = |id: String| {
+        let client = server.client.clone();
+        let url = format!("{}/api/v1/ai/batches/{id}/undo", server.base);
+        async move { client.post(url).send().await.unwrap() }
+    };
+    let allow = |ids: Value| put_ai(&server.client, &server, json!({ "provider": "openai", "allowed_share_ids": ids }));
+
+    // Nothing is enabled by default: the assistant may not change anything.
+    let off = apply(json!([{ "op": "mkdir", "share_id": 1, "path": "nope" }])).await;
+    assert_eq!(off.status(), 403);
+    assert!(!share.join("nope").exists());
+
+    // Share 1 only. A batch that also names share 2 is refused whole, even for ops on share 1.
+    assert_eq!(allow(json!([1])).await.status(), 200);
+    let mixed = apply(json!([
+        { "op": "mkdir", "share_id": 1, "path": "first" },
+        { "op": "rename", "share_id": 2, "path": "o.txt", "to": "moved.txt" },
+        { "op": "trash", "share_id": 2, "path": "o.txt" }
+    ]))
+    .await;
+    assert_eq!(mixed.status(), 403);
+    assert_eq!(mixed.json::<Value>().await.unwrap()["error"], "share is not enabled for the assistant");
+    assert!(!share.join("first").exists(), "no op of a refused batch may run");
+    assert!(other.join("o.txt").exists() && !other.join("moved.txt").exists());
+    // A share that does not exist is simply not allowed either.
+    assert_eq!(apply(json!([{ "op": "mkdir", "share_id": 99, "path": "x" }])).await.status(), 403);
+
+    // The allowed share works, and the batch can be undone while it stays allowed.
+    let ok = apply(json!([{ "op": "rename", "share_id": 1, "path": "a.txt", "to": "b.txt" }])).await;
+    assert_eq!(ok.status(), 200);
+    let id = ok.json::<Value>().await.unwrap()["id"].as_str().unwrap().to_string();
+    assert!(share.join("b.txt").exists());
+
+    // The admin switches the share off after the batch ran: undo is refused and changes nothing.
+    assert_eq!(allow(json!([])).await.status(), 200);
+    assert_eq!(undo(id.clone()).await.status(), 403);
+    assert!(share.join("b.txt").exists() && !share.join("a.txt").exists());
+    // ...and a batch that was valid when it was proposed is re-checked when it is applied.
+    let late = apply(json!([{ "op": "rename", "share_id": 1, "path": "b.txt", "to": "c.txt" }])).await;
+    assert_eq!(late.status(), 403);
+    assert!(share.join("b.txt").exists());
+
+    // Switching it back on makes the undo work once; the refusal did not use it up.
+    assert_eq!(allow(json!([1])).await.status(), 200);
+    assert_eq!(undo(id.clone()).await.status(), 200);
+    assert!(share.join("a.txt").exists());
+    assert_eq!(undo(id).await.status(), 409);
 }
 
 #[tokio::test]
