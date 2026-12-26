@@ -805,3 +805,58 @@ Use `tempfile` directories only. Bind tests to `127.0.0.1:0` if a real socket is
 Web login and setup rely on the cookie (`credentials: "include"`). The Flutter app stores `token` from the auth object in secure storage and sends the bearer header. The web app must not depend on the token body.
 
 `POST /setup` is the only way to create the owner. The setup screen collects the shares and the backup target, then calls this route once.
+
+## Database backup and restore (admin)
+
+This backs up Pocket NAS's own database (accounts, shares, tags, share links, activity), not the files on the shares and not the phone photo backup in "Photo backup" above. The user guide is `docs/backup-and-restore.md`.
+
+### `GET /api/v1/system/backup`
+
+Owner or admin only (`401` signed out, `403` `{"error":"admin role required"}` for a member). Streams a consistent snapshot of the database as a SQLite file:
+
+- `200`, `Content-Type: application/vnd.sqlite3`, `Content-Disposition: attachment; filename="pocket-nas-backup-YYYYMMDD-HHMMSS.db"`, `Content-Length`, `Cache-Control: no-store`.
+- The snapshot is taken with `VACUUM INTO`, so it is consistent while the server is in use. It is **scrubbed**: the `sessions`, `uploads`, `file_index`, `file_fts` and `file_hash` tables are empty (sign-in tokens, unfinished uploads and the search and duplicate caches, which the server rebuilds), and the stored assistant API key (`ai_api_key_enc`) is blanked. The key that decrypts that value lives in `<data dir>/.hearth-ai-key`, a separate file that is never part of a download.
+- It still contains password hashes, share link tokens and the activity log. Treat the file as a secret.
+- One download runs at a time and a new one is accepted at most every 30 seconds. Otherwise `429` with a `Retry-After` header and `retry_after_seconds`.
+- The temporary copy is written to `<data dir>/backups/.download-*.tmp` and removed when the response ends, is cancelled or fails. Leftovers from a crash are removed at start-up.
+- Each download is recorded in the activity log as `db_backup_download`.
+
+### `GET /api/v1/system/backup/status`
+
+Owner or admin only. `200`:
+
+```json
+{
+  "automatic_enabled": true,
+  "keep": 7,
+  "last_automatic_at": "2026-12-26T03:00:12Z",
+  "automatic_count": 3,
+  "directory": "/path/to/data/backups"
+}
+```
+
+- `automatic_enabled`: `false` when `POCKET_NAS_BACKUP_KEEP=0`.
+- `last_automatic_at`: the newest automatic backup, or `null` when there is none.
+
+### Automatic backups
+
+When enabled (`POCKET_NAS_BACKUP_KEEP` above `0`, default `7`), the server writes `<data dir>/backups/pocket-nas-backup-YYYYMMDDTHHMMSSZ.db` when the newest one is at least 24 hours old (checked 30 seconds after start and then hourly), and once more on a clean shutdown if the newest is older than 24 hours. Only the newest `keep` files named like that are kept; other files in the folder are never touched. These files keep the stored assistant key (they sit next to the key file) but, like downloads, hold no sessions. Folder mode `0700`, files `0600` where the platform supports it.
+
+### Restore (command line, server stopped)
+
+`pocket-nas-server --restore-db <file>` replaces `<data dir>/hearth.db` and exits. It:
+
+1. copies the file next to the database and checks the copy: SQLite header, `PRAGMA integrity_check`, `user_version` not newer than this build knows, and the core tables present;
+2. refuses (exit `1`, nothing changed) while another process has the database open;
+3. empties `sessions` and `uploads` in the copy;
+4. moves the current database to `hearth.db.before-restore-<YYYYMMDDTHHMMSSZ>` (with its `-wal` and `-shm` files) and installs the copy.
+
+Exit codes: `0` restored, `1` refused or failed, `2` bad usage. There is no HTTP route for restore.
+
+### Schema version
+
+The database records its schema version in `PRAGMA user_version`. The server applies the numbered migrations it knows about at start-up, each in a transaction. A database with a newer version than the server knows is refused at start-up with an error and is not modified.
+
+### Abandoned uploads
+
+Resumable uploads (`POST /api/v1/uploads`) that see no data for `POCKET_NAS_UPLOAD_TTL_HOURS` (default `24`) are deleted at start-up and then hourly: the row and its partial file. A client that comes back later gets `404` `upload not found` on `PATCH` or `complete` and must start the upload again. An upload that is receiving a chunk is never removed.

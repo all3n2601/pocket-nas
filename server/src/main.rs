@@ -43,6 +43,10 @@ fn main() {
     let release_console = want_tray && tray::console_owned_alone();
     init_logging(release_console.then(|| data_dir.join(tray::LOG_FILE)).as_deref());
 
+    if let Some(code) = restore_command() {
+        std::process::exit(code);
+    }
+
     let bind = ["POCKET_NAS_BIND", "HEARTH_BIND", "NAS_BIND"]
         .into_iter()
         .find_map(|key| {
@@ -112,6 +116,38 @@ async fn serve(listener: tokio::net::TcpListener, app: axum::Router, stop: impl 
         })
         .await
         .unwrap_or_else(|err| panic!("server stopped: {err}"));
+    // The server has stopped cleanly: take a last database backup if the newest is over a day old.
+    pocket_nas_server::backup_on_shutdown();
+}
+
+/// `--restore-db <file>`: replaces the database from a backup file, then exits instead of serving.
+/// Returns the exit code, or `None` when the flag is not present.
+fn restore_command() -> Option<i32> {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let value = if arg == "--restore-db" {
+            args.next()
+        } else if let Some(rest) = arg.strip_prefix("--restore-db=") {
+            Some(rest.to_string())
+        } else {
+            continue;
+        };
+        let Some(file) = value.filter(|v| !v.is_empty()) else {
+            eprintln!("usage: pocket-nas-server --restore-db <backup file>");
+            return Some(2);
+        };
+        return Some(match pocket_nas_server::restore_cli(std::path::Path::new(&file)) {
+            Ok(text) => {
+                print!("{text}");
+                0
+            }
+            Err(err) => {
+                eprintln!("Restore failed: {err}\nNothing was changed.");
+                1
+            }
+        });
+    }
+    None
 }
 
 /// Logs to the terminal, as always, or to `log_file` when given (Windows tray with no console).

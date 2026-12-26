@@ -14,6 +14,7 @@ vi.mock("../api", async (orig) => ({
   getSessions: vi.fn(),
   getBackupDevices: vi.fn(),
   getIndexStatus: vi.fn(),
+  getDatabaseBackupStatus: vi.fn(),
 }));
 
 const getShares = vi.mocked(api.getShares);
@@ -109,6 +110,7 @@ describe("Settings", () => {
 
   it("opens the Appearance and Server sections from the list", async () => {
     vi.mocked(api.getIndexStatus).mockResolvedValue({ files: 5, scanned_at: null, scanning: false });
+    vi.mocked(api.getDatabaseBackupStatus).mockRejectedValue(new api.ApiException(403, "admin role required"));
     await renderSettings();
     await userEvent.click(screen.getByRole("tab", { name: "Appearance" }));
     expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();

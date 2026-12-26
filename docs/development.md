@@ -169,6 +169,7 @@ Follow the notes in [`site/README.md`](../site/README.md). Use a throwaway data 
 - [HTTP API contract](../API.md)
 - [Remote access guide](remote-access.md)
 - [Demo guide](demo.md)
+- [Backing up and restoring](backup-and-restore.md)
 - [Releasing](../RELEASING.md)
 - [Downloads (for end users)](downloads.md)
 - [Feature specs and plans](superpowers)

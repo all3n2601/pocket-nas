@@ -37,6 +37,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Tray icon (Windows) and menu bar icon (macOS) with the address, Open Pocket NAS, Copy address, Open data folder, Start when I sign in and Quit. Turn it off with `--no-tray` or `POCKET_NAS_TRAY=0`. Linux is unchanged.
 - Starting a second server on the same data folder is refused; with the icon it opens the running one.
 - `--data-dir` and `--bind` flags, the same as `POCKET_NAS_DATA_DIR` and `POCKET_NAS_BIND`.
+- Database backup: download a copy of the server's settings and accounts from Settings > Server (admins), automatic daily backups in the data folder (`POCKET_NAS_BACKUP_KEEP`, default 7), and `pocket-nas-server --restore-db <file>` to restore. See `docs/backup-and-restore.md`.
+- Abandoned uploads are cleaned up at start-up and hourly after 24 hours of no data (`POCKET_NAS_UPLOAD_TTL_HOURS`).
 - Project documentation: contributing guide, code of conduct, security policy, support guide, issue and pull request templates, CI workflow and development guide.
 
 ### Changed
@@ -44,4 +46,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Fresh Windows and macOS installs keep their data in `%APPDATA%\PocketNAS` or `~/Library/Application Support/PocketNAS` instead of a `data` folder next to the program. Installs that already have `data/hearth.db` next to the program, and `POCKET_NAS_DATA_DIR`, are not affected.
 - On Windows the server now also shuts down cleanly when the console window is closed or you sign out.
 
+- The database now records a schema version and upgrades itself in numbered steps. A database written by a newer version is refused at start-up instead of being changed.
 - Renamed the project from Hearth to Pocket NAS. Old `HEARTH_*` and `NAS_*` environment variables, the `hearth.db` file name and the `.hearth-trash` folder keep working.

@@ -198,6 +198,10 @@ Turn it off with `--no-tray` or `POCKET_NAS_TRAY=0`. If you start the server ove
 | `POCKET_NAS_PUBLIC_URL` | Public address shown on the Connect page, for example `https://nas.example.com`. Also set `POCKET_NAS_TRUST_PROXY=1` so sessions get the `Secure` cookie flag when your proxy sends `X-Forwarded-Proto: https` | not set |
 | `POCKET_NAS_TRAY` | `0` turns the tray or menu bar icon off. `1` shows it even when the session looks remote. Windows and macOS only | on |
 | `POCKET_NAS_FFMPEG` | Path to the optional `ffmpeg` binary used to convert videos | `ffmpeg` on `PATH` |
+| `POCKET_NAS_BACKUP_KEEP` | How many automatic daily database backups to keep in `backups` in the data folder. `0` turns them off. See [backup and restore](docs/backup-and-restore.md) | `7` |
+| `POCKET_NAS_UPLOAD_TTL_HOURS` | Hours an unfinished upload may sit idle before its leftovers are removed | `24` |
+
+Your settings and accounts are backed up for you every day, and you can download a copy in Settings. See [Backing up and restoring](docs/backup-and-restore.md) for what is and is not included (your files are not).
 
 Flags: `--no-tray` turns the icon off. `--data-dir <folder>` and `--bind <address>` do the same as `POCKET_NAS_DATA_DIR` and `POCKET_NAS_BIND` and win over them. "Start when I sign in" uses them to remember your data folder and address.
 
