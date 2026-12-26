@@ -9,6 +9,7 @@ Nothing here changes the API contract except two additive details, both in [`API
 - [Summary](#summary)
 - [What was fixed](#what-was-fixed)
 - [Who can call what](#who-can-call-what)
+- [Features added alongside the audit](#features-added-alongside-the-audit)
 - [What was checked and found sound](#what-was-checked-and-found-sound)
 - [What remains](#what-remains)
 - [What was not run](#what-was-not-run)
@@ -36,7 +37,7 @@ Roles recap: `owner` and `admin` are treated alike ("admin" below). A `member` c
 | 5 | Medium | Share-link passwords could be guessed without limit, and each guess ran an argon2 hash while holding the database lock. | Wrong guesses count against the link and the client address with the sign-in limiter (5 per link, 20 per address, 15 minute lock, `429`). The hash runs off the async runtime and outside the database lock. | `share_link_passwords_cannot_be_guessed_without_limit` |
 | 6 | Medium | The assistant key file (`.hearth-ai-key`) was created with the default mode (world readable) and a failed write was ignored, which would make every saved secret unreadable after a restart. | Created `0600`, tightened if an older one is found, a failed write is an error. A data folder the server creates is `0700`. | `the_api_key_is_encrypted_at_rest_and_its_file_is_private`, `a_new_data_folder_is_private_to_the_server_user` |
 | 7 | Medium | Assistant batches: a `rename` replaced an existing file silently, and an undo could be replayed and move files that had since been put at the old name. No cap on operations. | A rename never overwrites (`409`); an undo works once (`409`); undo skips read-only shares; at most 200 operations and a 300 character summary. | `ai_batches_do_not_overwrite_files_and_cannot_be_undone_twice` |
-| 8 | Medium | No security headers; no cross-origin check on writes. | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP/CORP `same-origin` on every response. The web UI page gets a CSP (`script-src 'self'`, no inline script, `frame-ancestors 'none'`); API answers get `default-src 'none'; sandbox` and JSON is `no-store`. A write that carries the session cookie and a foreign `Origin` is refused with `403` (the `Origin` must match `Host`, or `X-Forwarded-Host` behind a proxy). Apps send no `Origin` and are unaffected. | `responses_carry_security_headers`, `cross_origin_writes_with_a_session_cookie_are_refused`, `hardening::tests` |
+| 8 | Medium | No security headers; no cross-origin check on writes. | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP/CORP `same-origin` on every response. The web UI page gets a CSP (`script-src 'self'`, no inline script, `frame-ancestors 'none'`); API answers get `default-src 'none'; sandbox` and JSON is `no-store`. A write that carries the session cookie and a foreign `Origin` is refused with `403` (the `Origin` must match `Host`, or an entry of `X-Forwarded-Host` behind a proxy or tunnel, or the browser must say `Sec-Fetch-Site: same-origin`). Apps send no `Origin` and are unaffected. | `responses_carry_security_headers`, `cross_origin_writes_with_a_session_cookie_are_refused`, `hardening::tests` |
 | 9 | Medium | The bundled SQLite had RUSTSEC-2026-0459 (CVE-2026-119375): a crafted database and `-wal` pair could return uninitialised memory. | `rusqlite` 0.32 to 0.41 (SQLite 3.54.1). No code changes were needed. | full suite |
 | 10 | Low | A file named `..\..\x.dll` (legal on Linux and macOS) went into a zip as that name, which is a path traversal when the archive is extracted on Windows. | Zip entry names are rebuilt from plain segments (no backslash, colon, `.` or `..`). | `zip_entry_names_are_plain_even_when_a_file_name_holds_backslashes` |
 | 11 | Low | The trash folder name could be created as a file; Windows device names (`CON`, `NUL`, `COM1`, `aux.txt`) and names ending in a dot or space were accepted. | Refused (the Windows rules only on Windows, where they apply). | `windows_device_and_rewritten_names_are_recognised`, `the_trash_folder_name_cannot_be_uploaded_as_a_file` |
@@ -87,8 +88,26 @@ The web UI and the app show the assistant settings editor only to an admin, and 
 | `PUT /api/v1/ai/settings` | Admin |
 | `GET /api/v1/system/capabilities`, `/system/connect`, `/system/info`, `/system/health`, `GET /system/tunnel` | Any account |
 | `POST /api/v1/system/tunnel/start`, `POST /api/v1/system/tunnel/stop` | Admin |
+| `GET /api/v1/shares/{id}/thumb` | Any account (same share rules as `download`; only images the server can decode) |
+| `GET /api/v1/shares/{id}/convert-status`, `POST /api/v1/shares/{id}/convert`, `DELETE /api/v1/shares/{id}/convert` | Any account (same share rules as `stream`; converted files are written to the server's cache, never into a share) |
+| `GET /api/v1/system/backup`, `GET /api/v1/system/backup/status` | Admin. The download is scrubbed: no sessions, agent tokens, share link tokens or assistant key |
+| `GET /api/v1/sample` | Any account (says whether the sample folder is installed and whether you may manage it) |
+| `POST /api/v1/sample`, `DELETE /api/v1/sample` | Admin |
+| `POST /api/v1/setup` with `sample_files: true` | Public while no account exists, like setup itself. Refused (`403`) afterwards |
+| `GET /api/v1/mcp/settings`, `PUT /api/v1/mcp/settings` | Admin |
+| `GET /api/v1/mcp/tokens`, `POST /api/v1/mcp/tokens`, `DELETE /api/v1/mcp/tokens/{id}` | Admin |
+| `POST /mcp` | An agent token (`Authorization: Bearer pnmcp_...`) and nothing else: sign-in tokens do not work here, agent tokens do not work on `/api/v1`. `404` while agent access is off (the default). `Origin`, when sent, must be this server's own host (`Host`, or `X-Forwarded-Host` behind a proxy). Rate limited |
 
 IDOR check: ids are never trusted for a path. Trash ids, version ids and upload ids are looked up in the database and the stored path is re-validated with the same jail as a client path (a restore re-normalises `original_path`; a version restore re-checks that the stored copy is inside the versions folder). Session ids are scoped to the caller. Everything else (trash, versions, albums, links, batches, activity) is shared by every account by design: this is a household server with one pool of shares.
+
+## Features added alongside the audit
+
+These were reviewed together with the hardening above, and are covered by tests in `server/tests/security.rs` (`new_feature_routes_follow_the_audit_role_table`, the proxy and bearer tests), `server/tests/db_backup.rs`, `server/tests/mcp.rs`, `server/tests/sample.rs` and `server/tests/restore_cli.rs`.
+
+- **Database backups.** A download holds password hashes and nothing that works as a live credential: `sessions`, `mcp_tokens` and `share_links` are empty and the stored assistant key is blanked. A restore clears `sessions`, `uploads` and `mcp_tokens` even in a hand-copied file, and takes the data folder's single-server lock, so it cannot run under a live server.
+- **Agent access (MCP).** Off by default, admin-managed, own hashed tokens limited to chosen shares, the same path jail as the API, and `Origin` checked. Tokens are not in any backup.
+- **Sample files.** Admin only, idempotent, refuses a symlinked folder, and deletes only files it can prove it wrote. It is the one share allowed inside the data folder.
+- **Thumbnails and conversion progress.** Authenticated, share-scoped, and bounded (image size limits; at most two conversions at once). The web UI's Content-Security-Policy allows same-origin and `blob:` images and media only.
 
 ## What was checked and found sound
 
@@ -117,8 +136,8 @@ IDOR check: ids are never trusted for a path. Trash ids, version ids and upload 
 | Check-then-use gap between resolving a path and opening it. Someone who can already write inside a share can swap a folder for a symlink in that gap. | Low (needs write access to the share, who can read it anyway). | Resolve with `openat`-style directory handles. |
 | The assistant key is encrypted with a SHA-256 keystream and a key file next to the database, with no authentication tag. It protects against a leaked database alone, not against someone with the whole data folder. | Low | Use an AEAD (XChaCha20-Poly1305) or the OS keychain. |
 | Photo backup upload and zip downloads hold the whole file or archive in memory (up to 512 MB and 1 GiB). The two zip slots are held until the archive is sent, so a signed-in client that stalls its download can keep both slots (and the zip feature unavailable) until it disconnects; there is no write timeout. | Low, needs an account. | Stream the zip from disk and the backup upload to disk, then the slot is only needed to build. A reverse proxy with a send timeout also bounds this. |
-| Unfinished resumable uploads (`data/uploads/*.partial`) are never expired, and there is no disk quota. Public upload links accept any number of requests. | Low, needs an account or a link. | Expire partial uploads after a few days; add an optional quota and a per-link total. |
-| An existing share that sits inside the data folder stops working (everything under the data folder is now refused). | Behaviour change. | Move the data folder with `POCKET_NAS_DATA_DIR`, or move the share. |
+| There is no disk quota, and public upload links accept any number of requests. (Unfinished resumable uploads are now removed after `POCKET_NAS_UPLOAD_TTL_HOURS`, 24 by default.) | Low, needs an account or a link. | Add an optional quota and a per-link total. |
+| An existing share that sits inside the data folder stops working (everything under the data folder is now refused). The one exception is `<data folder>/sample-files`, the folder the optional sample files feature creates and shares itself. | Behaviour change. | Move the data folder with `POCKET_NAS_DATA_DIR`, or move the share. |
 | `chrono` is unmaintained (RUSTSEC-2026-0543). No exploit; no fixed version exists. | Informational | Move to `time` or `jiff` in a separate change. |
 | Android allows cleartext HTTP to any host (`usesCleartextTraffic`); iOS and macOS allow it for local networking only. HTTP on the home network is deliberate. | Low | Prefer a Tailscale or HTTPS address away from home. A `network_security_config` cannot match private IP ranges, so this stays as is. |
 | The session cookie is `Secure` only behind a trusted HTTPS proxy, and there is no HSTS, because the server is normally reached over plain HTTP on the LAN. | Informational | Terminate TLS at your proxy and set HSTS there ([remote-access.md](remote-access.md)). |
