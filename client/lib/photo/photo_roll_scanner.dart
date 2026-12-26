@@ -1,10 +1,19 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../models/models.dart';
 
+/// Lets tests pretend to run on a platform that has a camera roll. Null in the app.
+@visibleForTesting
+bool? photoRollSupportedOverride;
+
 bool get photoRollSupported {
+  final override = photoRollSupportedOverride;
+  if (override != null) {
+    return override;
+  }
   return Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
 }
 

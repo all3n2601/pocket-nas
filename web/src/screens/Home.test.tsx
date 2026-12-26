@@ -9,11 +9,15 @@ vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()),
   getDisks: vi.fn(),
   getShares: vi.fn(),
+  getSampleStatus: vi.fn(),
+  postSample: vi.fn(),
   postLogout: vi.fn(),
 }));
 
 const getDisks = vi.mocked(api.getDisks);
 const getShares = vi.mocked(api.getShares);
+const getSampleStatus = vi.mocked(api.getSampleStatus);
+const postSample = vi.mocked(api.postSample);
 
 const main: Disk = { name: "Main", path: "D:/", total_bytes: 1000, free_bytes: 600, kind: "internal", online: true };
 const shareA: Share = { id: 1, name: "Media", path: "D:/media", writable: true, online: true };
@@ -85,5 +89,64 @@ describe("Home", () => {
     await waitFor(() => expect(getShares).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: /^Files/ }));
     expect(window.location.pathname).toBe("/files");
+  });
+
+  describe("with no shares yet", () => {
+    beforeEach(() => {
+      getShares.mockResolvedValue([]);
+      getDisks.mockResolvedValue([main]);
+    });
+
+    it("offers a folder and the opt-in sample files to an admin, and makes nothing until clicked", async () => {
+      getSampleStatus.mockResolvedValue({ installed: false, share_id: null, can_manage: true });
+      render(<Home onLogout={() => {}} />);
+      expect(await screen.findByRole("heading", { name: "No folders shared yet" })).toBeInTheDocument();
+      await screen.findByRole("button", { name: "Try it with sample files" });
+      expect(screen.getByRole("button", { name: "Add a folder" })).toBeInTheDocument();
+      expect(postSample).not.toHaveBeenCalled();
+    });
+
+    it("adds the sample files on click and opens them", async () => {
+      getSampleStatus.mockResolvedValue({ installed: false, share_id: null, can_manage: true });
+      postSample.mockResolvedValue({
+        share: { id: 7, name: "Sample files", path: "/data/sample-files", writable: true, online: true },
+        created_files: 40,
+        already_installed: false,
+      });
+      render(<Home onLogout={() => {}} />);
+      await userEvent.click(await screen.findByRole("button", { name: "Try it with sample files" }));
+      await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/files?share=7"));
+    });
+
+    it("shows the server's refusal instead of failing silently", async () => {
+      getSampleStatus.mockResolvedValue({ installed: false, share_id: null, can_manage: true });
+      postSample.mockRejectedValue(new api.ApiException(409, "sample folder is not a plain folder created by Pocket NAS"));
+      render(<Home onLogout={() => {}} />);
+      await userEvent.click(await screen.findByRole("button", { name: "Try it with sample files" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("not a plain folder");
+      expect(screen.getByRole("button", { name: "Try it with sample files" })).toBeEnabled();
+    });
+
+    it("hides the sample button from someone who cannot manage it", async () => {
+      getSampleStatus.mockResolvedValue({ installed: false, share_id: null, can_manage: false });
+      render(<Home onLogout={() => {}} />);
+      await screen.findByRole("heading", { name: "No folders shared yet" });
+      await waitFor(() => expect(getSampleStatus).toHaveBeenCalled());
+      expect(screen.queryByRole("button", { name: "Try it with sample files" })).not.toBeInTheDocument();
+    });
+
+    it("sends Add a folder to the folder settings", async () => {
+      getSampleStatus.mockResolvedValue({ installed: false, share_id: null, can_manage: false });
+      render(<Home onLogout={() => {}} />);
+      await userEvent.click(await screen.findByRole("button", { name: "Add a folder" }));
+      expect(window.location.pathname + window.location.search).toBe("/settings?section=folders");
+    });
+
+    it("is not shown once there is a share", async () => {
+      getShares.mockResolvedValue([shareA]);
+      render(<Home onLogout={() => {}} />);
+      await screen.findByText("Media");
+      expect(screen.queryByRole("heading", { name: "No folders shared yet" })).not.toBeInTheDocument();
+    });
   });
 });

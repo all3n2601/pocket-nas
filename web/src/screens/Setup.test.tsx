@@ -114,4 +114,68 @@ describe("Setup", () => {
     await next();
     expect(await screen.findByText("Could not list disks.")).toBeInTheDocument();
   });
+
+  describe("sample files", () => {
+    it("is unchecked by default and explains what it makes", async () => {
+      render(<Setup onComplete={() => {}} />);
+      await account();
+      await next();
+      const box = await screen.findByRole("checkbox", { name: /Add a sample folder/ });
+      expect(box).not.toBeChecked();
+      expect(screen.getByText(/nothing is created unless you tick this/i)).toBeInTheDocument();
+      expect(screen.getByText(/Remove it any time in Settings/)).toBeInTheDocument();
+    });
+
+    it("sends sample_files only when ticked, and the sample can be the only share", async () => {
+      postSetup.mockResolvedValue();
+      getMe.mockResolvedValue({ id: 1, username: "ada" });
+      render(<Setup onComplete={() => {}} />);
+      await account();
+      await next();
+      await userEvent.click(await screen.findByRole("checkbox", { name: /Add a sample folder/ }));
+      await next();
+      expect(screen.getByLabelText("Backup share")).toHaveValue("__sample__");
+      await userEvent.click(await screen.findByRole("button", { name: "Finish" }));
+      await waitFor(() => expect(postSetup).toHaveBeenCalled());
+      expect(postSetup).toHaveBeenCalledWith({
+        username: "ada",
+        password: "longenough",
+        shares: [],
+        backup: { share_path: "", folder: "Camera" },
+        sample_files: true,
+      });
+    });
+
+    it("can be added next to a real disk, which stays the backup share", async () => {
+      postSetup.mockResolvedValue();
+      getMe.mockResolvedValue({ id: 1, username: "ada" });
+      render(<Setup onComplete={() => {}} />);
+      await account();
+      await next();
+      await userEvent.click(await screen.findByRole("button", { name: "Enable" }));
+      await userEvent.click(screen.getByRole("button", { name: "Add share" }));
+      await userEvent.click(screen.getByRole("checkbox", { name: /Add a sample folder/ }));
+      await next();
+      expect(screen.getByLabelText("Backup share")).toHaveValue("D:/");
+      await userEvent.click(await screen.findByRole("button", { name: "Finish" }));
+      await waitFor(() => expect(postSetup).toHaveBeenCalled());
+      expect(postSetup.mock.calls[0][0]).toMatchObject({
+        shares: [{ name: "Main", path: "D:/", writable: true }],
+        backup: { share_path: "D:/", folder: "Camera" },
+        sample_files: true,
+      });
+    });
+
+    it("unticking it again goes back to needing a disk and sends nothing extra", async () => {
+      render(<Setup onComplete={() => {}} />);
+      await account();
+      await next();
+      const box = await screen.findByRole("checkbox", { name: /Add a sample folder/ });
+      await userEvent.click(box);
+      await userEvent.click(box);
+      await next();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Turn on at least one disk");
+      expect(postSetup).not.toHaveBeenCalled();
+    });
+  });
 });

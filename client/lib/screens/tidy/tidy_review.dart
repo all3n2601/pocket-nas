@@ -50,6 +50,13 @@ String _emptyMessage(TidyCategory c) => switch (c) {
       TidyCategory.junk => 'No junk found. Nice and tidy.',
     };
 
+String _emptyHint(TidyCategory c) => switch (c) {
+      TidyCategory.duplicates => 'Tidy up compares what is inside each file, so renamed copies count too.',
+      TidyCategory.large => 'Try a smaller size above to see more.',
+      TidyCategory.old => 'Try a shorter time above. Files you have not touched for a while show up here.',
+      TidyCategory.junk => 'It looks for .DS_Store, Thumbs.db, unfinished downloads, empty files and empty folders.',
+    };
+
 /// The review as its own pushed page (phones).
 class TidyReviewPage extends StatelessWidget {
   const TidyReviewPage({super.key, required this.controller});
@@ -489,7 +496,8 @@ class _ListArea extends StatelessWidget {
           child: Center(
               child: EmptyState(
                   kind: EmptyKind.folder,
-                  message: _emptyMessage(c.reviewing))));
+                  message: _emptyMessage(c.reviewing),
+                  hint: _emptyHint(c.reviewing))));
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),

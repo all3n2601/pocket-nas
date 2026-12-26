@@ -5,6 +5,8 @@ export interface ApiError {
 export interface User {
   id: number;
   username: string;
+  /** `owner`, `admin` or `member`. Older servers do not send it. */
+  role?: string;
 }
 
 export interface SetupStatus {
@@ -21,6 +23,17 @@ export interface Share {
 
 export interface Capabilities {
   video_transcoding: boolean;
+}
+
+export type ConvertState = "idle" | "queued" | "converting" | "ready" | "failed" | "unsupported";
+
+/** Where the background conversion of one video stands (`GET .../convert-status`). */
+export interface ConvertStatus {
+  state: ConvertState;
+  /** 0 to 100, or null while the length of the video is unknown. */
+  percent: number | null;
+  eta_seconds: number | null;
+  error: string | null;
 }
 
 export interface Disk {
@@ -78,6 +91,28 @@ export interface SetupBody {
     share_path: string;
     folder: string;
   };
+  /** Opt in to the sample folder. The server adds it as one more share. */
+  sample_files?: boolean;
+}
+
+export interface SampleStatus {
+  installed: boolean;
+  share_id: number | null;
+  /** Only an admin can add or remove the sample files. */
+  can_manage: boolean;
+}
+
+export interface SampleInstall {
+  share: Share;
+  created_files: number;
+  already_installed: boolean;
+}
+
+export interface SampleRemoval {
+  share_removed: boolean;
+  removed_files: number;
+  kept_files: string[];
+  folder_removed: boolean;
 }
 
 export interface SessionInfo {
@@ -136,6 +171,14 @@ export interface IndexStatus {
   files: number;
   scanned_at: string | null;
   scanning: boolean;
+}
+
+export interface DatabaseBackupStatus {
+  automatic_enabled: boolean;
+  keep: number;
+  last_automatic_at: string | null;
+  automatic_count: number;
+  directory: string;
 }
 
 export interface KindUsage {
@@ -266,7 +309,6 @@ export interface ConnectInfo {
   mdns: string;
   lan_ip: string | null;
   tailscale: { installed: boolean; ip: string | null; url: string | null };
-  webdav: { enabled: boolean; url: string };
   shares: number;
   urls: ConnectUrl[];
   // Remote-access fields; absent on older servers.
@@ -410,4 +452,27 @@ export interface SpaceFolder {
   online: boolean;
   indexed: boolean;
   scanned_at: string | null;
+}
+
+export interface McpSettings {
+  enabled: boolean;
+  path: string;
+}
+
+export interface McpToken {
+  id: string;
+  name: string;
+  access: "read" | "read-write";
+  shares: { id: number; name: string }[];
+  created_by: string;
+  created_at: string;
+  expires_at: string | null;
+  expired: boolean;
+  last_used_at: string | null;
+  last_used_ip: string | null;
+}
+
+/** Returned once, when a token is created. `token` is never available again. */
+export interface McpTokenCreated extends McpToken {
+  token: string;
 }

@@ -98,7 +98,7 @@ export function Library({ onLogout }: Props) {
     const viewable = isImageFilename(item.filename) || (video && playableVideo);
     const face =
       backupShareId !== null ? (
-        <FileThumb shareId={backupShareId} entry={toEntry(item)} size={48} />
+        <FileThumb shareId={backupShareId} entry={toEntry(item)} size={48} box={200} />
       ) : (
         <FileIcon kind={fileKind(item.filename, false)} size={48} />
       );
@@ -156,6 +156,9 @@ export function Library({ onLogout }: Props) {
         <div className="empty-state">
           <EmptyPhotos />
           <p>No backed-up photos yet. Configure backup in Settings and upload from your phone app.</p>
+          <button type="button" className="primary" onClick={() => navigate("/settings?section=backup")}>
+            Set up backup
+          </button>
         </div>
       ) : (
         dayGroups.map((day) => (
@@ -182,6 +185,7 @@ export function Library({ onLogout }: Props) {
             name={open.filename}
             src={urls?.src ?? mediaUrl(backupShareId, open.relative_path)}
             fallbackSrc={urls?.fallbackSrc}
+            convert={videoTranscoding ? { shareId: backupShareId, path: open.relative_path } : undefined}
             startsConverting={video && videoTranscoding && isConvertibleVideoFilename(open.filename)}
             downloadHref={downloadUrl(backupShareId, open.relative_path)}
             kind={video ? "video" : "image"}

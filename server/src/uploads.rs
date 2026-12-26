@@ -14,7 +14,11 @@ use crate::files::{self, StoredFile};
 use crate::paths;
 use crate::{error::ApiError, AppState};
 
-const CHUNK_LIMIT: usize = 32 * 1024 * 1024;
+pub(crate) const CHUNK_LIMIT: usize = 32 * 1024 * 1024;
+
+pub(crate) use sweeper::spawn_sweeper;
+#[path = "uploads_sweeper.rs"]
+mod sweeper;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CreateUpload {
@@ -62,13 +66,15 @@ pub async fn create_upload(
     state.with_conn(|conn| {
         db::insert_upload(
             conn,
-            &id,
-            share.id,
-            &dir.relative,
-            &filename,
-            body.total_size as i64,
-            &temp_path.to_string_lossy(),
-            &db::now_rfc3339(),
+            &db::NewUpload {
+                id: &id,
+                share_id: share.id,
+                directory: &dir.relative,
+                filename: &filename,
+                total_size: body.total_size as i64,
+                temp_path: &temp_path.to_string_lossy(),
+                created_at: &db::now_rfc3339(),
+            },
         )
     })?;
     Ok((
@@ -85,6 +91,7 @@ pub async fn patch_upload(
 ) -> Result<Json<UploadOffset>, ApiError> {
     auth::require(&state, &headers)?;
     let id = parse_upload_id(&id)?;
+    let _active = sweeper::ActiveUpload::begin(&id);
     if body.is_empty() {
         return Err(ApiError::bad("empty chunk"));
     }
@@ -124,6 +131,7 @@ pub async fn complete_upload(
 ) -> Result<Json<StoredFile>, ApiError> {
     auth::require(&state, &headers)?;
     let id = parse_upload_id(&id)?;
+    let _active = sweeper::ActiveUpload::begin(&id);
     let record = state.with_conn(|conn| {
         db::get_upload(conn, &id)?.ok_or_else(|| ApiError::not_found("upload not found"))
     })?;

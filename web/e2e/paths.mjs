@@ -13,7 +13,9 @@ export const instances = {
   stream: { port: 8794 },
   search: { port: 8792 },
   tidy: { port: 8791 },
-  space: { port: 8790 },
+  space: { port: 8793 },
+  sample: { port: 8790 },
+  csp: { port: 8789 },
 };
 
 export function dirsFor(name) {

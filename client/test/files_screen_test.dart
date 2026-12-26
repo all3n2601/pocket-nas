@@ -193,6 +193,8 @@ void main() {
       'GET /api/v1/shares': json([share(1, 'Media')]),
       'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('film.mkv')]}),
       'GET /api/v1/system/capabilities': json({'video_transcoding': true}),
+      // Already converted, so the converted stream opens without waiting.
+      'POST /api/v1/shares/1/convert': json({'state': 'ready', 'percent': 100, 'eta_seconds': 0, 'error': null}),
     });
     phoneSize(tester);
     reduceMotion(tester);
@@ -203,7 +205,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('film.mkv'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(find.byType(VideoPlayerScreen), findsOneWidget);
     expect(called!.path, '/api/v1/shares/1/stream');
     expect(called!.queryParameters, {'path': 'film.mkv'});

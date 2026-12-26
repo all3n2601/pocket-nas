@@ -379,6 +379,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             message: activeTag != null
                                 ? 'No items tagged “${activeTag.name}”.'
                                 : 'No favorites yet. Tap Star on any file in Files to pin it here.',
+                            hint: activeTag != null
+                                ? 'Open a file’s actions in Files and apply this tag.'
+                                : 'Favorites keep your most-used files and folders one tap away.',
                           ),
                         ),
                       )

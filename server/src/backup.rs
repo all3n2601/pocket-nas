@@ -75,7 +75,8 @@ pub async fn put_settings(
     headers: HeaderMap,
     AppJson(body): AppJson<BackupPut>,
 ) -> Result<Json<BackupSettingsOut>, ApiError> {
-    auth::require(&state, &headers)?;
+    let user = auth::require(&state, &headers)?;
+    crate::sharing::require_admin(&state, user.id)?;
     let folder = paths::normalize_folder(&body.folder)?;
     state.with_conn(|conn| {
         if db::get_share(conn, body.share_id)?.is_none() {
@@ -225,15 +226,17 @@ pub async fn upload(
     let inserted = state.with_conn(|conn| {
         db::insert_asset(
             conn,
-            &device_id,
-            &device_name,
-            &asset_id,
-            &file_name,
-            size,
-            &taken.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-            &relative,
-            share.id,
-            &db::now_rfc3339(),
+            &db::NewAsset {
+                device_id: &device_id,
+                device_name: &device_name,
+                asset_id: &asset_id,
+                filename: &file_name,
+                size,
+                taken_at: &taken.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                relative_path: &relative,
+                share_id: share.id,
+                created_at: &db::now_rfc3339(),
+            },
         )
     });
     match inserted {

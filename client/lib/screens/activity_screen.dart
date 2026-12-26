@@ -89,6 +89,8 @@ class _ActivityScreenState extends State<ActivityScreen> {
                               kind: EmptyKind.folder,
                               message:
                                   'No events logged yet. File moves, share links, and user actions appear here.',
+                              hint:
+                                  'Move a file or create a share link and it shows up in this list.',
                             ),
                           ),
                         )

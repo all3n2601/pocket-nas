@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::error::{db_err, is_constraint, ApiError};
 
@@ -218,8 +218,47 @@ pub fn format_system_time(time: std::time::SystemTime) -> String {
         .to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-/// Additive upgrades for databases created by older versions.
-fn migrate(conn: &Connection) -> Result<(), ApiError> {
+/// One numbered, forward-only schema step. Each runs inside its own transaction together with
+/// the `PRAGMA user_version` bump, so a step either lands completely or not at all.
+struct Migration {
+    version: i64,
+    name: &'static str,
+    apply: fn(&Transaction) -> Result<(), ApiError>,
+}
+
+/// Ordered, append-only list of schema migrations. To add one: write the function, append a row
+/// with the next number, never edit or reorder a row that has shipped.
+///
+/// New *tables* may still be added to [`SCHEMA`] as `CREATE TABLE IF NOT EXISTS` (they are
+/// additive and run on every start). Use a numbered migration for anything that is not: a new
+/// column, a data rewrite, an index on existing data.
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "baseline: session and user columns of older builds",
+        apply: migrate_v1_baseline,
+    },
+    Migration {
+        version: 2,
+        name: "agent access: mcp_tokens table",
+        apply: migrate_v2_mcp_tokens,
+    },
+];
+
+/// The schema version this build writes, and the newest one it can read.
+pub fn latest_schema_version() -> i64 {
+    MIGRATIONS.last().map(|m| m.version).unwrap_or(0)
+}
+
+/// `PRAGMA user_version` of an open database (0 for a database no build has stamped).
+pub fn schema_version(conn: &Connection) -> Result<i64, rusqlite::Error> {
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+}
+
+/// Migration 1. Every database made before versions existed is "version 0": it may lack any of
+/// these columns. Each step only acts when the column is missing, so it is safe on a database
+/// that already has them (a fresh install, or an old one that was upgraded by a previous build).
+fn migrate_v1_baseline(conn: &Transaction) -> Result<(), ApiError> {
     let columns: Vec<String> = conn
         .prepare("PRAGMA table_info(sessions)")
         .map_err(db_err)?
@@ -259,23 +298,128 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub fn open(path: impl AsRef<Path>) -> Result<Connection, ApiError> {
-    let conn = Connection::open(path).map_err(db_err)?;
-    conn.busy_timeout(Duration::from_secs(5)).map_err(db_err)?;
-    conn.pragma_update(None, "journal_mode", "WAL")
-        .map_err(db_err)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(db_err)?;
-    conn.execute_batch(SCHEMA).map_err(db_err)?;
-    migrate(&conn)?;
+/// Migration 2. Agent access (MCP): API tokens that work only on `/mcp`. Only the SHA-256 hash
+/// is stored. Written as `IF NOT EXISTS` so it is also safe on a database that already has it.
+fn migrate_v2_mcp_tokens(conn: &Transaction) -> Result<(), ApiError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS mcp_tokens (
+           id TEXT PRIMARY KEY,
+           name TEXT NOT NULL,
+           token_hash TEXT NOT NULL UNIQUE,
+           access TEXT NOT NULL,
+           share_ids TEXT NOT NULL,
+           created_by TEXT NOT NULL,
+           created_at TEXT NOT NULL,
+           expires_at TEXT,
+           last_used_at TEXT,
+           last_used_ip TEXT
+         );",
+    )
+    .map_err(db_err)?;
+    Ok(())
+}
+
+/// Why a database could not be opened. `Display` is the text an operator reads in the log.
+#[derive(Debug)]
+pub enum OpenError {
+    /// The file was written by a newer build. Opening it would risk silent damage.
+    NewerSchema { found: i64, supported: i64 },
+    Sqlite(rusqlite::Error),
+    Migration { version: i64, name: &'static str, message: &'static str },
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OpenError::NewerSchema { found, supported } => write!(
+                f,
+                "this database has schema version {found}, but this build of Pocket NAS only understands up to version {supported}. \
+                 It was written by a newer version. Update Pocket NAS, or restore an older backup. \
+                 Nothing was changed."
+            ),
+            OpenError::Sqlite(err) => write!(f, "{err}"),
+            OpenError::Migration { version, name, message } => {
+                write!(f, "schema migration {version} ({name}) failed: {message}. The database was left as it was.")
+            }
+        }
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+impl From<rusqlite::Error> for OpenError {
+    fn from(err: rusqlite::Error) -> Self {
+        OpenError::Sqlite(err)
+    }
+}
+
+/// Applies every migration newer than the database's `user_version`, each in its own
+/// transaction. Idempotent: on a current database it does nothing.
+fn run_migrations(conn: &mut Connection) -> Result<(), OpenError> {
+    run_migration_list(conn, MIGRATIONS)
+}
+
+fn run_migration_list(conn: &mut Connection, migrations: &[Migration]) -> Result<(), OpenError> {
+    for migration in migrations {
+        // IMMEDIATE takes the write lock first, so a second process starting at the same
+        // moment waits instead of running the same step twice.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if schema_version(&tx)? >= migration.version {
+            continue;
+        }
+        (migration.apply)(&tx).map_err(|err| OpenError::Migration {
+            version: migration.version,
+            name: migration.name,
+            message: err.message,
+        })?;
+        tx.pragma_update(None, "user_version", migration.version)?;
+        tx.commit()?;
+        tracing::info!(version = migration.version, name = migration.name, "applied schema migration");
+    }
+    Ok(())
+}
+
+/// Opens (creating if needed) the database and brings it to the current schema.
+///
+/// A database stamped by a newer build is refused before anything is written to it.
+pub fn open_checked(path: impl AsRef<Path>) -> Result<Connection, OpenError> {
+    let mut conn = Connection::open(path)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    let found = schema_version(&conn)?;
+    let supported = latest_schema_version();
+    if found > supported {
+        return Err(OpenError::NewerSchema { found, supported });
+    }
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    conn.execute_batch(SCHEMA)?;
+    run_migrations(&mut conn)?;
     Ok(conn)
 }
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn open(path: impl AsRef<Path>) -> Result<Connection, ApiError> {
+    open_checked(path).map_err(|err| {
+        tracing::error!("{err}");
+        match err {
+            OpenError::NewerSchema { .. } => {
+                ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "database was created by a newer version of Pocket NAS; update it or restore an older backup")
+            }
+            _ => ApiError::internal(),
+        }
+    })
+}
+
+#[cfg(test)]
+#[path = "db_migration_tests.rs"]
+mod migration_tests;
 
 #[derive(Debug, Clone)]
 pub struct UserRecord {
     pub id: i64,
     pub username: String,
     pub password_hash: String,
+    pub role: String,
 }
 
 #[derive(Debug, Clone)]
@@ -331,13 +475,14 @@ pub fn insert_user(
 
 pub fn find_user(conn: &Connection, username: &str) -> Result<Option<UserRecord>, ApiError> {
     conn.query_row(
-        "SELECT id, username, password_hash FROM users WHERE username = ?1",
+        "SELECT id, username, password_hash, role FROM users WHERE username = ?1",
         params![username],
         |row| {
             Ok(UserRecord {
                 id: row.get(0)?,
                 username: row.get(1)?,
                 password_hash: row.get(2)?,
+                role: row.get(3)?,
             })
         },
     )
@@ -495,14 +640,14 @@ pub fn find_session_user(
     conn: &Connection,
     token_hash: &str,
     now: &str,
-) -> Result<Option<(i64, String)>, ApiError> {
+) -> Result<Option<(i64, String, String)>, ApiError> {
     conn.query_row(
-        "SELECT u.id, u.username
+        "SELECT u.id, u.username, u.role
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ?1 AND s.expires_at > ?2",
         params![token_hash, now],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )
     .optional()
     .map_err(db_err)
@@ -608,6 +753,12 @@ pub fn delete_share(conn: &Connection, id: i64) -> Result<bool, ApiError> {
     tx.execute("DELETE FROM album_items WHERE share_id = ?1", params![id]).map_err(db_err)?;
     tx.execute("DELETE FROM playlist_items WHERE share_id = ?1", params![id]).map_err(db_err)?;
     tx.execute("DELETE FROM share_links WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    // An agent token must not keep a deleted share on its list: a later share can reuse the id.
+    tx.execute(
+        "UPDATE mcp_tokens SET share_ids = (SELECT coalesce(json_group_array(value), '[]') FROM json_each(share_ids) WHERE value != ?1)",
+        params![id],
+    )
+    .map_err(db_err)?;
     tx.execute("DELETE FROM file_versions WHERE share_id = ?1", params![id]).map_err(db_err)?;
     let n = tx.execute("DELETE FROM shares WHERE id = ?1", params![id]).map_err(db_err)?;
     tx.commit().map_err(db_err)?;
@@ -754,20 +905,30 @@ pub fn backup_settings(conn: &Connection) -> Result<(Option<i64>, Option<String>
     Ok((share_id, folder))
 }
 
-pub fn insert_upload(
-    conn: &Connection,
-    id: &str,
-    share_id: i64,
-    directory: &str,
-    filename: &str,
-    total_size: i64,
-    temp_path: &str,
-    created_at: &str,
-) -> Result<(), ApiError> {
+/// The columns of a new resumable upload row.
+pub struct NewUpload<'a> {
+    pub id: &'a str,
+    pub share_id: i64,
+    pub directory: &'a str,
+    pub filename: &'a str,
+    pub total_size: i64,
+    pub temp_path: &'a str,
+    pub created_at: &'a str,
+}
+
+pub fn insert_upload(conn: &Connection, upload: &NewUpload<'_>) -> Result<(), ApiError> {
     conn.execute(
         "INSERT INTO uploads (id, share_id, directory, filename, total_size, received, temp_path, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
-        params![id, share_id, directory, filename, total_size, temp_path, created_at],
+        params![
+            upload.id,
+            upload.share_id,
+            upload.directory,
+            upload.filename,
+            upload.total_size,
+            upload.temp_path,
+            upload.created_at
+        ],
     )
     .map_err(db_err)?;
     Ok(())
@@ -828,32 +989,34 @@ pub enum AssetInsert {
     Duplicate,
 }
 
-pub fn insert_asset(
-    conn: &Connection,
-    device_id: &str,
-    device_name: &str,
-    asset_id: &str,
-    filename: &str,
-    size: i64,
-    taken_at: &str,
-    relative_path: &str,
-    share_id: i64,
-    created_at: &str,
-) -> Result<AssetInsert, ApiError> {
+/// The columns of a new phone-backup asset row.
+pub struct NewAsset<'a> {
+    pub device_id: &'a str,
+    pub device_name: &'a str,
+    pub asset_id: &'a str,
+    pub filename: &'a str,
+    pub size: i64,
+    pub taken_at: &'a str,
+    pub relative_path: &'a str,
+    pub share_id: i64,
+    pub created_at: &'a str,
+}
+
+pub fn insert_asset(conn: &Connection, asset: &NewAsset<'_>) -> Result<AssetInsert, ApiError> {
     match conn.execute(
         "INSERT INTO backup_assets (
             device_id, device_name, asset_id, filename, size, taken_at, relative_path, share_id, created_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
-            device_id,
-            device_name,
-            asset_id,
-            filename,
-            size,
-            taken_at,
-            relative_path,
-            share_id,
-            created_at
+            asset.device_id,
+            asset.device_name,
+            asset.asset_id,
+            asset.filename,
+            asset.size,
+            asset.taken_at,
+            asset.relative_path,
+            asset.share_id,
+            asset.created_at
         ],
     ) {
         Ok(_) => Ok(AssetInsert::Created),
@@ -1014,7 +1177,7 @@ mod tests {
         assert_ne!(rows[0].0, rows[1].0, "ids must be unique");
         assert_eq!(
             find_session_user(&conn, "old-hash", "2026-06-01T00:00:00Z").unwrap(),
-            Some((1, "ada".to_string()))
+            Some((1, "ada".to_string(), "owner".to_string()))
         );
     }
 

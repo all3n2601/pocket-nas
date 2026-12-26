@@ -117,7 +117,7 @@ fn walk_share(root: &Path) -> Option<Walk> {
                 continue;
             };
             // The share's own trash, and the trash of any share nested inside this one.
-            if item.name.eq_ignore_ascii_case(paths::TRASH_DIR) {
+            if item.name.eq_ignore_ascii_case(paths::TRASH_DIR) || paths::in_data_dir(&entry.path()) {
                 continue;
             }
             if item.is_dir {
@@ -861,7 +861,7 @@ mod tests {
     #[test]
     fn large_text_batches_are_all_indexed() {
         let f = fixture();
-        let body = format!("{}", "lorem ipsum ".repeat(20_000)); // ~240 KB each
+        let body = "lorem ipsum ".repeat(20_000); // ~240 KB each
         for i in 0..60 {
             fs::write(f.root.join(format!("big{i:02}.txt")), format!("marker{i:02} {body}")).unwrap();
         }

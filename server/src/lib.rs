@@ -12,23 +12,30 @@ mod backup;
 mod bulk;
 mod connect;
 mod db;
+mod dbbackup;
 mod disks;
 mod dupes;
 mod error;
 mod files;
+mod hardening;
 mod housekeeping;
 mod index;
+pub mod instance;
+mod mcp;
 mod media;
 mod organize;
 mod paths;
 mod protect;
 mod range;
 mod ratelimit;
+mod sample;
 mod search;
 mod sessions;
 mod sharing;
+mod thumbs;
 mod trash;
 mod transcode;
+pub mod tray;
 mod tunnel;
 mod uploads;
 mod web;
@@ -45,11 +52,14 @@ pub struct AppState {
     limiter: Arc<ratelimit::LoginLimiter>,
     trust_proxy: bool,
     restore_lock: Arc<Mutex<()>>,
+    dbbackup: Arc<dbbackup::Runtime>,
+    zip_slots: Arc<tokio::sync::Semaphore>,
     proxy_warned: Arc<std::sync::atomic::AtomicBool>,
     index: Arc<index::IndexRuntime>,
     dupes: Arc<dupes::DupesRuntime>,
     transcode: Arc<transcode::TranscodeRuntime>,
     tunnel: Arc<tunnel::TunnelRuntime>,
+    mcp: Arc<mcp::McpRuntime>,
 }
 
 impl AppState {
@@ -86,6 +96,9 @@ pub fn build_server_app(data_dir: PathBuf) -> Router {
     let state = new_state_with_ffmpeg(data_dir, transcode::resolve_ffmpeg());
     trash::spawn_retention_task(state.clone());
     index::spawn_index_task(state.clone());
+    dbbackup::spawn_auto_backup(state.clone());
+    uploads::spawn_sweeper(state.clone());
+    transcode::spawn_shutdown_watcher(state.transcode.clone());
     router_for(state)
 }
 
@@ -107,8 +120,11 @@ fn new_router_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> Router 
 fn router_for(state: AppState) -> Router {
     json_router()
         .merge(upload_router())
+        // Agent access (MCP): `/mcp` and its admin API. See mcp.rs.
+        .merge(mcp::router())
         .fallback(web::fallback)
         .layer(axum::middleware::from_fn_with_state(state.clone(), index::touch_after_change))
+        .layer(axum::middleware::from_fn(hardening::guard))
         .with_state(state)
 }
 
@@ -118,28 +134,54 @@ pub(crate) fn new_state(data_dir: PathBuf) -> AppState {
 }
 
 fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState {
+    // A data folder this server creates is private to its user: it holds the account database,
+    // the assistant key file and unfinished uploads. An existing folder is left as the owner set it.
+    let fresh = !data_dir.exists();
     std::fs::create_dir_all(data_dir.join("uploads")).unwrap_or_else(|err| {
         panic!("create data directory {}: {err}", data_dir.display());
     });
+    #[cfg(unix)]
+    if fresh {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700));
+    }
+    paths::protect_data_dir(&data_dir);
     let db_path = resolve_database_file(&data_dir);
-    let conn = db::open(db_path).unwrap_or_else(|err| {
-        panic!("open database: {}", err.message);
+    let conn = db::open_checked(&db_path).unwrap_or_else(|err| {
+        panic!("cannot open database {}: {err}", db_path.display());
     });
     AppState {
         data_dir,
         db: Arc::new(Mutex::new(conn)),
         limiter: Arc::new(ratelimit::LoginLimiter::new()),
         restore_lock: Arc::new(Mutex::new(())),
+        dbbackup: Arc::new(dbbackup::Runtime::new()),
+        zip_slots: Arc::new(tokio::sync::Semaphore::new(bulk::MAX_ZIP_BUILDS)),
         proxy_warned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         index: Arc::new(index::IndexRuntime::new()),
         dupes: Arc::new(dupes::DupesRuntime::new()),
         transcode: Arc::new(transcode::TranscodeRuntime::new(ffmpeg)),
         tunnel: Arc::new(tunnel::TunnelRuntime::new()),
+        mcp: Arc::new(mcp::McpRuntime::new()),
         trust_proxy: ["POCKET_NAS_TRUST_PROXY", "HEARTH_TRUST_PROXY"]
             .into_iter()
             .any(|key| std::env::var(key).map(|v| v == "1").unwrap_or(false)),
     }
 }
+
+/// The database file in `data_dir` without touching anything: `hearth.db`, or the older
+/// `nas.db` when that is all there is.
+pub(crate) fn database_file(data_dir: &Path) -> PathBuf {
+    let hearth = data_dir.join("hearth.db");
+    let legacy = data_dir.join("nas.db");
+    if !hearth.exists() && legacy.exists() {
+        legacy
+    } else {
+        hearth
+    }
+}
+
+pub use dbbackup::{backup_on_shutdown, restore_cli, restore_database, restore_database_locked};
 
 /// Resolve the on-disk data directory for the real server process.
 /// Tests pass an explicit directory to [`build_app`] and must not call this.
@@ -173,36 +215,9 @@ fn try_rename_db_files(data_dir: &Path, from: &str, to: &str) -> bool {
     true
 }
 
+/// The data folder for the real server process. See [`instance::choose_data_dir`] for the rules.
 pub fn default_data_dir() -> PathBuf {
-    for key in ["POCKET_NAS_DATA_DIR", "HEARTH_DATA_DIR", "NAS_DATA_DIR"] {
-        if let Ok(value) = std::env::var(key) {
-            if !value.is_empty() {
-                return PathBuf::from(value);
-            }
-        }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        if contains_server_and_web(&cwd) {
-            return cwd.join("data");
-        }
-        if let Some(parent) = cwd.parent() {
-            if contains_server_and_web(parent) {
-                return parent.join("data");
-            }
-        }
-    }
-    executable_dir().join("data")
-}
-
-fn contains_server_and_web(dir: &Path) -> bool {
-    dir.join("server").is_dir() && dir.join("web").is_dir()
-}
-
-fn executable_dir() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."))
+    instance::choose_data_dir(&instance::DataDirInputs::detect())
 }
 
 fn json_router() -> Router<AppState> {
@@ -234,6 +249,7 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/index/status", get(search::index_status))
         .route("/api/v1/index/rescan", post(search::rescan))
         .route("/api/v1/disks", get(disks::list))
+        .route("/api/v1/sample", get(sample::status).post(sample::install).delete(sample::remove))
         .route("/api/v1/shares", get(files::list_shares).post(files::create_share))
         .route(
             "/api/v1/shares/{id}",
@@ -242,7 +258,15 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/shares/{id}/files", get(files::list_files).delete(files::delete_files))
         .route("/api/v1/shares/{id}/download", get(files::download))
         .route("/api/v1/shares/{id}/stream", get(transcode::stream))
+        .route("/api/v1/shares/{id}/thumb", get(thumbs::get))
+        .route("/api/v1/shares/{id}/convert-status", get(transcode::convert_status))
+        .route(
+            "/api/v1/shares/{id}/convert",
+            post(transcode::convert_start).delete(transcode::convert_cancel),
+        )
         .route("/api/v1/system/capabilities", get(transcode::capabilities))
+        .route("/api/v1/system/backup", get(dbbackup::download))
+        .route("/api/v1/system/backup/status", get(dbbackup::status))
         .route("/api/v1/system/tunnel", get(tunnel::status))
         .route("/api/v1/system/tunnel/start", post(tunnel::start))
         .route("/api/v1/system/tunnel/stop", post(tunnel::stop))
@@ -292,7 +316,11 @@ fn upload_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/shares/{id}/upload", post(files::upload))
         .route("/api/v1/public/links/{token}/upload", post(sharing::public_link_upload))
-        .route("/api/v1/uploads/{id}", patch(uploads::patch_upload))
+        // A chunk is at most CHUNK_LIMIT: refuse more while reading, not after buffering 512 MB.
+        .route(
+            "/api/v1/uploads/{id}",
+            patch(uploads::patch_upload).layer(DefaultBodyLimit::max(uploads::CHUNK_LIMIT)),
+        )
         .route("/api/v1/backup/upload", post(backup::upload))
         .layer(DefaultBodyLimit::max(LARGE_BODY))
 }

@@ -6,13 +6,20 @@ import type {
   Album,
   CleanResult,
   ConnectInfo,
+  DatabaseBackupStatus,
   DuplicateReport,
   FavoriteItem,
   FileVersion,
   FolderMeta,
   HealthReport,
   JunkGroup,
+  McpSettings,
+  McpToken,
+  McpTokenCreated,
   Playlist,
+  SampleInstall,
+  SampleRemoval,
+  SampleStatus,
   ShareLink,
   SpaceFolder,
   StorageSummary,
@@ -28,6 +35,7 @@ import type {
   BackupSettings,
   BackupDevice,
   Capabilities,
+  ConvertStatus,
   Disk,
   FileList,
   SessionInfo,
@@ -175,6 +183,19 @@ export function deleteShare(id: number): Promise<void> {
   return request(`/shares/${id}`, { method: "DELETE" }).then(() => undefined);
 }
 
+export function getSampleStatus(): Promise<SampleStatus> {
+  return request<SampleStatus>("/sample").then((r) => r.data);
+}
+
+/** Adds the optional sample folder as a share. Only an admin may; nothing is made until this is called. */
+export function postSample(): Promise<SampleInstall> {
+  return request<SampleInstall>("/sample", { method: "POST" }).then((r) => r.data);
+}
+
+export function deleteSample(): Promise<SampleRemoval> {
+  return request<SampleRemoval>("/sample", { method: "DELETE" }).then((r) => r.data);
+}
+
 export function getShareFiles(shareId: number, path: string): Promise<FileList> {
   const q = new URLSearchParams();
   if (path) q.set("path", path);
@@ -233,9 +254,53 @@ export function downloadUrl(shareId: number, path: string): string {
   return `${API}/shares/${shareId}/download?${q}`;
 }
 
+/** Edge lengths the server builds thumbnails in. Any other `size` is rejected. */
+export const THUMB_SIZES = [128, 256, 512] as const;
+export type ThumbSize = (typeof THUMB_SIZES)[number];
+
+/**
+ * Small square thumbnail of an image. `version` (for example the file's modified time) is
+ * ignored by the server and only changes the URL, so a replaced file is not served from cache.
+ */
+export function thumbUrl(shareId: number, path: string, size: ThumbSize, version?: string): string {
+  const q = new URLSearchParams({ path, size: String(size) });
+  if (version) q.set("v", version);
+  return `${API}/shares/${shareId}/thumb?${q}`;
+}
+
 export function convertedStreamUrl(shareId: number, path: string): string {
   const q = new URLSearchParams({ path });
   return `${API}/shares/${shareId}/stream?${q}`;
+}
+
+function convertQuery(shareId: number, path: string): string {
+  return `/shares/${shareId}/convert?${new URLSearchParams({ path })}`;
+}
+
+/** Where the conversion of a video stands. Asking also keeps a running conversion alive. */
+export function getConvertStatus(shareId: number, path: string): Promise<ConvertStatus> {
+  const q = new URLSearchParams({ path });
+  return request<ConvertStatus>(`/shares/${shareId}/convert-status?${q}`).then((r) => r.data);
+}
+
+/** Starts converting in the background (or joins the running conversion) and answers at once. */
+export function startConvert(shareId: number, path: string): Promise<ConvertStatus> {
+  return request<ConvertStatus>(convertQuery(shareId, path), { method: "POST" }).then((r) => r.data);
+}
+
+/**
+ * Stops the conversion and removes its partial output. `keepalive` lets the request finish
+ * while the page is closing, which is when this runs for a closed player.
+ */
+export function cancelConvert(
+  shareId: number,
+  path: string,
+  options: { keepalive?: boolean } = {},
+): Promise<ConvertStatus> {
+  return request<ConvertStatus>(convertQuery(shareId, path), {
+    method: "DELETE",
+    keepalive: options.keepalive,
+  }).then((r) => r.data);
 }
 
 export function getBackupSettings(): Promise<BackupSettings> {
@@ -316,6 +381,22 @@ export function getIndexStatus(): Promise<IndexStatus> {
 
 export function rescanIndex(): Promise<IndexStatus> {
   return request<IndexStatus>("/index/rescan", { method: "POST" }).then((r) => r.data);
+}
+
+export function getDatabaseBackupStatus(): Promise<DatabaseBackupStatus> {
+  return request<DatabaseBackupStatus>("/system/backup/status").then((r) => r.data);
+}
+
+/** The database as a file (administrators only). Slow to repeat: the server allows one every 30 seconds. */
+export async function downloadDatabaseBackup(): Promise<{ blob: Blob; filename: string }> {
+  const path = "/system/backup";
+  const res = await fetch(`${API}${path}`, { credentials: "include" });
+  if (!res.ok) {
+    sessionEnded(path, res.status);
+    throw failure(res.status, await parseError(res));
+  }
+  const filename = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "pocket-nas-backup.db";
+  return { blob: await res.blob(), filename };
 }
 
 export function getStorageSummary(): Promise<StorageSummary> {
@@ -590,4 +671,31 @@ export function applyAiBatch(summary: string, ops: AiProposedOp[]): Promise<{ id
 
 export function undoAiBatch(id: string): Promise<void> {
   return request(`/ai/batches/${encodeURIComponent(id)}/undo`, { method: "POST" }).then(() => undefined);
+}
+
+// --- Agent access (MCP) ---
+
+export function getMcpSettings(): Promise<McpSettings> {
+  return request<McpSettings>("/mcp/settings").then((r) => r.data);
+}
+
+export function putMcpSettings(enabled: boolean): Promise<McpSettings> {
+  return request<McpSettings>("/mcp/settings", { method: "PUT", body: JSON.stringify({ enabled }) }).then((r) => r.data);
+}
+
+export function getMcpTokens(): Promise<McpToken[]> {
+  return request<{ tokens: McpToken[] }>("/mcp/tokens").then((r) => r.data.tokens);
+}
+
+export function createMcpToken(body: {
+  name: string;
+  share_ids: number[];
+  access: "read" | "read-write";
+  expires_in_days?: number;
+}): Promise<McpTokenCreated> {
+  return request<McpTokenCreated>("/mcp/tokens", { method: "POST", body: JSON.stringify(body) }).then((r) => r.data);
+}
+
+export function revokeMcpToken(id: string): Promise<void> {
+  return request(`/mcp/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }).then(() => undefined);
 }

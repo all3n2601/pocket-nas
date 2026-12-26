@@ -1,15 +1,27 @@
 class PocketNasUser {
-  const PocketNasUser({required this.id, required this.username});
+  const PocketNasUser({
+    required this.id,
+    required this.username,
+    this.role = 'owner',
+  });
 
   factory PocketNasUser.fromJson(Map<String, dynamic> json) {
     return PocketNasUser(
       id: json['id'] as int,
       username: json['username'] as String,
+      // Servers from before roles were reported only had owners.
+      role: json['role'] as String? ?? 'owner',
     );
   }
 
   final int id;
   final String username;
+
+  /// `owner`, `admin` or `member`.
+  final String role;
+
+  /// Owners and admins may change server-wide settings.
+  bool get isAdmin => role == 'owner' || role == 'admin';
 }
 
 class AuthResult {
@@ -36,6 +48,30 @@ class Capabilities {
   }
 
   final bool videoTranscoding;
+}
+
+/// Where the server's background conversion of one video stands.
+enum ConvertState { idle, queued, converting, ready, failed, unsupported }
+
+class ConvertStatus {
+  const ConvertStatus({required this.state, this.percent, this.etaSeconds, this.error});
+
+  factory ConvertStatus.fromJson(Map<String, dynamic> json) {
+    final name = json['state'] as String? ?? 'idle';
+    return ConvertStatus(
+      state: ConvertState.values.firstWhere((s) => s.name == name, orElse: () => ConvertState.idle),
+      percent: (json['percent'] as num?)?.toInt(),
+      etaSeconds: (json['eta_seconds'] as num?)?.toInt(),
+      error: json['error'] as String?,
+    );
+  }
+
+  final ConvertState state;
+
+  /// 0 to 100, or null while the length of the video is unknown.
+  final int? percent;
+  final int? etaSeconds;
+  final String? error;
 }
 
 class PocketNasShare {
@@ -1071,18 +1107,6 @@ class TunnelState {
   bool get isOn => state == 'on' && (url?.isNotEmpty ?? false);
 }
 
-class WebdavInfo {
-  const WebdavInfo({required this.enabled, required this.url});
-
-  factory WebdavInfo.fromJson(Map<String, dynamic> json) => WebdavInfo(
-        enabled: json['enabled'] as bool? ?? false,
-        url: json['url'] as String? ?? '',
-      );
-
-  final bool enabled;
-  final String url;
-}
-
 class ConnectInfo {
   const ConnectInfo({
     required this.primaryUrl,
@@ -1091,7 +1115,6 @@ class ConnectInfo {
     required this.mdns,
     this.lanIp,
     required this.tailscale,
-    required this.webdav,
     required this.shares,
     required this.urls,
     this.publicUrl,
@@ -1110,9 +1133,6 @@ class ConnectInfo {
         tailscale: json['tailscale'] is Map<String, dynamic>
             ? TailscaleInfo.fromJson(json['tailscale'] as Map<String, dynamic>)
             : const TailscaleInfo(installed: false),
-        webdav: json['webdav'] is Map<String, dynamic>
-            ? WebdavInfo.fromJson(json['webdav'] as Map<String, dynamic>)
-            : const WebdavInfo(enabled: false, url: ''),
         shares: (json['shares'] as num?)?.toInt() ?? 0,
         urls: ((json['urls'] as List<dynamic>?) ?? const [])
             .map((e) => ConnectUrl.fromJson(e as Map<String, dynamic>))
@@ -1139,7 +1159,6 @@ class ConnectInfo {
   final String mdns;
   final String? lanIp;
   final TailscaleInfo tailscale;
-  final WebdavInfo webdav;
   final int shares;
   final List<ConnectUrl> urls;
   final String? publicUrl;

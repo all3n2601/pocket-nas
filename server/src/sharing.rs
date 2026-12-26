@@ -16,9 +16,11 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
 use crate::error::{db_err, is_constraint, ApiError, AppJson};
+use crate::auth::Peer;
 use crate::{auth, db, paths, AppState};
 
 const MAX_PUBLIC_UPLOAD_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_PUBLIC_UPLOAD_FILES: usize = 50;
 
 fn link_password<'a>(headers: &'a HeaderMap, query: &'a LinkAccessQuery) -> Option<&'a str> {
     headers
@@ -26,7 +28,7 @@ fn link_password<'a>(headers: &'a HeaderMap, query: &'a LinkAccessQuery) -> Opti
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .or_else(|| query.password.as_deref())
+        .or(query.password.as_deref())
 }
 
 pub(crate) fn require_admin(state: &AppState, user_id: i64) -> Result<(), ApiError> {
@@ -188,13 +190,21 @@ pub async fn delete_link(
     Ok(Json(json!({ "ok": true })))
 }
 
-fn load_valid_link(
+/// A `share_links` row: share id, path, mode, password hash, expiry.
+type LinkRow = (i64, String, String, Option<String>, Option<String>);
+
+/// Finds a live link and checks its password. Guessing a link password is rate limited per link
+/// and per client address with the same limiter as sign-in (5 wrong guesses lock the link for
+/// 15 minutes, 20 from one address lock that address), and the slow hash runs off the async
+/// runtime and outside the database lock.
+async fn load_valid_link(
     state: &AppState,
     token: &str,
     supplied_password: Option<&str>,
+    ip: &str,
 ) -> Result<(i64, String, String, db::ShareRecord), ApiError> {
-    state.with_conn(|conn| {
-        let row: Option<(i64, String, String, Option<String>, Option<String>)> = conn
+    let (share_id, path, mode, pw_hash) = state.with_conn(|conn| {
+        let row: Option<LinkRow> = conn
             .query_row(
                 "SELECT share_id, path, mode, password_hash, expires_at FROM share_links WHERE token = ?1",
                 params![token],
@@ -212,15 +222,27 @@ fn load_valid_link(
                 }
             }
         }
-        if let Some(hash) = pw_hash {
-            let candidate = supplied_password.unwrap_or("");
-            if candidate.is_empty() || !auth::verify_password(candidate, &hash) {
-                return Err(ApiError::unauthorized());
-            }
+        Ok((share_id, path, mode, pw_hash))
+    })?;
+    if let Some(hash) = pw_hash {
+        let candidate = supplied_password.unwrap_or("").to_string();
+        if candidate.is_empty() {
+            return Err(ApiError::unauthorized());
         }
-        let share = db::get_share(conn, share_id)?.ok_or_else(|| ApiError::not_found("share not found"))?;
-        Ok((share_id, path, mode, share))
-    })
+        let key = format!("link:{token}");
+        if let Err(retry_after) = state.limiter.begin_attempt(&key, ip, auth::unix_now()) {
+            return Err(ApiError::too_many(retry_after));
+        }
+        let ok = tokio::task::spawn_blocking(move || auth::verify_password(&candidate, &hash))
+            .await
+            .map_err(|_| ApiError::internal())?;
+        if !ok {
+            return Err(ApiError::unauthorized());
+        }
+        state.limiter.finish_success(&key, ip);
+    }
+    let share = state.with_conn(|conn| db::get_share(conn, share_id)?.ok_or_else(|| ApiError::not_found("share not found")))?;
+    Ok((share_id, path, mode, share))
 }
 
 pub async fn public_link_meta(
@@ -262,11 +284,13 @@ pub async fn public_link_meta(
 
 pub async fn public_link_download(
     State(state): State<AppState>,
+    Peer(peer): Peer,
     headers: HeaderMap,
     AxumPath(token): AxumPath<String>,
     Query(query): Query<LinkAccessQuery>,
 ) -> Result<Response, ApiError> {
-    let (_share_id, path, mode, share) = load_valid_link(&state, &token, link_password(&headers, &query))?;
+    let ip = auth::request_ip(&state, &headers, peer);
+    let (_share_id, path, mode, share) = load_valid_link(&state, &token, link_password(&headers, &query), &ip).await?;
     if mode != "download" {
         return Err(ApiError::forbidden("this link is for uploads only"));
     }
@@ -298,12 +322,14 @@ pub async fn public_link_download(
 
 pub async fn public_link_upload(
     State(state): State<AppState>,
+    Peer(peer): Peer,
     headers: HeaderMap,
     AxumPath(token): AxumPath<String>,
     Query(query): Query<LinkAccessQuery>,
     mut multipart: Multipart,
 ) -> Result<Json<Value>, ApiError> {
-    let (_share_id, path, mode, share) = load_valid_link(&state, &token, link_password(&headers, &query))?;
+    let ip = auth::request_ip(&state, &headers, peer);
+    let (_share_id, path, mode, share) = load_valid_link(&state, &token, link_password(&headers, &query), &ip).await?;
     if mode != "upload" {
         return Err(ApiError::forbidden("this link is read-only"));
     }
@@ -316,16 +342,20 @@ pub async fn public_link_upload(
     }
     let dir = paths::resolve_existing_dir(&root, &path)?;
     let mut uploaded = Vec::new();
+    // The limit is for the whole request, not per file, so one request cannot add up to more.
+    let mut request_total: u64 = 0;
     while let Some(mut field) = multipart.next_field().await.map_err(|_| ApiError::bad("invalid upload"))? {
+        if uploaded.len() >= MAX_PUBLIC_UPLOAD_FILES {
+            return Err(ApiError::bad("too many files in one upload"));
+        }
         let raw_name = field.file_name().unwrap_or("upload.bin").to_string();
         let safe = paths::safe_filename(&raw_name)?;
         let (final_name, std_file, dest) = paths::allocate_new_file(&dir.absolute, &safe)?;
         let mut file = tokio::fs::File::from_std(std_file);
-        let mut written: u64 = 0;
         let write_result: Result<(), ApiError> = async {
             while let Some(chunk) = field.chunk().await.map_err(|_| ApiError::bad("failed to read upload"))? {
-                written = written.saturating_add(chunk.len() as u64);
-                if written > MAX_PUBLIC_UPLOAD_BYTES {
+                request_total = request_total.saturating_add(chunk.len() as u64);
+                if request_total > MAX_PUBLIC_UPLOAD_BYTES {
                     return Err(ApiError::bad("upload exceeds 256 MB link limit"));
                 }
                 file.write_all(&chunk).await?;

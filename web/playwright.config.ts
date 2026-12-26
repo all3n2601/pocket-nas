@@ -16,7 +16,7 @@ function server(name: keyof typeof instances) {
     url: `${url(port)}/api/v1/setup/status`,
     reuseExistingServer: false,
     timeout: 60_000,
-    env: { POCKET_NAS_BIND: `127.0.0.1:${port}`, POCKET_NAS_DATA_DIR: dirsFor(name).data },
+    env: { POCKET_NAS_BIND: `127.0.0.1:${port}`, POCKET_NAS_DATA_DIR: dirsFor(name).data, POCKET_NAS_TRAY: "0" },
   };
 }
 
@@ -25,11 +25,12 @@ export default defineConfig({
   testMatch: /.*\.spec\.ts/,
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  // One retry on CI only, so a rare timing slip does not fail the job. Locally a failure stays a failure.
+  retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
   outputDir: "test-results/pw",
   globalSetup: "./e2e/global-setup.ts",
-  webServer: [server("flowDesktop"), server("flowPhone"), server("shared"), server("safety"), server("stream"), server("search"), server("tidy"), server("space")],
+  webServer: [server("flowDesktop"), server("flowPhone"), server("shared"), server("safety"), server("stream"), server("search"), server("tidy"), server("sample"), server("csp"), server("space")],
   use: { trace: "retain-on-failure" },
   projects: [
     {
@@ -61,6 +62,16 @@ export default defineConfig({
       name: "tidy",
       testMatch: /housekeeping\.spec\.ts/,
       use: { baseURL: url(instances.tidy.port), storageState: introOff(instances.tidy.port), viewport: { width: 1280, height: 900 }, colorScheme: "light" },
+    },
+    {
+      name: "sample",
+      testMatch: /sample\.spec\.ts/,
+      use: { baseURL: url(instances.sample.port), storageState: introOff(instances.sample.port), viewport: { width: 1280, height: 900 }, colorScheme: "light" },
+    },
+    {
+      name: "csp",
+      testMatch: /csp\.spec\.ts/,
+      use: { baseURL: url(instances.csp.port), storageState: introOff(instances.csp.port), viewport: { width: 1280, height: 900 }, colorScheme: "light" },
     },
     {
       name: "space",

@@ -1746,6 +1746,387 @@ async fn ffmpeg_remuxes_mkv_and_transcodes_avi_in_cached_mp4() {
     );
 }
 
+// ---- Video conversion jobs: start, progress, cancel ----
+
+/// A shell script that behaves like ffmpeg for these tests: the probe call prints a ten
+/// second banner, the conversion call prints `steps` progress blocks `delay` seconds
+/// apart and then writes a small output file, or exits with an error when `fail` is set.
+#[cfg(unix)]
+fn fake_convert_ffmpeg(dir: &Path, steps: u32, delay: &str, fail: bool) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let finish = if fail {
+        "echo 'boom' >&2\nexit 1"
+    } else {
+        "printf 'fake mp4 data' > \"$last\"\necho progress=end\nexit 0"
+    };
+    let script = format!(
+        "#!/bin/sh\nlast=\"\"\nprog=\"\"\nfor a in \"$@\"; do\n  if [ \"$a\" = \"-progress\" ]; then prog=1; fi\n  last=\"$a\"\ndone\nif [ -z \"$prog\" ]; then\n  echo '  Duration: 00:00:10.00, start: 0.000000' >&2\n  echo '  Stream #0:0: Video: mpeg4, yuv420p, 64x64' >&2\n  exit 1\nfi\nprintf partial > \"$last\"\ni=1\nwhile [ $i -le {steps} ]; do\n  echo out_time_us=$((i * 1000000))\n  echo speed=2.0x\n  echo progress=continue\n  sleep {delay}\n  i=$((i + 1))\ndone\n{finish}\n"
+    );
+    let path = dir.join("fake-ffmpeg.sh");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+async fn convert_call(
+    server: &Running,
+    method: reqwest::Method,
+    route: &str,
+    path: &str,
+) -> reqwest::Response {
+    server
+        .client
+        .request(method, format!("{}/api/v1/shares/1/{route}", server.base))
+        .query(&[("path", path)])
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn convert_status_of(server: &Running, path: &str) -> serde_json::Value {
+    let response = convert_call(server, reqwest::Method::GET, "convert-status", path).await;
+    assert_eq!(response.status(), 200);
+    response.json().await.unwrap()
+}
+
+/// Polls `convert-status` until `done` is true, returning every distinct status seen.
+async fn poll_status(
+    server: &Running,
+    path: &str,
+    done: impl Fn(&serde_json::Value) -> bool,
+) -> Vec<serde_json::Value> {
+    let mut seen: Vec<serde_json::Value> = Vec::new();
+    for _ in 0..600 {
+        let body = convert_status_of(server, path).await;
+        if seen.last() != Some(&body) {
+            seen.push(body.clone());
+        }
+        if done(&body) {
+            return seen;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("conversion status never reached the wanted state: {seen:?}");
+}
+
+#[tokio::test]
+async fn convert_routes_require_login_and_enforce_the_path_jail() {
+    let (dir, server) = server_with_ffmpeg(None).await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("ok.mkv"), b"x").unwrap();
+    std::fs::create_dir(share.join("folder")).unwrap();
+    std::fs::write(dir.path().join("outside.mkv"), b"secret").unwrap();
+
+    let anon = reqwest::Client::new();
+    for (method, route) in [
+        (reqwest::Method::GET, "convert-status"),
+        (reqwest::Method::POST, "convert"),
+        (reqwest::Method::DELETE, "convert"),
+    ] {
+        let response = anon
+            .request(method.clone(), format!("{}/api/v1/shares/1/{route}", server.base))
+            .query(&[("path", "ok.mkv")])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 401, "{method} {route}");
+
+        for path in ["../outside.mkv", "folder/../../outside.mkv", ".hearth-trash/x.mkv", "", "folder"] {
+            let response = convert_call(&server, method.clone(), route, path).await;
+            assert_eq!(response.status(), 400, "{method} {route} {path:?}");
+        }
+        let missing = convert_call(&server, method.clone(), route, "nope.mkv").await;
+        assert_eq!(missing.status(), 404, "{method} {route}");
+        let no_path = server
+            .client
+            .request(method.clone(), format!("{}/api/v1/shares/1/{route}", server.base))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(no_path.status(), 400, "{method} {route}");
+        let unknown_share = server
+            .client
+            .request(method.clone(), format!("{}/api/v1/shares/99/{route}", server.base))
+            .query(&[("path", "ok.mkv")])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unknown_share.status(), 404, "{method} {route}");
+    }
+    assert!(!dir.path().join("data").join("transcode").exists());
+}
+
+#[tokio::test]
+async fn convert_status_reports_unsupported_without_ffmpeg() {
+    let (dir, server) = server_with_ffmpeg(None).await;
+    std::fs::write(share_dir(&dir).join("clip.mkv"), b"x").unwrap();
+    for (method, route, code) in [
+        (reqwest::Method::GET, "convert-status", 200),
+        (reqwest::Method::POST, "convert", 200),
+        (reqwest::Method::DELETE, "convert", 200),
+    ] {
+        let response = convert_call(&server, method, route, "clip.mkv").await;
+        assert_eq!(response.status(), code);
+        let body: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(body["state"], "unsupported");
+        assert_eq!(body["error"], "video conversion is not available");
+        assert!(body["percent"].is_null() && body["eta_seconds"].is_null());
+    }
+    assert!(!dir.path().join("data").join("transcode").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn convert_status_reports_unsupported_for_files_that_are_not_videos() {
+    let tools = tempfile::tempdir().unwrap();
+    let ffmpeg = fake_convert_ffmpeg(tools.path(), 3, "0.05", false);
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    std::fs::write(share_dir(&dir).join("notes.txt"), b"hello").unwrap();
+    std::fs::write(share_dir(&dir).join("noextension"), b"hello").unwrap();
+    for name in ["notes.txt", "noextension"] {
+        for (method, route) in [
+            (reqwest::Method::GET, "convert-status"),
+            (reqwest::Method::POST, "convert"),
+            (reqwest::Method::DELETE, "convert"),
+        ] {
+            let response = convert_call(&server, method, route, name).await;
+            assert_eq!(response.status(), 200, "{name} {route}");
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert_eq!(body["state"], "unsupported", "{name} {route}");
+            assert_eq!(body["error"], "not a video file");
+        }
+    }
+    assert!(
+        !dir.path().join("data").join("transcode").exists(),
+        "an unsupported file never starts a job"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn conversion_runs_in_the_background_and_is_served_only_when_complete() {
+    let tools = tempfile::tempdir().unwrap();
+    let ffmpeg = fake_convert_ffmpeg(tools.path(), 12, "0.1", false);
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    std::fs::write(share_dir(&dir).join("clip.mkv"), b"pretend video").unwrap();
+    let cache = dir.path().join("data").join("transcode");
+
+    let idle = convert_status_of(&server, "clip.mkv").await;
+    assert_eq!(idle, serde_json::json!({"state":"idle","percent":null,"eta_seconds":null,"error":null}));
+
+    let started = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(started.status(), 202);
+    let body: serde_json::Value = started.json().await.unwrap();
+    assert!(["queued", "converting"].contains(&body["state"].as_str().unwrap()), "{body}");
+
+    // Starting again joins the same job.
+    let again = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(again.status(), 202);
+
+    let seen = poll_status(&server, "clip.mkv", |s| s["state"] == "ready").await;
+    let percents: Vec<u64> = seen.iter().filter_map(|s| s["percent"].as_u64()).collect();
+    assert!(percents.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+    assert!(
+        seen.iter().any(|s| s["state"] == "converting" && s["percent"].as_u64().is_some_and(|p| p > 0 && p < 100)),
+        "never saw real progress: {seen:?}"
+    );
+    assert!(
+        seen.iter().any(|s| s["state"] == "converting" && s["eta_seconds"].is_u64()),
+        "never saw an estimate: {seen:?}"
+    );
+    for status in &seen {
+        assert!(status["error"].is_null(), "{status}");
+        if status["state"] == "converting" {
+            // `null` is fine until the first progress line arrives.
+            assert!(status["percent"].as_u64().is_none_or(|p| p <= 99));
+        }
+    }
+    let ready = seen.last().unwrap();
+    assert_eq!(ready["percent"], 100);
+    assert_eq!(ready["eta_seconds"], 0);
+
+    // The playable file exists only now, and nothing half-written is left over.
+    assert_eq!(mp4_files(&cache).len(), 1);
+    let leftovers: Vec<_> = std::fs::read_dir(&cache)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".part"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+
+    // A plain stream request now behaves exactly like a cached file.
+    let stream = server
+        .client
+        .get(format!("{}/api/v1/shares/1/stream", server.base))
+        .query(&[("path", "clip.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), 200);
+    assert_eq!(header(&stream, "content-type"), "video/mp4");
+    assert_eq!(stream.bytes().await.unwrap().as_ref(), b"fake mp4 data");
+    let ranged = server
+        .client
+        .get(format!("{}/api/v1/shares/1/stream", server.base))
+        .query(&[("path", "clip.mkv")])
+        .header("Range", "bytes=0-3")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ranged.status(), 206);
+    assert_eq!(ranged.bytes().await.unwrap().as_ref(), b"fake");
+
+    // Asking to convert something already converted answers at once.
+    let done = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(done.status(), 200);
+    assert_eq!(done.json::<serde_json::Value>().await.unwrap()["state"], "ready");
+    // And there is nothing to cancel.
+    let cancel = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+    assert_eq!(cancel.status(), 200);
+    assert_eq!(cancel.json::<serde_json::Value>().await.unwrap()["state"], "ready");
+    assert_eq!(mp4_files(&cache).len(), 1, "cancelling never removes a finished conversion");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_conversion_can_be_cancelled_and_started_again() {
+    let tools = tempfile::tempdir().unwrap();
+    let ffmpeg = fake_convert_ffmpeg(tools.path(), 400, "0.05", false);
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    std::fs::write(share_dir(&dir).join("clip.mkv"), b"pretend video").unwrap();
+    let cache = dir.path().join("data").join("transcode");
+    let parts = || -> usize {
+        std::fs::read_dir(&cache)
+            .map(|rd| rd.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".part")).count())
+            .unwrap_or(0)
+    };
+
+    let started = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(started.status(), 202);
+    poll_status(&server, "clip.mkv", |s| s["state"] == "converting" && s["percent"].as_u64().is_some_and(|p| p > 0)).await;
+    assert_eq!(parts(), 1);
+
+    let cancel = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+    assert_eq!(cancel.status(), 200);
+    let body: serde_json::Value = cancel.json().await.unwrap();
+    assert_eq!(body["state"], "idle");
+    assert_eq!(convert_status_of(&server, "clip.mkv").await["state"], "idle");
+    for _ in 0..100 {
+        if parts() == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(parts(), 0, "the partial output is removed");
+    assert!(mp4_files(&cache).is_empty());
+
+    // Cancelling again is fine, and the file can be converted again afterwards.
+    let again = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+    assert_eq!(again.json::<serde_json::Value>().await.unwrap()["state"], "idle");
+    let restarted = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(restarted.status(), 202);
+    convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stream_request_still_waits_for_the_conversion_and_blocks_cancel() {
+    let tools = tempfile::tempdir().unwrap();
+    let ffmpeg = fake_convert_ffmpeg(tools.path(), 15, "0.1", false);
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    std::fs::write(share_dir(&dir).join("clip.mkv"), b"pretend video").unwrap();
+
+    // An older client that knows nothing about progress just asks for the stream.
+    let waiting = {
+        let client = server.client.clone();
+        let url = format!("{}/api/v1/shares/1/stream", server.base);
+        tokio::spawn(async move {
+            client.get(url).query(&[("path", "clip.mkv")]).send().await.unwrap()
+        })
+    };
+    poll_status(&server, "clip.mkv", |s| s["state"] == "converting").await;
+
+    // Somebody is waiting for the bytes, so a cancel from elsewhere does not pull the rug.
+    let cancel = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+    assert_eq!(cancel.status(), 200);
+    assert_eq!(cancel.json::<serde_json::Value>().await.unwrap()["state"], "converting");
+
+    let response = waiting.await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(header(&response, "content-type"), "video/mp4");
+    assert_eq!(response.bytes().await.unwrap().as_ref(), b"fake mp4 data");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_failed_conversion_is_visible_and_can_be_retried() {
+    let tools = tempfile::tempdir().unwrap();
+    let ffmpeg = fake_convert_ffmpeg(tools.path(), 2, "0.05", true);
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg)).await;
+    std::fs::write(share_dir(&dir).join("clip.mkv"), b"pretend video").unwrap();
+    let cache = dir.path().join("data").join("transcode");
+
+    convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    let seen = poll_status(&server, "clip.mkv", |s| s["state"] == "failed").await;
+    let failed = seen.last().unwrap();
+    assert_eq!(failed["error"], "could not convert video");
+    assert!(failed["percent"].is_null());
+    assert!(std::fs::read_dir(&cache).unwrap().next().is_none(), "no partial or cached output is left");
+
+    // The old blocking route reports the same failure the way it always has.
+    let stream = server
+        .client
+        .get(format!("{}/api/v1/shares/1/stream", server.base))
+        .query(&[("path", "clip.mkv")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), 422);
+    assert_eq!(stream.json::<serde_json::Value>().await.unwrap()["error"], "could not convert video");
+
+    // Starting again is a retry, not a stuck failure.
+    let retry = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
+    assert_eq!(retry.status(), 202);
+    // Cancelling a failed job just clears the message.
+    poll_status(&server, "clip.mkv", |s| s["state"] == "failed").await;
+    let cleared = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
+    assert_eq!(cleared.json::<serde_json::Value>().await.unwrap()["state"], "idle");
+}
+
+#[tokio::test]
+async fn real_ffmpeg_background_conversion_end_to_end() {
+    let Some(ffmpeg) = find_test_ffmpeg() else {
+        eprintln!("skipping real conversion test: ffmpeg not found");
+        return;
+    };
+    let (dir, server) = server_with_ffmpeg(Some(ffmpeg.clone())).await;
+    let share = share_dir(&dir);
+    make_clip(
+        &ffmpeg,
+        &share.join("clip.avi"),
+        &["-c:v", "mpeg4", "-q:v", "5", "-c:a", "pcm_s16le"],
+    );
+    let started = convert_call(&server, reqwest::Method::POST, "convert", "clip.avi").await;
+    assert!([200, 202].contains(&started.status().as_u16()));
+    let seen = poll_status(&server, "clip.avi", |s| s["state"] == "ready").await;
+    let percents: Vec<u64> = seen.iter().filter_map(|s| s["percent"].as_u64()).collect();
+    assert!(percents.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+    let stream = server
+        .client
+        .get(format!("{}/api/v1/shares/1/stream", server.base))
+        .query(&[("path", "clip.avi")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream.status(), 200);
+    let bytes = stream.bytes().await.unwrap();
+    assert_eq!(&bytes[4..8], b"ftyp");
+    let cache = mp4_files(&dir.path().join("data").join("transcode"));
+    assert_eq!(cache.len(), 1);
+    let probe = probe_media(&ffmpeg, &cache[0]);
+    assert!(probe.contains("Video: h264"), "{probe}");
+}
+
 // ---- Search and index ----
 
 async fn rescan(server: &Running) -> serde_json::Value {
@@ -3257,7 +3638,7 @@ async fn ai_settings_never_return_api_key_and_batch_rollback() {
     let save = server
         .client
         .put(format!("{}/api/v1/ai/settings", server.base))
-        .json(&serde_json::json!({ "provider": "openai", "model": "gpt-4o-mini", "api_key": "sk-super-secret-value", "allowed_share_ids": [] }))
+        .json(&serde_json::json!({ "provider": "openai", "model": "gpt-4o-mini", "api_key": "sk-super-secret-value", "allowed_share_ids": [1] }))
         .send()
         .await
         .unwrap();
@@ -3322,7 +3703,10 @@ async fn system_health_and_connect_info() {
 
     let connect = get_json(&server, "/api/v1/system/connect").await;
     assert!(connect["primary_url"].as_str().unwrap().starts_with("http://"));
-    assert!(connect["urls"].as_array().unwrap().len() >= 1);
+    assert!(!connect["urls"].as_array().unwrap().is_empty());
+    // The server does not serve WebDAV, so it must not advertise an address for it.
+    assert!(connect.get("webdav").is_none());
+    assert!(!connect.to_string().contains("webdav"));
 
     let healthz = reqwest::get(format!("{}/healthz", server.base)).await.unwrap();
     assert_eq!(healthz.status(), 200);
@@ -3903,4 +4287,318 @@ mod tunnel {
         let login = login_from(&server, &spoof).await;
         assert!(!set_cookie_headers(&login).iter().any(|c| c.contains("Secure")));
     }
+}
+
+// --- Image thumbnails ---
+
+fn write_photo(path: &Path, width: u32, height: u32) -> u64 {
+    let img = image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([(x * 255 / width) as u8, (y * 255 / height) as u8, ((x ^ y) & 0xff) as u8])
+    });
+    img.save(path).unwrap();
+    std::fs::metadata(path).unwrap().len()
+}
+
+async fn get_thumb(server: &Running, query: &[(&str, &str)]) -> reqwest::Response {
+    server
+        .client
+        .get(format!("{}/api/v1/shares/1/thumb", server.base))
+        .query(query)
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn thumb_requires_login() {
+    let (dir, server) = fresh_server().await;
+    write_photo(&share_dir(&dir).join("a.jpg"), 64, 64);
+    let anon = reqwest::Client::new()
+        .get(format!("{}/api/v1/shares/1/thumb", server.base))
+        .query(&[("path", "a.jpg")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anon.status(), 401);
+}
+
+#[tokio::test]
+async fn thumb_is_a_small_cached_square_with_validators() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    let original = write_photo(&share.join("IMG_1.jpg"), 1600, 1200);
+
+    let response = get_thumb(&server, &[("path", "IMG_1.jpg")]).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(header(&response, "content-type"), "image/jpeg");
+    assert_eq!(header(&response, "cache-control"), "private, max-age=3600");
+    assert!(!header(&response, "last-modified").is_empty());
+    let etag = header(&response, "etag");
+    assert!(etag.starts_with('"') && etag.ends_with('"'), "{etag}");
+    let first = response.bytes().await.unwrap();
+    let decoded = image::load_from_memory(&first).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (256, 256));
+    assert!((first.len() as u64) * 5 < original, "thumb {} vs original {original}", first.len());
+
+    // The second request is a cache hit with identical bytes and validators.
+    let again = get_thumb(&server, &[("path", "IMG_1.jpg")]).await;
+    assert_eq!(header(&again, "etag"), etag);
+    assert_eq!(again.bytes().await.unwrap(), first);
+    let cached: Vec<_> = std::fs::read_dir(dir.path().join("data/thumbs/1")).unwrap().collect();
+    assert_eq!(cached.len(), 1);
+
+    // Other allowed sizes are separate thumbnails with their own ETag.
+    let small = get_thumb(&server, &[("path", "IMG_1.jpg"), ("size", "128"), ("v", "123")]).await;
+    assert_eq!(small.status(), 200);
+    assert_ne!(header(&small, "etag"), etag);
+    let decoded = image::load_from_memory(&small.bytes().await.unwrap()).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (128, 128));
+}
+
+#[tokio::test]
+async fn thumb_answers_304_for_a_matching_etag_or_date() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    write_photo(&share.join("a.jpg"), 300, 200);
+    let url = format!("{}/api/v1/shares/1/thumb", server.base);
+
+    let first = get_thumb(&server, &[("path", "a.jpg")]).await;
+    let etag = header(&first, "etag");
+    let last_modified = header(&first, "last-modified");
+
+    let by_etag = server
+        .client
+        .get(&url)
+        .query(&[("path", "a.jpg")])
+        .header("if-none-match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_etag.status(), 304);
+    assert_eq!(header(&by_etag, "etag"), etag);
+    assert_eq!(header(&by_etag, "cache-control"), "private, max-age=3600");
+    assert!(by_etag.bytes().await.unwrap().is_empty());
+
+    let by_date = server
+        .client
+        .get(&url)
+        .query(&[("path", "a.jpg")])
+        .header("if-modified-since", &last_modified)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(by_date.status(), 304);
+
+    let stale = server
+        .client
+        .get(&url)
+        .query(&[("path", "a.jpg")])
+        .header("if-none-match", "\"something-else\"")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status(), 200);
+
+    // The file changes: the old validator no longer matches and the new thumbnail differs.
+    write_photo(&share.join("a.jpg"), 320, 240);
+    let changed = server
+        .client
+        .get(&url)
+        .query(&[("path", "a.jpg")])
+        .header("if-none-match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(changed.status(), 200);
+    assert_ne!(header(&changed, "etag"), etag);
+
+    // Conditional requests still need a login and a valid path.
+    let anon = reqwest::Client::new()
+        .get(&url)
+        .query(&[("path", "a.jpg")])
+        .header("if-none-match", &etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anon.status(), 401);
+    let missing = server
+        .client
+        .get(&url)
+        .query(&[("path", "gone.jpg")])
+        .header("if-none-match", "*")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+}
+
+#[tokio::test]
+async fn thumb_rejects_bad_sizes() {
+    let (dir, server) = fresh_server().await;
+    write_photo(&share_dir(&dir).join("a.jpg"), 64, 64);
+    for size in ["0", "64", "100", "1024", "-1", "big", "", "256.0"] {
+        let response = get_thumb(&server, &[("path", "a.jpg"), ("size", size)]).await;
+        assert_eq!(response.status(), 400, "size {size:?}");
+    }
+    for size in ["128", "256", "512"] {
+        let response = get_thumb(&server, &[("path", "a.jpg"), ("size", size)]).await;
+        assert_eq!(response.status(), 200, "size {size}");
+    }
+}
+
+#[tokio::test]
+async fn thumb_enforces_the_path_jail() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    write_photo(&dir.path().join("outside.jpg"), 64, 64);
+    write_photo(&share.join("ok.jpg"), 64, 64);
+    std::fs::create_dir(share.join("folder")).unwrap();
+
+    // Prime the cache, then try to reach the cache file by its path instead of by key.
+    let primed = get_thumb(&server, &[("path", "ok.jpg")]).await;
+    assert_eq!(primed.status(), 200);
+    let cache_file = std::fs::read_dir(dir.path().join("data/thumbs/1"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .into_owned();
+    let via_cache = format!("../data/thumbs/1/{cache_file}");
+
+    for path in [
+        "../outside.jpg",
+        "folder/../../outside.jpg",
+        "..\\outside.jpg",
+        ".hearth-trash/anything.jpg",
+        via_cache.as_str(),
+    ] {
+        let response = get_thumb(&server, &[("path", path)]).await;
+        assert_eq!(response.status(), 400, "{path}");
+    }
+    // The same escape, percent-encoded on the wire.
+    let encoded = server
+        .client
+        .get(format!("{}/api/v1/shares/1/thumb?path=%2e%2e%2foutside.jpg", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(encoded.status(), 400, "encoded ..");
+    let absolute = dir.path().join("outside.jpg");
+    let response = get_thumb(&server, &[("path", absolute.to_str().unwrap())]).await;
+    assert_eq!(response.status(), 400, "absolute path");
+    for path in ["", "folder"] {
+        let response = get_thumb(&server, &[("path", path)]).await;
+        assert_eq!(response.status(), 400, "{path:?}");
+    }
+    assert_eq!(get_thumb(&server, &[("path", "nope.jpg")]).await.status(), 404);
+    assert_eq!(get_thumb(&server, &[]).await.status(), 400);
+    let unknown_share = server
+        .client
+        .get(format!("{}/api/v1/shares/99/thumb", server.base))
+        .query(&[("path", "ok.jpg")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown_share.status(), 404);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn thumb_does_not_follow_a_symlink_out_of_the_share() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    write_photo(&dir.path().join("secret.jpg"), 64, 64);
+    std::os::unix::fs::symlink(dir.path().join("secret.jpg"), share.join("link.jpg")).unwrap();
+    std::os::unix::fs::symlink(dir.path(), share.join("up")).unwrap();
+    assert_eq!(get_thumb(&server, &[("path", "link.jpg")]).await.status(), 400);
+    assert_eq!(get_thumb(&server, &[("path", "up/secret.jpg")]).await.status(), 400);
+    // A link that stays inside the share is fine.
+    write_photo(&share.join("real.jpg"), 64, 64);
+    std::os::unix::fs::symlink(share.join("real.jpg"), share.join("inside.jpg")).unwrap();
+    assert_eq!(get_thumb(&server, &[("path", "inside.jpg")]).await.status(), 200);
+}
+
+#[tokio::test]
+async fn thumb_of_other_types_is_a_client_error_never_a_500() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    std::fs::write(share.join("photo.heic"), b"\0\0\0\x18ftypheic").unwrap();
+    std::fs::write(share.join("vector.svg"), b"<svg/>").unwrap();
+    std::fs::write(share.join("raw.cr2"), b"II*\0").unwrap();
+    std::fs::write(share.join("notes.txt"), b"hello").unwrap();
+    std::fs::write(share.join("noext"), b"hello").unwrap();
+    std::fs::write(share.join("fake.jpg"), b"this is not a picture").unwrap();
+    std::fs::write(share.join("empty.png"), b"").unwrap();
+    let good = share.join("good.jpg");
+    write_photo(&good, 200, 200);
+    let bytes = std::fs::read(&good).unwrap();
+    std::fs::write(share.join("cut.jpg"), &bytes[..bytes.len() / 2]).unwrap();
+
+    for name in ["photo.heic", "vector.svg", "raw.cr2", "notes.txt", "noext", "fake.jpg"] {
+        let response = get_thumb(&server, &[("path", name)]).await;
+        assert_eq!(response.status(), 415, "{name}");
+    }
+    // Empty files are a client error. A truncated JPEG may still decode as far as it goes.
+    let empty = get_thumb(&server, &[("path", "empty.png")]).await.status().as_u16();
+    assert!(empty == 422 || empty == 415, "empty.png: {empty}");
+    let cut = get_thumb(&server, &[("path", "cut.jpg")]).await.status().as_u16();
+    assert!(cut == 200 || cut == 422, "cut.jpg: {cut}");
+}
+
+#[tokio::test]
+async fn thumb_refuses_oversized_files_and_decompression_bombs() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+
+    // A sparse file larger than the source size limit is never read.
+    let huge = std::fs::File::create(share.join("huge.jpg")).unwrap();
+    huge.set_len(65 * 1024 * 1024).unwrap();
+    assert_eq!(get_thumb(&server, &[("path", "huge.jpg")]).await.status(), 413);
+
+    // A tiny PNG whose header claims 30000x30000 pixels is refused before any pixel memory is allocated.
+    let mut png = Vec::new();
+    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    let mut chunk = b"IHDR".to_vec();
+    chunk.extend_from_slice(&30_000u32.to_be_bytes());
+    chunk.extend_from_slice(&30_000u32.to_be_bytes());
+    chunk.extend_from_slice(&[8, 2, 0, 0, 0]);
+    png.extend_from_slice(&13u32.to_be_bytes());
+    png.extend_from_slice(&chunk);
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in &chunk {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    png.extend_from_slice(&(!crc).to_be_bytes());
+    std::fs::write(share.join("bomb.png"), png).unwrap();
+    assert_eq!(get_thumb(&server, &[("path", "bomb.png")]).await.status(), 413);
+}
+
+#[tokio::test]
+async fn thumb_keeps_transparency_and_removing_the_share_drops_its_cache() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    image::RgbaImage::from_fn(50, 50, |x, _| image::Rgba([0, 128, 255, if x < 25 { 0 } else { 255 }]))
+        .save(share.join("logo.png"))
+        .unwrap();
+    let response = get_thumb(&server, &[("path", "logo.png")]).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(header(&response, "content-type"), "image/webp");
+    let decoded = image::load_from_memory(&response.bytes().await.unwrap()).unwrap().to_rgba8();
+    assert_eq!(decoded.get_pixel(1, 1).0[3], 0);
+
+    let cache = dir.path().join("data/thumbs/1");
+    assert!(cache.is_dir());
+    let removed = server
+        .client
+        .delete(format!("{}/api/v1/shares/1", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed.status(), 204);
+    assert!(!cache.exists(), "the share's thumbnails are removed with it");
 }

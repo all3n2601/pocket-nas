@@ -400,6 +400,8 @@ label {
 }
 .empty-state h2, .empty-state h3 { color: var(--text); }
 .empty-state p { max-width: 38ch; }
+.empty-state .row { justify-content: center; flex-wrap: wrap; }
+.empty-state.no-shares p { max-width: 46ch; }
 
 .app-loading {
   min-height: 100vh;

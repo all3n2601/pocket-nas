@@ -1,5 +1,5 @@
-//! Easy reach & discovery: LAN IP detection, hostname/mDNS `.local`, Tailscale detection,
-//! and WebDAV connection instructions.
+//! Easy reach & discovery: LAN IP detection, hostname/mDNS `.local`, Tailscale detection
+//! and remote-access (public address, tunnel) info.
 
 use std::fs;
 use std::net::{IpAddr, UdpSocket};
@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::{db_err, ApiError};
-use crate::{auth, db, disks, paths, tunnel, AppState};
+use crate::{auth, db, disks, paths, sharing, tunnel, AppState};
 
 #[derive(Deserialize)]
 pub struct BrowseQuery {
@@ -31,8 +31,10 @@ fn require_auth_or_setup(state: &AppState, headers: &HeaderMap) -> Result<(), Ap
     if setup_required {
         return Ok(());
     }
-    auth::require(state, headers)?;
-    Ok(())
+    // The host's folder tree is only for the person adding shares.
+    let user = auth::require(state, headers)?;
+    crate::sharing::require_admin(state, user.id)
+
 }
 
 /// Host directory browser for picking share paths without typing raw paths.
@@ -74,7 +76,7 @@ pub async fn browse(
         let full = item.path();
         entries.push((name, full.to_string_lossy().to_string()));
     }
-    entries.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
+    entries.sort_by_key(|a| a.0.to_ascii_lowercase());
     let json_entries: Vec<Value> = entries
         .into_iter()
         .take(500)
@@ -105,7 +107,7 @@ pub async fn healthz(State(state): State<AppState>) -> Json<Value> {
 
 /// Authenticated runtime diagnostics for developers and operators.
 pub async fn system_info(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    auth::require(&state, &headers)?;
+    let user = auth::require(&state, &headers)?;
     let (shares, users, indexed, trash_items) = state.with_conn(|conn| {
         let shares: i64 = conn.query_row("SELECT count(*) FROM shares", [], |r| r.get(0)).map_err(db_err)?;
         let users: i64 = conn.query_row("SELECT count(*) FROM users", [], |r| r.get(0)).map_err(db_err)?;
@@ -114,18 +116,22 @@ pub async fn system_info(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok((shares, users, indexed, trash_items))
     })?;
     let db_bytes = fs::metadata(state.data_dir.join("hearth.db")).map(|m| m.len()).unwrap_or(0);
-    let data_dir: PathBuf = state.data_dir.clone();
-    Ok(Json(json!({
+    let mut info = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
-        "data_dir": data_dir.to_string_lossy().to_string(),
         "db_bytes": db_bytes,
         "shares": shares,
         "users": users,
         "indexed_entries": indexed,
         "trash_items": trash_items,
-    })))
+    });
+    // The absolute data folder can contain the operating system user name: admins only.
+    if sharing::require_admin(&state, user.id).is_ok() {
+        let data_dir: PathBuf = state.data_dir.clone();
+        info["data_dir"] = json!(data_dir.to_string_lossy().to_string());
+    }
+    Ok(Json(info))
 }
 
 fn detect_lan_ip() -> Option<String> {
@@ -248,6 +254,20 @@ pub(crate) fn server_port() -> u16 {
         .unwrap_or(8787)
 }
 
+/// The address the Connect page offers first: this computer's LAN address, or loopback when
+/// there is none.
+fn format_primary_url(lan_ip: Option<&str>, port: u16) -> String {
+    match lan_ip {
+        Some(ip) => format!("http://{ip}:{port}"),
+        None => format!("http://127.0.0.1:{port}"),
+    }
+}
+
+/// [`format_primary_url`] for this computer right now. The tray icon copies this.
+pub(crate) fn primary_url(port: u16) -> String {
+    format_primary_url(detect_lan_ip().as_deref(), port)
+}
+
 pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let port = server_port();
@@ -262,10 +282,7 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
     let public_url = configured_public_url.clone().or(tunnel_url);
     // The built-in tunnel needs no environment setup, so only a configured address warns.
     let warnings = remote_warnings(configured_public_url.as_deref(), state.trust_proxy, &bind_address());
-    let primary_url = lan_ip
-        .as_deref()
-        .map(|ip| format!("http://{ip}:{port}"))
-        .unwrap_or_else(|| format!("http://127.0.0.1:{port}"));
+    let primary_url = format_primary_url(lan_ip.as_deref(), port);
     let share_count = state.with_conn(|conn| Ok(db::list_shares(conn)?.len()))?;
 
     let mut urls = vec![json!({
@@ -317,11 +334,22 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> Result<J
         "tunnel": tunnel_value,
         "trust_proxy": state.trust_proxy,
         "remote_warnings": warnings,
-        "webdav": {
-            "enabled": true,
-            "url": format!("{primary_url}/webdav/"),
-        },
         "shares": share_count,
         "urls": urls,
     })))
+}
+
+#[cfg(test)]
+mod primary_url_tests {
+    use super::format_primary_url;
+
+    #[test]
+    fn prefers_the_lan_address() {
+        assert_eq!(format_primary_url(Some("192.168.1.20"), 8787), "http://192.168.1.20:8787");
+    }
+
+    #[test]
+    fn falls_back_to_loopback() {
+        assert_eq!(format_primary_url(None, 9000), "http://127.0.0.1:9000");
+    }
 }

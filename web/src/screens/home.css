@@ -197,7 +197,14 @@
   border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
 }
 .disk-copy { display: grid; gap: 0.35rem; min-width: 0; flex: 1; }
-.disk-head { gap: 0.5rem; }
+.disk-head { gap: 0.5rem; min-width: 0; }
+.disk-head strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.disk-head .chip { flex: none; }
 .disk-path {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -282,5 +289,5 @@
 @media (max-width: 560px) {
   .home-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
   .home-stat { padding: 0.75rem; }
-  .home-disks { grid-template-columns: 1fr; }
+  .home-disks { grid-template-columns: minmax(0, 1fr); }
 }

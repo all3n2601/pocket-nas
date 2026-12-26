@@ -92,8 +92,9 @@ test("sign another device out from the Devices tab", async ({ browser }, info) =
   const mine = page.locator("li", { hasText: "This device" });
   await expect(mine.getByRole("button")).toHaveCount(0);
   // Three sessions exist: this one, the other browser, and the API call that set the server up.
-  // Both browsers have the same name; only the other one has a sign-out button.
-  const otherBrowser = page.getByRole("button", { name: "Sign out Chrome on macOS" });
+  // Both browsers have the same name ("Chrome on <this computer's OS>"); only the other one has a
+  // sign-out button. The API session from setup is "Unknown device", so it is left out here.
+  const otherBrowser = page.locator("li").getByRole("button", { name: /^Sign out (?!Unknown device)/ });
   await expect(otherBrowser).toHaveCount(1);
   await otherBrowser.click();
   await expect(otherBrowser).toHaveCount(0);
