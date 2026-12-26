@@ -28,7 +28,7 @@ pub struct SearchQuery {
 /// Turns what a person typed into an FTS5 query of quoted prefix terms, or `None` when
 /// nothing searchable is left. Only letters and digits survive, so no operator, quote or
 /// column filter can reach the query engine.
-fn fts_query(q: &str) -> Option<String> {
+pub(crate) fn fts_query(q: &str) -> Option<String> {
     let cleaned: String = q.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
     let terms: Vec<String> = cleaned
         .split_whitespace()
@@ -42,7 +42,7 @@ fn fts_query(q: &str) -> Option<String> {
     }
 }
 
-const KINDS: &[&str] = &["folder", "image", "video", "audio", "doc", "sheet", "archive", "code", "other"];
+pub(crate) const KINDS: &[&str] = &["folder", "image", "video", "audio", "doc", "sheet", "archive", "code", "other"];
 
 /// `YYYY-MM-DD` as the start of that day in UTC, in the same format the index stores.
 fn day_start(day: &str) -> Result<String, ApiError> {
@@ -50,26 +50,28 @@ fn day_start(day: &str) -> Result<String, ApiError> {
     Ok(format!("{date}T00:00:00Z"))
 }
 
-struct Filters {
-    kind: Option<String>,
-    share_id: Option<i64>,
-    after: Option<String>,
-    before: Option<String>,
-    limit: i64,
-    offset: i64,
-    sort: Sort,
-    min_size: Option<i64>,
+pub(crate) struct Filters {
+    pub(crate) kind: Option<String>,
+    pub(crate) share_id: Option<i64>,
+    /// Only these shares (the agent endpoint's per-token allowlist). `None` means all shares.
+    pub(crate) shares: Option<Vec<i64>>,
+    pub(crate) after: Option<String>,
+    pub(crate) before: Option<String>,
+    pub(crate) limit: i64,
+    pub(crate) offset: i64,
+    pub(crate) sort: Sort,
+    pub(crate) min_size: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Sort {
+pub(crate) enum Sort {
     /// Relevance when there are words, newest first otherwise.
     Modified,
     Oldest,
     Size,
 }
 
-fn run_search(conn: &rusqlite::Connection, query: Option<&str>, f: &Filters) -> Result<Vec<Value>, ApiError> {
+pub(crate) fn run_search(conn: &rusqlite::Connection, query: Option<&str>, f: &Filters) -> Result<Vec<Value>, ApiError> {
     let mut params: Vec<SqlValue> = Vec::new();
     let mut sql = if let Some(query) = query {
         params.push(SqlValue::Text(query.to_string()));
@@ -95,6 +97,11 @@ fn run_search(conn: &rusqlite::Connection, query: Option<&str>, f: &Filters) -> 
     if let Some(share) = f.share_id {
         sql.push_str(" AND i.share_id = ?");
         params.push(SqlValue::Integer(share));
+    }
+    if let Some(shares) = &f.shares {
+        // Integers only, so there is nothing to escape; an empty list matches nothing.
+        let list = shares.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        sql.push_str(&format!(" AND i.share_id IN ({})", if list.is_empty() { "NULL" } else { &list }));
     }
     if let Some(min) = f.min_size {
         sql.push_str(" AND i.size >= ?");
@@ -161,6 +168,7 @@ pub async fn search(
         min_size: query.min_size.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
         kind,
         share_id: query.share_id,
+        shares: None,
         after: query.after.as_deref().map(day_start).transpose()?,
         before: query.before.as_deref().map(day_start).transpose()?,
         limit: i64::from(query.limit.unwrap_or(50).clamp(1, 200)),

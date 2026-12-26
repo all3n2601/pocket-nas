@@ -13,6 +13,9 @@ import type {
   FolderMeta,
   HealthReport,
   JunkGroup,
+  McpSettings,
+  McpToken,
+  McpTokenCreated,
   Playlist,
   SampleInstall,
   SampleRemoval,
@@ -661,4 +664,31 @@ export function applyAiBatch(summary: string, ops: AiProposedOp[]): Promise<{ id
 
 export function undoAiBatch(id: string): Promise<void> {
   return request(`/ai/batches/${encodeURIComponent(id)}/undo`, { method: "POST" }).then(() => undefined);
+}
+
+// --- Agent access (MCP) ---
+
+export function getMcpSettings(): Promise<McpSettings> {
+  return request<McpSettings>("/mcp/settings").then((r) => r.data);
+}
+
+export function putMcpSettings(enabled: boolean): Promise<McpSettings> {
+  return request<McpSettings>("/mcp/settings", { method: "PUT", body: JSON.stringify({ enabled }) }).then((r) => r.data);
+}
+
+export function getMcpTokens(): Promise<McpToken[]> {
+  return request<{ tokens: McpToken[] }>("/mcp/tokens").then((r) => r.data.tokens);
+}
+
+export function createMcpToken(body: {
+  name: string;
+  share_ids: number[];
+  access: "read" | "read-write";
+  expires_in_days?: number;
+}): Promise<McpTokenCreated> {
+  return request<McpTokenCreated>("/mcp/tokens", { method: "POST", body: JSON.stringify(body) }).then((r) => r.data);
+}
+
+export function revokeMcpToken(id: string): Promise<void> {
+  return request(`/mcp/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }).then(() => undefined);
 }

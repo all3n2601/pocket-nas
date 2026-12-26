@@ -31,7 +31,7 @@ How to run Pocket NAS from source, find your way around the code, and test your 
 
 | Path | What is in it |
 |---|---|
-| [`server/`](../server) | Rust server. `src/lib.rs` wires the routes. One module per feature: `auth`, `files`, `uploads`, `search`, `index`, `trash`, `sharing`, `media`, `transcode`, `dupes`, `housekeeping`, `ai`, `tunnel` and more. HTTP tests are in `tests/api.rs` |
+| [`server/`](../server) | Rust server. `src/lib.rs` wires the routes. One module per feature: `auth`, `files`, `uploads`, `search`, `index`, `trash`, `sharing`, `media`, `transcode`, `dupes`, `housekeeping`, `ai`, `tunnel`, `mcp` and more. HTTP tests are in `tests/api.rs` |
 | [`web/`](../web) | React, TypeScript and Vite. `src/screens` (pages), `src/components`, `src/ui`, `src/art` (SVG art), `src/design` (tokens and base styles), `src/api.ts` (server calls). Unit tests next to the code, end-to-end tests in `e2e/` |
 | [`client/`](../client) | Flutter app for iOS, Android and macOS. `lib/screens`, `lib/widgets`, `lib/services` (including `pocket_nas_api.dart`), `lib/theme`. Tests in `test/` |
 | [`scripts/`](../scripts) | Demo kit: `demo.sh` and `demo.ps1` start a throwaway demo, `demo-media.mjs` and `demo-seed.mjs` build its sample data. See [`demo.md`](demo.md) |

@@ -20,6 +20,7 @@ mod files;
 mod housekeeping;
 mod index;
 pub mod instance;
+mod mcp;
 mod media;
 mod organize;
 mod paths;
@@ -56,6 +57,7 @@ pub struct AppState {
     dupes: Arc<dupes::DupesRuntime>,
     transcode: Arc<transcode::TranscodeRuntime>,
     tunnel: Arc<tunnel::TunnelRuntime>,
+    mcp: Arc<mcp::McpRuntime>,
 }
 
 impl AppState {
@@ -116,6 +118,8 @@ fn new_router_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> Router 
 fn router_for(state: AppState) -> Router {
     json_router()
         .merge(upload_router())
+        // Agent access (MCP): `/mcp` and its admin API. See mcp.rs.
+        .merge(mcp::router())
         .fallback(web::fallback)
         .layer(axum::middleware::from_fn_with_state(state.clone(), index::touch_after_change))
         .with_state(state)
@@ -145,6 +149,7 @@ fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState
         dupes: Arc::new(dupes::DupesRuntime::new()),
         transcode: Arc::new(transcode::TranscodeRuntime::new(ffmpeg)),
         tunnel: Arc::new(tunnel::TunnelRuntime::new()),
+        mcp: Arc::new(mcp::McpRuntime::new()),
         trust_proxy: ["POCKET_NAS_TRUST_PROXY", "HEARTH_TRUST_PROXY"]
             .into_iter()
             .any(|key| std::env::var(key).map(|v| v == "1").unwrap_or(false)),

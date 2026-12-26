@@ -15,6 +15,7 @@ vi.mock("../api", async (orig) => ({
   getBackupDevices: vi.fn(),
   getIndexStatus: vi.fn(),
   getDatabaseBackupStatus: vi.fn(),
+  getMcpSettings: vi.fn(),
 }));
 
 const getShares = vi.mocked(api.getShares);
@@ -35,6 +36,19 @@ describe("Settings", () => {
     vi.resetAllMocks();
     getShares.mockResolvedValue([media]);
     getBackupSettings.mockResolvedValue({ share_id: 1, folder: "Camera" });
+    vi.mocked(api.getMcpSettings).mockRejectedValue(new api.ApiException(403, "admin role required"));
+  });
+
+  it("shows the Agent access tab only when the server lets this user manage it", async () => {
+    vi.mocked(api.getMcpSettings).mockRejectedValue(new api.ApiException(403, "admin role required"));
+    await renderSettings();
+    expect(screen.queryByRole("tab", { name: "Agent access" })).toBeNull();
+  });
+
+  it("shows the Agent access tab to an admin", async () => {
+    vi.mocked(api.getMcpSettings).mockResolvedValue({ enabled: false, path: "/mcp" });
+    await renderSettings();
+    expect(await screen.findByRole("tab", { name: "Agent access" })).toBeInTheDocument();
   });
 
   it("toggles writes with a switch and reflects the saved value", async () => {

@@ -30,6 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Assistant that proposes file changes for approval, with undo. Supports Anthropic, OpenAI, Gemini and OpenAI-compatible providers.
 - Remote access: Connect page and wizard, Tailscale guide, Cloudflare Tunnel guide and a one-click Cloudflare quick tunnel.
 - Animated launch intro on the web and in the app, and a desktop layout for the Mac app.
+- Agent access (MCP): an opt-in endpoint so AI agents such as Claude Code, Claude Desktop and Cursor can search, read and tidy files. Off by default. Each agent gets its own token, limited to the folders you pick and read-only unless you choose otherwise. Changes go through the usual path checks, deletes go to the trash and every change is in the activity log. See [docs/mcp.md](docs/mcp.md).
 - Static marketing site in `site/`.
 - One-command demo kit: `scripts/demo.sh` (macOS and Linux) and `scripts/demo.ps1` (Windows) start a throwaway demo with generated sample files and a ready-made account, and `--reset` wipes it. Includes a presenter's guide in `docs/demo.md`.
 - Release workflow: pushing a `v*` tag builds and publishes the server for Windows, macOS and Linux, a Windows installer, Android APK and AAB, an iOS IPA and a macOS DMG, with `SHA256SUMS`. Files are unsigned (and named so) until signing secrets are added.

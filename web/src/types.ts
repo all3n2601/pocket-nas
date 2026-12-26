@@ -422,3 +422,26 @@ export interface FileVersion {
   note: string;
   created_at: string;
 }
+
+export interface McpSettings {
+  enabled: boolean;
+  path: string;
+}
+
+export interface McpToken {
+  id: string;
+  name: string;
+  access: "read" | "read-write";
+  shares: { id: number; name: string }[];
+  created_by: string;
+  created_at: string;
+  expires_at: string | null;
+  expired: boolean;
+  last_used_at: string | null;
+  last_used_ip: string | null;
+}
+
+/** Returned once, when a token is created. `token` is never available again. */
+export interface McpTokenCreated extends McpToken {
+  token: string;
+}

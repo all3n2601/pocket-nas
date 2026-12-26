@@ -10,4 +10,6 @@ Albums and playlists live under Collections in the Files toolbar: create and del
 
 Text and code files open in a preview screen (the first 256 KB, as the server serves it), and audio files play in an in-app player with seeking. Both fall back to download when they cannot be shown.
 
+Agent access (MCP tokens for AI agents) is managed in the web UI only, under Settings.
+
 Not in the app yet: database backup and restore (use the web UI, Settings > Server; see `../docs/backup-and-restore.md`), user accounts, the activity log, file versions, disk health, the Connect page and the assistant.
