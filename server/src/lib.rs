@@ -16,6 +16,7 @@ mod disks;
 mod dupes;
 mod error;
 mod files;
+mod hardening;
 mod housekeeping;
 mod index;
 mod media;
@@ -109,6 +110,7 @@ fn router_for(state: AppState) -> Router {
         .merge(upload_router())
         .fallback(web::fallback)
         .layer(axum::middleware::from_fn_with_state(state.clone(), index::touch_after_change))
+        .layer(axum::middleware::from_fn(hardening::guard))
         .with_state(state)
 }
 

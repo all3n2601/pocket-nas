@@ -430,6 +430,45 @@ async fn an_old_share_that_contains_the_data_folder_cannot_reach_the_database() 
             .unwrap();
         assert!(r.status() == 400 || r.status() == 404, "{file} must not be readable, got {}", r.status());
     }
+    // Neither can the rest of the data folder be listed, zipped, copied, renamed, trashed or planted into.
+    let files = server.client.get(format!("{}/api/v1/shares/{id}/files", server.base)).query(&[("path", "data")]).send().await.unwrap();
+    assert_eq!(files.status(), 400);
+    let zip = server.client.get(format!("{}/api/v1/shares/{id}/zip", server.base)).send().await.unwrap();
+    assert_eq!(zip.status(), 200);
+    let bytes = zip.bytes().await.unwrap();
+    for secret in ["hearth.db", ".hearth-ai-key"] {
+        assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()), "zip of the share contains {secret}");
+    }
+    let copy = server
+        .client
+        .post(format!("{}/api/v1/shares/{id}/copy", server.base))
+        .json(&json!({ "paths": [""], "dest_dir": "" }))
+        .send()
+        .await
+        .unwrap();
+    assert_ne!(copy.status(), 500);
+    let rename = server
+        .client
+        .post(format!("{}/api/v1/shares/{id}/rename", server.base))
+        .json(&json!({ "from": "data", "to": "moved" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rename.status(), 400);
+    let trash = server.client.delete(format!("{}/api/v1/shares/{id}/files", server.base)).query(&[("path", "data")]).send().await.unwrap();
+    assert_eq!(trash.status(), 400);
+    assert!(server.data.join("hearth.db").is_file());
+    let plant = server
+        .client
+        .post(format!("{}/api/v1/shares/{id}/upload", server.base))
+        .query(&[("path", "data")])
+        .multipart(reqwest::multipart::Form::new().part("file", reqwest::multipart::Part::bytes(b"x".to_vec()).file_name("evil.bin")))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(plant.status(), 400);
+    assert!(!server.data.join("evil.bin").exists());
+
     // Ordinary files elsewhere in that share still work.
     std::fs::write(dir.path().join("share").join("ok.txt"), b"fine").unwrap();
     let r = server
@@ -440,4 +479,93 @@ async fn an_old_share_that_contains_the_data_folder_cannot_reach_the_database() 
         .await
         .unwrap();
     assert_eq!(r.status(), 200);
+}
+
+#[tokio::test]
+async fn responses_carry_security_headers() {
+    let (dir, server) = fresh().await;
+    std::fs::write(dir.path().join("share").join("page.html"), b"<script>alert(1)</script>").unwrap();
+    std::fs::write(dir.path().join("share").join("pic.svg"), b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>").unwrap();
+
+    let json = server.client.get(format!("{}/api/v1/me", server.base)).send().await.unwrap();
+    assert_eq!(json.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(json.headers()["x-frame-options"], "DENY");
+    assert_eq!(json.headers()["referrer-policy"], "no-referrer");
+    assert_eq!(json.headers()["cache-control"], "no-store");
+    assert!(json.headers()["content-security-policy"].to_str().unwrap().contains("default-src 'none'"));
+
+    // Uploaded HTML and SVG are served as inert downloads, never as a page on this origin,
+    // even when the client asks for inline preview.
+    for name in ["page.html", "pic.svg"] {
+        let r = server
+            .client
+            .get(format!("{}/api/v1/shares/1/download", server.base))
+            .query(&[("path", name), ("inline", "true")])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["content-type"], "application/octet-stream", "{name}");
+        assert!(r.headers()["content-disposition"].to_str().unwrap().starts_with("attachment"), "{name}");
+        assert_eq!(r.headers()["x-content-type-options"], "nosniff", "{name}");
+    }
+
+    // The web UI shell, when built, carries the page policy.
+    let page = server.client.get(format!("{}/some/ui/route", server.base)).send().await.unwrap();
+    assert_eq!(page.headers()["x-content-type-options"], "nosniff");
+    if page.headers()["content-type"].to_str().unwrap().starts_with("text/html") {
+        let csp = page.headers()["content-security-policy"].to_str().unwrap().to_string();
+        assert!(csp.contains("script-src 'self';") && csp.contains("frame-ancestors 'none'"), "{csp}");
+    }
+}
+
+#[tokio::test]
+async fn cross_origin_writes_with_a_session_cookie_are_refused() {
+    let (_dir, server) = fresh().await;
+    let host = server.base.trim_start_matches("http://").to_string();
+    let url = format!("{}/api/v1/shares/1/mkdir", server.base);
+    let post = |origin: Option<&str>, extra: Option<(&str, &str)>| {
+        let mut req = server.client.post(&url).json(&json!({ "path": "made" }));
+        if let Some(o) = origin {
+            req = req.header("Origin", o);
+        }
+        if let Some((k, v)) = extra {
+            req = req.header(k, v);
+        }
+        async move { req.send().await.unwrap() }
+    };
+    // Another site, another port on the same host, and the opaque "null" origin.
+    assert_eq!(post(Some("https://evil.example"), None).await.status(), 403);
+    assert_eq!(post(Some("http://127.0.0.1:1"), None).await.status(), 403);
+    assert_eq!(post(Some("null"), None).await.status(), 403);
+    let refused: Value = post(Some("https://evil.example"), None).await.json().await.unwrap();
+    assert_eq!(refused["error"], "cross-origin request refused");
+    assert!(!_dir.path().join("share").join("made").exists());
+
+    // The real UI (same origin), a proxy that rewrites Host, and apps that send no Origin all work.
+    assert_eq!(post(Some(&format!("http://{host}")), None).await.status(), 201);
+    assert_eq!(post(Some("https://nas.example.com"), Some(("X-Forwarded-Host", "nas.example.com"))).await.status(), 409);
+    assert_eq!(post(None, None).await.status(), 409);
+
+    // Reads are not affected, and a bearer-token app is not either.
+    let me = server.client.get(format!("{}/api/v1/me", server.base)).header("Origin", "https://evil.example").send().await.unwrap();
+    assert_eq!(me.status(), 200);
+    let login: Value = reqwest::Client::new()
+        .post(format!("{}/api/v1/login", server.base))
+        .json(&json!({ "username": "ada", "password": "correct horse" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let token = login["token"].as_str().unwrap();
+    let app = reqwest::Client::new()
+        .post(format!("{}/api/v1/shares/1/mkdir", server.base))
+        .bearer_auth(token)
+        .json(&json!({ "path": "from-app" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(app.status(), 201);
 }
