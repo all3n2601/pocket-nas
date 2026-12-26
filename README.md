@@ -70,6 +70,7 @@ The web UI does everything. The phone and Mac app covers all of it, apart from t
 | Video streaming with seek | ✅ | ✅ |
 | Search and Recent | ✅ | ✅ |
 | Tidy up (duplicates, large, old, junk) | ✅ | ✅ |
+| Space map (bubble map of where space goes) | ✅ | ✅ |
 | Phone photo backup | ⚙️ setting | ✅ |
 | Settings, devices, theme | ✅ | ✅ |
 | Favorites, tags, bulk actions | ✅ | ✅ |
@@ -120,6 +121,8 @@ Deleted files go to a hidden `.hearth-trash` folder inside the same share. Open 
 </p>
 
 Open Tidy up from the Files screen (web and app) to see where your space goes. It shows storage by type and your biggest folders, finds exact duplicate files, lists your largest and oldest files, and finds junk such as `.DS_Store`, `Thumbs.db`, Office lock files, unfinished downloads, empty files and empty folders.
+
+The Space map shows the same thing as a picture. Every folder and file is a bubble, sized by the space it uses and coloured by type (photos, videos, documents and so on). Click a folder to look inside it, use the path at the top to step back out, and tick the big things you no longer need, even from different folders. Everything you tick waits in a tray until you move it to the trash. Like the rest of Tidy up, it reads the search index, so a freshly copied file can take a few minutes to appear (or press **Rescan now**). Open it with **Space map** in the sidebar, from the "See it as a map" card on Tidy up, or with the bubbles button on the app's Files toolbar.
 
 Whatever you pick moves to the trash and can be restored for 30 days. For duplicates, the app ticks everything except the newest copy, and it will not let you tick every copy of a file. Finding duplicates reads files in the background, so the first run on a big library takes a while. Results are remembered, so later runs are fast.
 

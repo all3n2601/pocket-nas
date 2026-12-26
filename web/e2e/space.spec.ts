@@ -18,6 +18,13 @@ test.beforeAll(async ({ browser }, info) => {
   await api.dispose();
 
   const context = await browser.newContext(info.project.use as never);
+  // A blocked script, style, image or request is a Content-Security-Policy violation: report each one
+  // as a console error so it fails the run, even after a full page load.
+  await context.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (e) => {
+      console.error(`csp violation: ${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
   page = await context.newPage();
   page.on("pageerror", (err) => problems.push(`pageerror: ${err.message}`));
   page.on("console", (msg) => {

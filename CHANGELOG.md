@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Video conversion now runs in the background with a live percentage and time estimate, a Cancel button, automatic playback when it is ready and a "Download original instead" option if it fails, in the web player and the app. Closing the player stops the conversion, so a big file no longer looks hung.
 - Search by file name and text content, with a Recent view and type and date filters.
 - Tidy up: storage breakdown, duplicate finder, large and old files, and junk finder.
+- Space map in Tidy up (web and app): a bubble map of where your space goes. Folders and files are bubbles sized by how much space they use and coloured by type. Click a folder to look inside it, use the path at the top to go back, tick things from several folders and move them to the trash in one go. A list view shows the same thing for screen readers and small screens. Powered by a new read-only `GET /api/v1/housekeeping/space`.
 - Trash with 30-day retention, restore and delete forever. Deletes are never final.
 - Favorites, tags, bulk actions, albums and playlists, text and audio preview.
 - Share links and upload links with optional password and expiry.

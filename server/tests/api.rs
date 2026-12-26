@@ -2887,6 +2887,144 @@ async fn space_matches_what_clean_moves_to_the_trash() {
     assert_eq!(failed_paths(&refused), vec![("Docs".to_string(), "folder is not empty".to_string())]);
 }
 
+/// Adds a second share, a folder with a recognisable absolute path, and rescans.
+async fn add_second_share(dir: &tempfile::TempDir, server: &Running) -> std::path::PathBuf {
+    let second = dir.path().join("second-share-secret-location");
+    std::fs::create_dir_all(second.join("Photos")).unwrap();
+    std::fs::write(second.join("Photos/only-in-second.jpg"), vec![b'x'; 777]).unwrap();
+    std::fs::write(second.join("Private.txt"), b"private").unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "Second", "path": second, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201, "{}", created.text().await.unwrap());
+    rescan(server).await;
+    second
+}
+
+#[tokio::test]
+async fn space_keeps_shares_apart_and_never_shows_a_disk_path() {
+    let (dir, server) = space_server(false).await;
+    let second = add_second_share(&dir, &server).await;
+
+    // Each share answers only for its own index rows, even where folder names are the same.
+    let first_photos = space_of(&server, "Photos").await;
+    assert_eq!(first_photos["total_bytes"], 560);
+    let other = space_raw(&server, &[("share_id", "2"), ("path", "Photos")]).await;
+    assert_eq!(other.status(), 200);
+    let other: serde_json::Value = other.json().await.unwrap();
+    assert_eq!(other["share_name"], "Second");
+    assert_eq!(other["total_bytes"], 777);
+    assert_eq!(space_rows(&other), vec![("only-in-second.jpg".to_string(), false, 777, 1, "image".to_string())]);
+
+    // A folder that exists in share 2 only is not found in share 1, and the reverse.
+    assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", "Photos/only-in-second.jpg")]).await.status(), 404);
+    assert_eq!(space_raw(&server, &[("share_id", "2"), ("path", "Docs")]).await.status(), 404);
+    let root = space_raw(&server, &[("share_id", "2")]).await.json::<serde_json::Value>().await.unwrap();
+    assert_eq!(root["total_bytes"], 777 + 7);
+    let first_root = space_of(&server, "").await;
+    assert!(space_rows(&first_root).iter().all(|r| r.0 != "Private.txt"));
+
+    // No answer, error or success, carries an absolute path of any share or of the data folder.
+    let mut bodies = vec![serde_json::to_string(&first_root).unwrap(), serde_json::to_string(&root).unwrap()];
+    for query in [
+        vec![("share_id", "1"), ("path", "Nope")],
+        vec![("share_id", "99")],
+        vec![("share_id", "1"), ("path", "big.mkv")],
+        vec![("share_id", "1"), ("path", "../second-share-secret-location")],
+    ] {
+        bodies.push(space_raw(&server, &query).await.text().await.unwrap());
+    }
+    let secrets = [second.to_string_lossy().to_string(), share_dir(&dir).to_string_lossy().to_string(), dir.path().to_string_lossy().to_string()];
+    for body in bodies {
+        for secret in &secrets {
+            assert!(!body.contains(secret.as_str()), "{body} leaks {secret}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn space_handles_names_with_multibyte_characters() {
+    let (dir, server) = fresh_server().await;
+    let folder = share_dir(&dir).join("Fotos é日本");
+    std::fs::create_dir_all(folder.join("Ünï")).unwrap();
+    std::fs::write(folder.join("Ünï/ß.jpg"), vec![b'x'; 30]).unwrap();
+    std::fs::write(folder.join("日本.txt"), vec![b'x'; 20]).unwrap();
+    rescan(&server).await;
+    let body = space_of(&server, "Fotos é日本").await;
+    assert_eq!(body["total_bytes"], 50);
+    assert_eq!(
+        space_rows(&body),
+        vec![("Ünï".to_string(), true, 30, 1, "image".to_string()), ("日本.txt".to_string(), false, 20, 1, "doc".to_string())]
+    );
+    assert_eq!(body["items"][0]["path"], "Fotos é日本/Ünï");
+    assert_eq!(space_of(&server, "Fotos é日本/Ünï").await["items"][0]["name"], "ß.jpg");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn space_does_not_follow_a_symlink_out_of_the_share() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(outside.join("deep")).unwrap();
+    std::fs::write(outside.join("secret.bin"), vec![b'x'; 4096]).unwrap();
+    std::fs::write(outside.join("deep/more.bin"), vec![b'x'; 4096]).unwrap();
+    std::fs::write(share.join("real.txt"), b"hello").unwrap();
+    std::fs::create_dir(share.join("inside")).unwrap();
+    std::fs::write(share.join("inside/f.txt"), b"abc").unwrap();
+    std::os::unix::fs::symlink(&outside, share.join("up")).unwrap();
+    std::os::unix::fs::symlink(outside.join("secret.bin"), share.join("link.bin")).unwrap();
+    // A link that stays inside the share is not followed either: its target is counted once, where it lives.
+    std::os::unix::fs::symlink(share.join("inside"), share.join("again")).unwrap();
+    rescan(&server).await;
+
+    let root = space_of(&server, "").await;
+    assert_eq!(root["total_bytes"], 5 + 3, "only real files are counted");
+    assert_eq!(root["total_files"], 2);
+    let names: Vec<String> = space_rows(&root).into_iter().map(|r| r.0).collect();
+    assert!(names.iter().all(|n| n != "up" && n != "link.bin" && n != "again"), "{names:?}");
+    // The links cannot be drilled into: they are not in the index, so they are plain "not found".
+    for path in ["up", "up/deep", "again", "again/f.txt"] {
+        assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", path)]).await.status(), 404, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn space_runs_side_by_side_without_stalling_the_server() {
+    // The sums run on the blocking pool, so a slow map must not stop quick calls from being answered.
+    let (dir, server) = fresh_server().await;
+    let many = share_dir(&dir).join("many");
+    std::fs::create_dir(&many).unwrap();
+    for i in 0..600usize {
+        std::fs::write(many.join(format!("f{i}.bin")), b"x").unwrap();
+    }
+    rescan(&server).await;
+    let slow = space_in_parallel(&server, 12).await;
+    assert!(slow.iter().all(|b| b["total_files"] == 600));
+    let health = server.client.get(format!("{}/healthz", server.base)).send().await.unwrap();
+    assert_eq!(health.status(), 200);
+}
+
+async fn space_in_parallel(server: &Running, copies: usize) -> Vec<serde_json::Value> {
+    let mut tasks = Vec::new();
+    for _ in 0..copies {
+        let client = server.client.clone();
+        let url = format!("{}/api/v1/housekeeping/space", server.base);
+        tasks.push(tokio::spawn(async move {
+            client.get(url).query(&[("share_id", "1"), ("path", "many")]).send().await.unwrap().json::<serde_json::Value>().await.unwrap()
+        }));
+    }
+    let mut out = Vec::new();
+    for task in tasks {
+        out.push(task.await.unwrap());
+    }
+    out
+}
+
 // ---- Duplicate finder ----
 
 fn pattern(len: usize, seed: u8) -> Vec<u8> {

@@ -155,12 +155,22 @@ pub async fn space(State(state): State<AppState>, headers: HeaderMap, Query(quer
     auth::require(&state, &headers)?;
     let share_id = query.share_id.ok_or_else(|| ApiError::bad("share_id is required"))?;
     let parts = paths::normalize_relative(query.path.as_deref().unwrap_or(""))?;
+    // The folder is only ever compared against the index. The client's path never reaches the disk.
     let folder = parts.join("/");
     let parent = (!parts.is_empty()).then(|| parts[..parts.len() - 1].join("/"));
 
+    // Adding up a big share is real work, and it holds the database lock: keep it off the async workers.
+    let worker = state.clone();
+    let body = tokio::task::spawn_blocking(move || space_blocking(&worker, share_id, &folder, parent))
+        .await
+        .map_err(|_| ApiError::internal())??;
+    Ok(Json(body))
+}
+
+fn space_blocking(state: &AppState, share_id: i64, folder: &str, parent: Option<String>) -> Result<Value, ApiError> {
     let share = state.with_conn(|conn| db::get_share(conn, share_id)?.ok_or_else(|| ApiError::not_found("share not found")))?;
     let online = Path::new(&share.path).is_dir();
-    let scanned_at = index::status(&state)?.scanned_at;
+    let scanned_at = index::status(state)?.scanned_at;
 
     let mut body = state.with_conn(|conn| {
         if !folder.is_empty() {
@@ -179,64 +189,60 @@ pub async fn space(State(state): State<AppState>, headers: HeaderMap, Query(quer
             .query_row("SELECT EXISTS (SELECT 1 FROM file_index WHERE share_id = ?1)", [share_id], |r| r.get(0))
             .map_err(db_err)?;
 
-        let sql = if folder.is_empty() {
-            "SELECT path, name, is_dir, size, modified_at, kind FROM file_index WHERE share_id = ?1"
+        // SQLite adds up every row below the folder and hands back one row per immediate child,
+        // biggest first. Only the first MAX_SPACE_ITEMS are kept, so memory stays flat however many
+        // files the folder holds. `substr` counts characters, not bytes, so the offset must too.
+        let skip = if folder.is_empty() { 1 } else { folder.chars().count() as i64 + 2 };
+        let (range, low, high) = if folder.is_empty() {
+            ("path >= ?2".to_string(), String::new(), None)
         } else {
-            "SELECT path, name, is_dir, size, modified_at, kind FROM file_index WHERE share_id = ?1 AND path >= ?2 AND path < ?3"
+            let (low, high) = below(folder);
+            ("path >= ?2 AND path < ?4".to_string(), low, Some(high))
         };
-        let mut stmt = conn.prepare(sql).map_err(db_err)?;
-        let map = |r: &rusqlite::Row<'_>| -> rusqlite::Result<(String, String, bool, i64, String, String)> {
-            Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0, r.get(3)?, r.get(4)?, r.get(5)?))
+        let sql = format!(
+            "SELECT child, max(CASE WHEN direct THEN is_dir ELSE 1 END), coalesce(max(CASE WHEN direct THEN modified_at END), ''),
+                    coalesce(sum(CASE WHEN is_dir = 0 THEN size END), 0), count(CASE WHEN is_dir = 0 THEN 1 END)
+             FROM (SELECT CASE WHEN instr(rest, '/') > 0 THEN substr(rest, 1, instr(rest, '/') - 1) ELSE rest END AS child,
+                          instr(rest, '/') = 0 AS direct, is_dir, size, modified_at
+                   FROM (SELECT substr(path, ?3) AS rest, is_dir, size, modified_at FROM file_index WHERE share_id = ?1 AND {range}))
+             GROUP BY child ORDER BY coalesce(sum(CASE WHEN is_dir = 0 THEN size END), 0) DESC, lower(child), child"
+        );
+        let mut stmt = conn.prepare(&sql).map_err(db_err)?;
+        let map = |r: &rusqlite::Row<'_>| -> rusqlite::Result<(String, bool, String, i64, i64)> {
+            Ok((r.get(0)?, r.get::<_, i64>(1)? != 0, r.get(2)?, r.get(3)?, r.get(4)?))
         };
-        let rows = if folder.is_empty() {
-            stmt.query_map([share_id], map)
-        } else {
-            let (low, high) = below(&folder);
-            stmt.query_map(rusqlite::params![share_id, low, high], map)
+        let rows = match &high {
+            Some(high) => stmt.query_map(rusqlite::params![share_id, low, skip, high], map),
+            None => stmt.query_map(rusqlite::params![share_id, low, skip], map),
         }
         .map_err(db_err)?;
 
-        let skip = if folder.is_empty() { 0 } else { folder.len() + 1 };
-        let mut children: HashMap<String, Child> = HashMap::new();
+        let (mut total_bytes, mut total_files) = (0i64, 0i64);
+        let mut kept: Vec<Child> = Vec::new();
+        let (mut tail_items, mut tail_bytes, mut tail_files) = (0i64, 0i64, 0i64);
         for row in rows {
-            let (path, name, is_dir, size, modified_at, kind) = row.map_err(db_err)?;
-            let Some(rest) = path.get(skip..) else { continue };
-            let (first, direct) = match rest.split_once('/') {
-                Some((first, _)) => (first, false),
-                None => (rest, true),
-            };
-            let child = children.entry(first.to_string()).or_insert_with(|| Child {
-                name: first.to_string(),
-                path: if folder.is_empty() { first.to_string() } else { format!("{folder}/{first}") },
-                // A folder row may sort after its contents; anything seen only below it is a folder.
-                is_dir: !direct || is_dir,
-                modified_at: String::new(),
-                bytes: 0,
-                files: 0,
-                kinds: HashMap::new(),
-            });
-            if direct {
-                child.is_dir = is_dir;
-                child.modified_at = modified_at;
-                debug_assert_eq!(child.name, name);
-            }
-            if !is_dir {
-                child.bytes += size;
-                child.files += 1;
-                *child.kinds.entry(kind).or_insert(0) += size;
+            let (name, is_dir, modified_at, bytes, files) = row.map_err(db_err)?;
+            total_bytes += bytes;
+            total_files += files;
+            if kept.len() < MAX_SPACE_ITEMS {
+                let path = if folder.is_empty() { name.clone() } else { format!("{folder}/{name}") };
+                kept.push(Child { name, path, is_dir, modified_at, bytes, files, kinds: HashMap::new() });
+            } else {
+                tail_items += 1;
+                tail_bytes += bytes;
+                tail_files += files;
             }
         }
+        drop(stmt);
 
-        let total_bytes: i64 = children.values().map(|c| c.bytes).sum();
-        let total_files: i64 = children.values().map(|c| c.files).sum();
-        let mut sorted: Vec<Child> = children.into_values().collect();
-        sorted.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.name.cmp(&b.name)));
-        let tail = sorted.split_off(sorted.len().min(MAX_SPACE_ITEMS));
-        let other = json!({ "items": tail.len(), "bytes": tail.iter().map(|c| c.bytes).sum::<i64>(), "files": tail.iter().map(|c| c.files).sum::<i64>() });
+        fill_kinds(conn, share_id, skip, &low, high.as_deref(), &mut kept)?;
+        // SQLite's lower() only folds ASCII; settle name ties with the same rule the clients use.
+        kept.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.name.cmp(&b.name)));
         Ok(json!({
             "total_bytes": total_bytes, "total_files": total_files,
-            "items": sorted.iter().map(Child::to_json).collect::<Vec<_>>(),
-            "truncated": !tail.is_empty(), "other": other,
+            "items": kept.iter().map(Child::to_json).collect::<Vec<_>>(),
+            "truncated": tail_items > 0,
+            "other": { "items": tail_items, "bytes": tail_bytes, "files": tail_files },
             "has_rows": has_rows,
         }))
     })?;
@@ -255,7 +261,41 @@ pub async fn space(State(state): State<AppState>, headers: HeaderMap, Query(quer
     let indexed = has_rows || (scanned_at.is_some() && !has_files_on_disk(Path::new(&share.path)));
     object.insert("indexed".into(), json!(indexed));
     object.insert("scanned_at".into(), json!(scanned_at));
-    Ok(Json(body))
+    Ok(body)
+}
+
+/// Bytes per file kind for the listed children, so each folder can be given its dominant category.
+/// Only the kept children are asked about, so the result is bounded by `MAX_SPACE_ITEMS` times the
+/// number of kinds.
+fn fill_kinds(conn: &rusqlite::Connection, share_id: i64, skip: i64, low: &str, high: Option<&str>, kept: &mut [Child]) -> Result<(), ApiError> {
+    if kept.is_empty() {
+        return Ok(());
+    }
+    let range = if high.is_some() { "path >= ?2 AND path < ?4" } else { "path >= ?2" };
+    let marks = vec!["?"; kept.len()].join(", ");
+    let sql = format!(
+        "SELECT child, kind, sum(size)
+         FROM (SELECT CASE WHEN instr(rest, '/') > 0 THEN substr(rest, 1, instr(rest, '/') - 1) ELSE rest END AS child, kind, size
+               FROM (SELECT substr(path, ?3) AS rest, kind, size FROM file_index WHERE share_id = ?1 AND is_dir = 0 AND {range}))
+         WHERE child IN ({marks}) GROUP BY child, kind"
+    );
+    let mut params: Vec<rusqlite::types::Value> = vec![share_id.into(), low.to_string().into(), skip.into()];
+    if let Some(high) = high {
+        params.push(high.to_string().into());
+    }
+    params.extend(kept.iter().map(|c| rusqlite::types::Value::from(c.name.clone())));
+    let mut stmt = conn.prepare(&sql).map_err(db_err)?;
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(params), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+        .map_err(db_err)?;
+    let index: HashMap<String, usize> = kept.iter().enumerate().map(|(i, c)| (c.name.clone(), i)).collect();
+    for row in rows {
+        let (child, kind, bytes) = row.map_err(db_err)?;
+        if let Some(&i) = index.get(&child) {
+            kept[i].kinds.insert(kind, bytes);
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]

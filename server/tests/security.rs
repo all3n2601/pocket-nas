@@ -930,3 +930,27 @@ async fn new_feature_routes_follow_the_audit_role_table() {
     // The MCP endpoint itself is off by default (404) and, once on, takes only its own tokens (401).
     assert_eq!(anon.post(format!("{}/mcp", server.base)).json(&json!({})).send().await.unwrap().status(), 404);
 }
+
+/// The Space map is open to every signed-in account (one household pool of shares, like the rest of
+/// housekeeping) and to nobody else. It reads the index only, so a share's real path is never in an answer.
+#[tokio::test]
+async fn space_map_follows_the_audit_role_table() {
+    let (dir, server) = fresh().await;
+    std::fs::write(dir.path().join("share").join("a.txt"), b"hello").unwrap();
+    let bob = member(&server).await;
+    let anon = reqwest::Client::new();
+    let url = format!("{}/api/v1/housekeeping/space", server.base);
+
+    assert_eq!(anon.get(&url).query(&[("share_id", "1")]).send().await.unwrap().status(), 401);
+    for client in [&server.client, &bob] {
+        let response = client.get(&url).query(&[("share_id", "1")]).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        let text = response.text().await.unwrap();
+        assert!(!text.contains(dir.path().to_str().unwrap()), "the answer must not show where the share lives: {text}");
+    }
+    // A share that does not exist is 404 for a member too, and the share's folder is never read from the client's path.
+    let missing = bob.get(&url).query(&[("share_id", "7")]).send().await.unwrap();
+    assert_eq!(missing.status(), 404);
+    let escape = bob.get(&url).query(&[("share_id", "1"), ("path", "../data")]).send().await.unwrap();
+    assert_eq!(escape.status(), 400);
+}
