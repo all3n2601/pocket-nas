@@ -76,7 +76,7 @@ pub async fn browse(
         let full = item.path();
         entries.push((name, full.to_string_lossy().to_string()));
     }
-    entries.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
+    entries.sort_by_key(|a| a.0.to_ascii_lowercase());
     let json_entries: Vec<Value> = entries
         .into_iter()
         .take(500)

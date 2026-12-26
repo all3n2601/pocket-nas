@@ -4,7 +4,7 @@
 //! grounding, and preview -> approve -> execute -> undo action batches.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use axum::extract::{Path as AxumPath, State};
 use axum::http::HeaderMap;
@@ -27,7 +27,7 @@ const SETTING_SHARES: &str = "ai_allowed_shares";
 const SETTING_KEY_BINDING: &str = "ai_api_key_binding";
 const MAX_BATCH_OPS: usize = 200;
 
-fn load_or_create_secret(data_dir: &PathBuf) -> Result<[u8; 32], ApiError> {
+fn load_or_create_secret(data_dir: &Path) -> Result<[u8; 32], ApiError> {
     let path = data_dir.join(KEY_FILE);
     if let Ok(bytes) = fs::read(&path) {
         if bytes.len() == 32 {
@@ -94,7 +94,7 @@ fn xor_stream(data: &[u8], key: &[u8; 32], nonce: &[u8; 16]) -> Vec<u8> {
     out
 }
 
-fn encrypt_secret(data_dir: &PathBuf, plaintext: &str) -> Result<String, ApiError> {
+fn encrypt_secret(data_dir: &Path, plaintext: &str) -> Result<String, ApiError> {
     let key = load_or_create_secret(data_dir)?;
     let mut nonce = [0u8; 16];
     getrandom::getrandom(&mut nonce).map_err(|_| ApiError::internal())?;
@@ -105,7 +105,7 @@ fn encrypt_secret(data_dir: &PathBuf, plaintext: &str) -> Result<String, ApiErro
     Ok(hex::encode(combined))
 }
 
-fn decrypt_secret(data_dir: &PathBuf, encoded: &str) -> Option<String> {
+fn decrypt_secret(data_dir: &Path, encoded: &str) -> Option<String> {
     let key = load_or_create_secret(data_dir).ok()?;
     let raw = hex::decode(encoded).ok()?;
     if raw.len() < 16 {

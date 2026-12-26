@@ -38,7 +38,19 @@ fn fixture() -> Fixture {
     )
     .unwrap();
     conn.execute("INSERT INTO file_fts (rowid, name, body) VALUES (1, 'secret-name.txt', 'CONTENT-OF-A-PRIVATE-FILE')", []).unwrap();
-    db::insert_upload(&conn, &"a".repeat(32), 1, "", "x.bin", 10, "/tmp/x", "2026-01-01T00:00:00Z").unwrap();
+    db::insert_upload(
+        &conn,
+        &db::NewUpload {
+            id: &"a".repeat(32),
+            share_id: 1,
+            directory: "",
+            filename: "x.bin",
+            total_size: 10,
+            temp_path: "/tmp/x",
+            created_at: "2026-01-01T00:00:00Z",
+        },
+    )
+    .unwrap();
     Fixture { dir, db_path, conn }
 }
 

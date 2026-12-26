@@ -22,6 +22,10 @@ mod embedded {
 
 #[cfg(not(web_dist_embed))]
 mod embedded {
+    // Without web/dist nothing is embedded, but the dependency stays declared. Name it so the
+    // `unused_dependencies` lint does not fire on a checkout where the web UI is not built.
+    use rust_embed as _;
+
     pub fn get(_path: &str) -> Option<Vec<u8>> {
         None
     }

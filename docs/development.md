@@ -124,8 +124,9 @@ Use a test account and a throwaway share. Do not point a development build at di
 | Web unit tests | `cd web && npm test` | Vitest and Testing Library |
 | Web end-to-end | `cd web && npm run test:e2e` | Builds the UI and server, then drives a real server with Playwright. Writes screenshots to `web/test-results/screens` |
 | App | `cd client && flutter analyze && flutter test` | `analyze` must be clean |
+| API contract | `node scripts/check-api-docs.mjs` | Fails when a route registered in `server/src` is missing from `API.md`. No install needed |
 
-The same unit-level checks run on every pull request in [GitHub Actions](../.github/workflows/ci.yml): `cargo test`, `npm run build`, `npm test`, `flutter analyze` and `flutter test`. End-to-end tests are not part of CI, so run them yourself when you change what users see.
+The same unit-level checks run on every pull request in [GitHub Actions](../.github/workflows/ci.yml): `cargo clippy -- -D warnings`, `cargo test`, `npm run build`, `npm test`, `flutter analyze`, `flutter test`, the API.md route check and the Playwright end-to-end suite (an `e2e` job that uploads `web/test-results` when it fails). Run `npm run test:e2e` yourself when you change what users see.
 
 Tests must never write to real media disks. Use `tempfile` in Rust and temporary folders in the other suites.
 
@@ -133,7 +134,7 @@ Tests must never write to real media disks. Use `tempfile` in Rust and temporary
 
 ### Add or change an API route
 
-1. Update [`API.md`](../API.md) first: path, request, response, status codes.
+1. Update [`API.md`](../API.md) first: path, request, response, status codes. `node scripts/check-api-docs.mjs` (also run in CI) fails if a route or method is missing there.
 2. Add the handler in the matching module under `server/src` and register the route in `server/src/lib.rs`.
 3. Return errors with `ApiError` from `server/src/error.rs`. Resolve client paths with the helpers in `server/src/paths.rs`.
 4. Add a test in `server/tests/api.rs`.

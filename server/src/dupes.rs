@@ -386,8 +386,7 @@ mod tests {
 
     /// The groups a scan found, as sorted lists of paths.
     fn groups(f: &Fixture) -> Vec<Vec<String>> {
-        let report = tokio_free_report(&f.state);
-        report
+        tokio_free_report(&f.state)
     }
 
     fn tokio_free_report(state: &AppState) -> Vec<Vec<String>> {

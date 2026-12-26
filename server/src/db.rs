@@ -905,20 +905,30 @@ pub fn backup_settings(conn: &Connection) -> Result<(Option<i64>, Option<String>
     Ok((share_id, folder))
 }
 
-pub fn insert_upload(
-    conn: &Connection,
-    id: &str,
-    share_id: i64,
-    directory: &str,
-    filename: &str,
-    total_size: i64,
-    temp_path: &str,
-    created_at: &str,
-) -> Result<(), ApiError> {
+/// The columns of a new resumable upload row.
+pub struct NewUpload<'a> {
+    pub id: &'a str,
+    pub share_id: i64,
+    pub directory: &'a str,
+    pub filename: &'a str,
+    pub total_size: i64,
+    pub temp_path: &'a str,
+    pub created_at: &'a str,
+}
+
+pub fn insert_upload(conn: &Connection, upload: &NewUpload<'_>) -> Result<(), ApiError> {
     conn.execute(
         "INSERT INTO uploads (id, share_id, directory, filename, total_size, received, temp_path, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
-        params![id, share_id, directory, filename, total_size, temp_path, created_at],
+        params![
+            upload.id,
+            upload.share_id,
+            upload.directory,
+            upload.filename,
+            upload.total_size,
+            upload.temp_path,
+            upload.created_at
+        ],
     )
     .map_err(db_err)?;
     Ok(())
@@ -979,32 +989,34 @@ pub enum AssetInsert {
     Duplicate,
 }
 
-pub fn insert_asset(
-    conn: &Connection,
-    device_id: &str,
-    device_name: &str,
-    asset_id: &str,
-    filename: &str,
-    size: i64,
-    taken_at: &str,
-    relative_path: &str,
-    share_id: i64,
-    created_at: &str,
-) -> Result<AssetInsert, ApiError> {
+/// The columns of a new phone-backup asset row.
+pub struct NewAsset<'a> {
+    pub device_id: &'a str,
+    pub device_name: &'a str,
+    pub asset_id: &'a str,
+    pub filename: &'a str,
+    pub size: i64,
+    pub taken_at: &'a str,
+    pub relative_path: &'a str,
+    pub share_id: i64,
+    pub created_at: &'a str,
+}
+
+pub fn insert_asset(conn: &Connection, asset: &NewAsset<'_>) -> Result<AssetInsert, ApiError> {
     match conn.execute(
         "INSERT INTO backup_assets (
             device_id, device_name, asset_id, filename, size, taken_at, relative_path, share_id, created_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
-            device_id,
-            device_name,
-            asset_id,
-            filename,
-            size,
-            taken_at,
-            relative_path,
-            share_id,
-            created_at
+            asset.device_id,
+            asset.device_name,
+            asset.asset_id,
+            asset.filename,
+            asset.size,
+            asset.taken_at,
+            asset.relative_path,
+            asset.share_id,
+            asset.created_at
         ],
     ) {
         Ok(_) => Ok(AssetInsert::Created),

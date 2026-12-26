@@ -965,7 +965,7 @@ fn estimate(
     let rate = speed
         .or_else(|| {
             let secs = elapsed.as_secs_f64();
-            (secs > 0.0).then(|| out_us as f64 / 1_000_000.0 / secs)
+            (secs > 0.0).then_some(out_us as f64 / 1_000_000.0 / secs)
         })
         .filter(|rate| *rate > 0.0);
     (Some(percent), rate.map(|rate| (remaining / rate).ceil() as u64))
@@ -1608,7 +1608,9 @@ Input #0, matroska,webm, from 'clip.mkv':
         // Cancelling a running job frees its slot for the queued one.
         assert!(matches!(rt.cancel(running_key), CancelOutcome::Cancelled));
         wait_until("queued job to start", || is_running(queued)).await;
-        assert_eq!(fake.runs(), 3);
+        // The job is marked running just before its ffmpeg process is spawned and logs its run,
+        // so wait for the third run to show up rather than reading the count straight away.
+        wait_until("the third ffmpeg to start", || fake.runs() == 3).await;
         for (key, _) in &jobs {
             if key != running_key {
                 assert!(matches!(rt.cancel(key), CancelOutcome::Cancelled), "{key}");

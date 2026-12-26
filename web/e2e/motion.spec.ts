@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { settled } from "./helpers";
 
 test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
@@ -7,7 +8,7 @@ test.describe("reduced motion", () => {
     test(`${route}: entrance elements are visible and nothing loops forever`, async ({ page }) => {
       await page.goto(route);
       await page.locator("main.frame-main").waitFor();
-      await page.waitForTimeout(500);
+      await settled(page);
       const result = await page.evaluate(() => {
         const hidden = [...document.querySelectorAll(".reveal, .page-enter")].filter(
           (el) => getComputedStyle(el).opacity !== "1",
@@ -30,15 +31,14 @@ test.describe("with motion", () => {
     await arc.waitFor();
     const read = () => arc.evaluate((el) => parseFloat(getComputedStyle(el).strokeDashoffset));
     const early = await read();
-    await page.waitForTimeout(1400);
-    const settled = await read();
-    expect(settled).toBeLessThan(early);
+    // The arc keeps moving towards its value; poll instead of sleeping for a fixed time.
+    await expect.poll(read, { timeout: 10_000 }).toBeLessThan(early);
   });
 
   test("pages do not stay transparent while animating in", async ({ page }) => {
     await page.goto("/files");
     await page.locator(".fcard").first().waitFor();
-    await page.waitForTimeout(1500);
+    await settled(page);
     const hidden = await page.evaluate(
       () => [...document.querySelectorAll(".reveal, .page-enter")].filter((el) => getComputedStyle(el).opacity !== "1").length,
     );
@@ -49,10 +49,9 @@ test.describe("with motion", () => {
     await page.goto("/home");
     const tile = page.locator(".home-tile").first();
     await tile.waitFor();
-    await page.waitForTimeout(1200);
+    await settled(page);
     await tile.hover();
-    await page.waitForTimeout(500);
-    expect(await tile.evaluate((el) => getComputedStyle(el).transform)).not.toBe("none");
+    await expect.poll(() => tile.evaluate((el) => getComputedStyle(el).transform), { timeout: 10_000 }).not.toBe("none");
   });
 
   test("keyboard focus is visible on a ghost button", async ({ page }) => {
