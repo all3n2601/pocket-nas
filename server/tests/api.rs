@@ -1927,7 +1927,7 @@ async fn conversion_runs_in_the_background_and_is_served_only_when_complete() {
     let percents: Vec<u64> = seen.iter().filter_map(|s| s["percent"].as_u64()).collect();
     assert!(percents.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
     assert!(
-        seen.iter().any(|s| s["state"] == "converting" && s["percent"].as_u64().map_or(false, |p| p > 0 && p < 100)),
+        seen.iter().any(|s| s["state"] == "converting" && s["percent"].as_u64().is_some_and(|p| p > 0 && p < 100)),
         "never saw real progress: {seen:?}"
     );
     assert!(
@@ -1938,7 +1938,7 @@ async fn conversion_runs_in_the_background_and_is_served_only_when_complete() {
         assert!(status["error"].is_null(), "{status}");
         if status["state"] == "converting" {
             // `null` is fine until the first progress line arrives.
-            assert!(status["percent"].as_u64().map_or(true, |p| p <= 99));
+            assert!(status["percent"].as_u64().is_none_or(|p| p <= 99));
         }
     }
     let ready = seen.last().unwrap();
@@ -2003,7 +2003,7 @@ async fn a_conversion_can_be_cancelled_and_started_again() {
 
     let started = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
     assert_eq!(started.status(), 202);
-    poll_status(&server, "clip.mkv", |s| s["state"] == "converting" && s["percent"].as_u64().map_or(false, |p| p > 0)).await;
+    poll_status(&server, "clip.mkv", |s| s["state"] == "converting" && s["percent"].as_u64().is_some_and(|p| p > 0)).await;
     assert_eq!(parts(), 1);
 
     let cancel = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
@@ -3398,7 +3398,7 @@ async fn system_health_and_connect_info() {
 
     let connect = get_json(&server, "/api/v1/system/connect").await;
     assert!(connect["primary_url"].as_str().unwrap().starts_with("http://"));
-    assert!(connect["urls"].as_array().unwrap().len() >= 1);
+    assert!(!connect["urls"].as_array().unwrap().is_empty());
 
     let healthz = reqwest::get(format!("{}/healthz", server.base)).await.unwrap();
     assert_eq!(healthz.status(), 200);

@@ -25,6 +25,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server
+      - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
 
   web:

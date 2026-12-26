@@ -226,7 +226,7 @@ pub fn list_backups(dir: &Path) -> Vec<(PathBuf, DateTime<Utc>)> {
             entry.file_type().ok()?.is_file().then(|| (entry.path(), at))
         })
         .collect();
-    found.sort_by(|a, b| b.1.cmp(&a.1));
+    found.sort_by_key(|a| std::cmp::Reverse(a.1));
     found
 }
 

@@ -277,8 +277,19 @@ mod tests {
     }
 
     fn add_row(f: &Fixture, id: &str, created: DateTime<Utc>, temp: &Path) {
-        db::insert_upload(&f.conn, id, 1, "", "a.bin", 100, &temp.to_string_lossy(), &created.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
-            .unwrap();
+        db::insert_upload(
+            &f.conn,
+            &db::NewUpload {
+                id,
+                share_id: 1,
+                directory: "",
+                filename: "a.bin",
+                total_size: 100,
+                temp_path: &temp.to_string_lossy(),
+                created_at: &created.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            },
+        )
+        .unwrap();
     }
 
     fn rows(f: &Fixture) -> i64 {

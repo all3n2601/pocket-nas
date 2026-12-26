@@ -223,14 +223,7 @@ pub fn resolve_in_share(share_root: &Path, rel: &str, must_exist: bool) -> Resul
         return Err(ApiError::not_found("not found"));
     }
 
-    if idx == parts.len() {
-        if let Ok(canon) = dunce::canonicalize(&absolute) {
-            if !is_inside(&root, &canon) {
-                return Err(ApiError::escape());
-            }
-            absolute = canon;
-        }
-    } else if absolute.exists() {
+    if idx == parts.len() || absolute.exists() {
         if let Ok(canon) = dunce::canonicalize(&absolute) {
             if !is_inside(&root, &canon) {
                 return Err(ApiError::escape());

@@ -66,13 +66,15 @@ pub async fn create_upload(
     state.with_conn(|conn| {
         db::insert_upload(
             conn,
-            &id,
-            share.id,
-            &dir.relative,
-            &filename,
-            body.total_size as i64,
-            &temp_path.to_string_lossy(),
-            &db::now_rfc3339(),
+            &db::NewUpload {
+                id: &id,
+                share_id: share.id,
+                directory: &dir.relative,
+                filename: &filename,
+                total_size: body.total_size as i64,
+                temp_path: &temp_path.to_string_lossy(),
+                created_at: &db::now_rfc3339(),
+            },
         )
     })?;
     Ok((

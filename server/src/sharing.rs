@@ -28,7 +28,7 @@ fn link_password<'a>(headers: &'a HeaderMap, query: &'a LinkAccessQuery) -> Opti
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .or_else(|| query.password.as_deref())
+        .or(query.password.as_deref())
 }
 
 pub(crate) fn require_admin(state: &AppState, user_id: i64) -> Result<(), ApiError> {
@@ -190,6 +190,9 @@ pub async fn delete_link(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// A `share_links` row: share id, path, mode, password hash, expiry.
+type LinkRow = (i64, String, String, Option<String>, Option<String>);
+
 /// Finds a live link and checks its password. Guessing a link password is rate limited per link
 /// and per client address with the same limiter as sign-in (5 wrong guesses lock the link for
 /// 15 minutes, 20 from one address lock that address), and the slow hash runs off the async
@@ -201,7 +204,7 @@ async fn load_valid_link(
     ip: &str,
 ) -> Result<(i64, String, String, db::ShareRecord), ApiError> {
     let (share_id, path, mode, pw_hash) = state.with_conn(|conn| {
-        let row: Option<(i64, String, String, Option<String>, Option<String>)> = conn
+        let row: Option<LinkRow> = conn
             .query_row(
                 "SELECT share_id, path, mode, password_hash, expires_at FROM share_links WHERE token = ?1",
                 params![token],
