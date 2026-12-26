@@ -18,14 +18,42 @@ use crate::{auth, db, paths, trash, AppState};
 
 const MAX_ZIP_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB safety cap
 const MAX_ZIP_FILES: usize = 5000;
-/// A zip is built in memory (up to 1 GiB), so only a few are built at once.
-const MAX_ZIP_BUILDS: usize = 2;
-static ZIP_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(MAX_ZIP_BUILDS);
+/// A zip is built in memory (up to 1 GiB) and held until it is sent, so only a few exist at once.
+/// The permit is owned by the build and then by the response body, so it is released when the
+/// last byte is sent or the client goes away, not when the handler returns.
+pub(crate) const MAX_ZIP_BUILDS: usize = 2;
 
-fn zip_slot() -> Result<tokio::sync::SemaphorePermit<'static>, ApiError> {
-    ZIP_SLOTS
-        .try_acquire()
+fn zip_slot(state: &AppState) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
+    state
+        .zip_slots
+        .clone()
+        .try_acquire_owned()
         .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "too many downloads in progress, try again shortly"))
+}
+
+/// The finished archive, which keeps its slot until it is dropped.
+struct HeldBytes {
+    data: std::io::Cursor<Vec<u8>>,
+    _slot: tokio::sync::OwnedSemaphorePermit,
+}
+
+impl tokio::io::AsyncRead for HeldBytes {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.data).poll_read(cx, buf)
+    }
+}
+
+/// Builds the archive on a blocking thread, holding a slot the whole time (even if the request is
+/// cancelled), and returns it bundled with that slot.
+async fn build_zip_held(state: &AppState, targets: Vec<(String, PathBuf)>) -> Result<(Vec<u8>, tokio::sync::OwnedSemaphorePermit), ApiError> {
+    let slot = zip_slot(state)?;
+    tokio::task::spawn_blocking(move || build_zip(&targets).map(|bytes| (bytes, slot)))
+        .await
+        .map_err(|_| ApiError::internal())?
 }
 
 fn share_and_root(state: &AppState, share_id: i64, write: bool) -> Result<(db::ShareRecord, PathBuf), ApiError> {
@@ -258,11 +286,8 @@ pub async fn zip_get(
     } else {
         format!("{}.zip", sanitize_zip_name(resolved.relative.rsplit('/').next().unwrap_or("archive")))
     };
-    let _slot = zip_slot()?;
-    let bytes = tokio::task::spawn_blocking(move || build_zip(&[(resolved.relative, resolved.absolute)]))
-        .await
-        .map_err(|_| ApiError::internal())??;
-    Ok(zip_response(&archive_name, bytes))
+    let (bytes, slot) = build_zip_held(&state, vec![(resolved.relative, resolved.absolute)]).await?;
+    Ok(zip_response(&archive_name, bytes, slot))
 }
 
 pub async fn zip_post(
@@ -288,11 +313,8 @@ pub async fn zip_post(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| sanitize_zip_name(&share.name));
     let archive_name = format!("{base}.zip");
-    let _slot = zip_slot()?;
-    let bytes = tokio::task::spawn_blocking(move || build_zip(&targets))
-        .await
-        .map_err(|_| ApiError::internal())??;
-    Ok(zip_response(&archive_name, bytes))
+    let (bytes, slot) = build_zip_held(&state, targets).await?;
+    Ok(zip_response(&archive_name, bytes, slot))
 }
 
 fn sanitize_zip_name(raw: &str) -> String {
@@ -308,15 +330,17 @@ fn sanitize_zip_name(raw: &str) -> String {
     }
 }
 
-fn zip_response(filename: &str, bytes: Vec<u8>) -> Response {
+fn zip_response(filename: &str, bytes: Vec<u8>, slot: tokio::sync::OwnedSemaphorePermit) -> Response {
+    let length = bytes.len().to_string();
+    let held = HeldBytes { data: std::io::Cursor::new(bytes), _slot: slot };
     (
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "application/zip".to_string()),
             (header::CONTENT_DISPOSITION, paths::content_disposition(filename)),
-            (header::CONTENT_LENGTH, bytes.len().to_string()),
+            (header::CONTENT_LENGTH, length),
         ],
-        Body::from(bytes),
+        Body::from_stream(tokio_util::io::ReaderStream::new(held)),
     )
         .into_response()
 }
@@ -481,5 +505,21 @@ mod tests {
             assert!(!out.contains('\\') && !out.contains(':') && !out.starts_with('/'), "{name} -> {out}");
             assert!(out.split('/').all(|seg| seg != ".." && seg != "." && !seg.is_empty()), "{name} -> {out}");
         }
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_few_archives_are_built_at_once_and_a_dropped_one_frees_its_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::new_state(dir.path().join("data"));
+        let held: Vec<_> = (0..MAX_ZIP_BUILDS).map(|_| zip_slot(&state).unwrap()).collect();
+        let refused = zip_slot(&state).unwrap_err();
+        assert_eq!(refused.status, StatusCode::SERVICE_UNAVAILABLE);
+        drop(held);
+        assert!(zip_slot(&state).is_ok());
     }
 }
