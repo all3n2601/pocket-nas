@@ -30,8 +30,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Remote access: Connect page and wizard, Tailscale guide, Cloudflare Tunnel guide and a one-click Cloudflare quick tunnel.
 - Animated launch intro on the web and in the app, and a desktop layout for the Mac app.
 - Static marketing site in `site/`.
+- Tray icon (Windows) and menu bar icon (macOS) with the address, Open Pocket NAS, Copy address, Open data folder, Start when I sign in and Quit. Turn it off with `--no-tray` or `POCKET_NAS_TRAY=0`. Linux is unchanged.
+- Starting a second server on the same data folder is refused; with the icon it opens the running one.
+- `--data-dir` and `--bind` flags, the same as `POCKET_NAS_DATA_DIR` and `POCKET_NAS_BIND`.
 - Project documentation: contributing guide, code of conduct, security policy, support guide, issue and pull request templates, CI workflow and development guide.
 
 ### Changed
+
+- Fresh Windows and macOS installs keep their data in `%APPDATA%\PocketNAS` or `~/Library/Application Support/PocketNAS` instead of a `data` folder next to the program. Installs that already have `data/hearth.db` next to the program, and `POCKET_NAS_DATA_DIR`, are not affected.
+- On Windows the server now also shuts down cleanly when the console window is closed or you sign out.
 
 - Renamed the project from Hearth to Pocket NAS. Old `HEARTH_*` and `NAS_*` environment variables, the `hearth.db` file name and the `.hearth-trash` folder keep working.

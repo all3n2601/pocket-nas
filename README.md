@@ -169,15 +169,37 @@ Set `POCKET_NAS_PUBLIC_URL` to the address you share (for example `https://nas.e
 
 Please do not forward a port on your router. It puts the login page on the open internet for every scanner to find. Use one of the options above instead.
 
+## Tray icon
+
+On Windows and macOS the server shows a small icon in the notification area (Windows) or the menu bar (macOS), so you can see that Pocket NAS is running without a terminal window. Click it for:
+
+- **Running on ...** shows the address of this computer on your home network.
+- **Open Pocket NAS** opens the web UI in your browser.
+- **Copy address** copies the address from the Connect page, for example `http://192.168.1.20:8787`. It copies the address only, never a password or login.
+- **Open data folder** shows where the database and the log are kept.
+- **Start when I sign in** starts Pocket NAS when you sign in to your computer. Untick it to undo. It only changes your own account and needs no administrator rights: a `Run` entry on Windows, a LaunchAgent file in `~/Library/LaunchAgents` on macOS (macOS may show a "background item added" notice).
+- **Quit Pocket NAS** stops the server cleanly.
+
+The icon adds nothing to the network: it talks to the same server and opens no new port. Linux has no icon and runs as before.
+
+Turn it off with `--no-tray` or `POCKET_NAS_TRAY=0`. If you start the server over `ssh` the icon is skipped on its own; `POCKET_NAS_TRAY=1` tries anyway. If no desktop is available, the server logs a warning and keeps serving without an icon.
+
+**Where the data and logs are.** A fresh install on Windows keeps its data in `%APPDATA%\PocketNAS`, and on macOS in `~/Library/Application Support/PocketNAS`, because the folder next to the program is often read-only. An install that already has `data/hearth.db` next to the program keeps using it, and `POCKET_NAS_DATA_DIR` always wins. When you double-click the program on Windows, the console window closes once the icon is up and the log goes to `pocket-nas.log` in the data folder (the old log is kept as `pocket-nas.log.old`). Started from a terminal, it logs to the terminal as before. On macOS, "Start when I sign in" also writes the log to `pocket-nas.log`.
+
+**One server per data folder.** Starting a second copy against the same data folder does not start a second server. With the icon, it opens the running one in your browser. Without it, it prints a message and exits.
+
 ## Settings
 
 | Variable | What it does | Default |
 |---|---|---|
 | `POCKET_NAS_BIND` | Address the server listens on | `0.0.0.0:8787` |
-| `POCKET_NAS_DATA_DIR` | Where the database is kept | `data` next to the install |
+| `POCKET_NAS_DATA_DIR` | Where the database is kept | `data` next to the install, or on a fresh Windows or macOS install the per-user folder (see [Tray icon](#tray-icon)) |
 | `POCKET_NAS_TRUST_PROXY` | Set to `1` behind a trusted proxy | off |
 | `POCKET_NAS_PUBLIC_URL` | Public address shown on the Connect page, for example `https://nas.example.com`. Also set `POCKET_NAS_TRUST_PROXY=1` so sessions get the `Secure` cookie flag when your proxy sends `X-Forwarded-Proto: https` | not set |
+| `POCKET_NAS_TRAY` | `0` turns the tray or menu bar icon off. `1` shows it even when the session looks remote. Windows and macOS only | on |
 | `POCKET_NAS_FFMPEG` | Path to the optional `ffmpeg` binary used to convert videos | `ffmpeg` on `PATH` |
+
+Flags: `--no-tray` turns the icon off. `--data-dir <folder>` and `--bind <address>` do the same as `POCKET_NAS_DATA_DIR` and `POCKET_NAS_BIND` and win over them. "Start when I sign in" uses them to remember your data folder and address.
 
 Video conversion is optional: if neither `POCKET_NAS_FFMPEG` nor `ffmpeg` on `PATH` is found, playback of MKV, AVI and HEVC stays download-only.
 
