@@ -28,6 +28,7 @@ const TOOLS: { href: string; label: string; icon: IconName }[] = [
   { href: "/assistant", label: "Assistant", icon: "sparkles" },
   { href: "/connect", label: "Connect", icon: "link" },
   { href: "/housekeeping", label: "Tidy up", icon: "disk" },
+  { href: "/space", label: "Space map", icon: "bubbles" },
   { href: "/trash", label: "Trash", icon: "trash" },
   { href: "/system", label: "System", icon: "shield" },
 ];
@@ -36,7 +37,7 @@ export function AppShell({ children, shares, activeShareId, onSelectShare, curre
   const { theme, onToggleTheme, username } = useShell();
   // Trash and search are reached from Files, so Files stays highlighted there.
   const raw = currentPath.split("?")[0] ?? "/home";
-  const path = raw === "/trash" || raw === "/search" || raw === "/housekeeping" || raw === "/favorites" ? "/files" : raw;
+  const path = raw === "/trash" || raw === "/search" || raw === "/housekeeping" || raw === "/space" || raw === "/favorites" ? "/files" : raw;
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {

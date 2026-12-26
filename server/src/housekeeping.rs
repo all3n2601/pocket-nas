@@ -3,14 +3,14 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::{db_err, ApiError, AppJson};
-use crate::{auth, paths, trash, AppState};
+use crate::{auth, db, index, paths, trash, AppState};
 
 pub const OS_JUNK: &str = "os-junk";
 pub const TEMP: &str = "temp";
@@ -96,6 +96,165 @@ pub async fn summary(State(state): State<AppState>, headers: HeaderMap) -> Resul
             .collect::<Vec<_>>();
         Ok(json!({ "files": files, "bytes": bytes, "by_kind": by_kind, "shares": shares }))
     })?;
+    Ok(Json(body))
+}
+
+// ---- Space map: where the space goes, one folder at a time ----
+
+/// Most children listed by one `space` call; the long tail is folded into `other`.
+const MAX_SPACE_ITEMS: usize = 200;
+
+#[derive(Debug, Deserialize)]
+pub struct SpaceQuery {
+    share_id: Option<i64>,
+    path: Option<String>,
+}
+
+/// One immediate child of the folder being looked at, with everything below it added up.
+struct Child {
+    name: String,
+    path: String,
+    is_dir: bool,
+    modified_at: String,
+    bytes: i64,
+    files: i64,
+    /// Bytes per file kind below this folder (a file counts only itself).
+    kinds: HashMap<String, i64>,
+}
+
+impl Child {
+    /// A file's own kind, or the kind holding the most bytes in a folder. Ties go to the
+    /// alphabetically first kind so the answer never flips between calls.
+    fn category(&self) -> &str {
+        self.kinds
+            .iter()
+            .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+            .map_or("other", |(kind, _)| kind.as_str())
+    }
+
+    fn to_json(&self) -> Value {
+        json!({
+            "name": self.name, "path": self.path, "is_dir": self.is_dir, "size": self.bytes, "files": self.files,
+            "category": self.category(), "modified_at": self.modified_at,
+        })
+    }
+}
+
+/// The exclusive upper bound for every path below `prefix/`: `/` is followed by `0` in byte order.
+fn below(prefix: &str) -> (String, String) {
+    (format!("{prefix}/"), format!("{prefix}0"))
+}
+
+/// True when the share folder holds anything besides the reserved trash folder.
+fn has_files_on_disk(root: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(root) else { return false };
+    entries.flatten().any(|entry| entry.file_name() != paths::TRASH_DIR)
+}
+
+pub async fn space(State(state): State<AppState>, headers: HeaderMap, Query(query): Query<SpaceQuery>) -> Result<Json<Value>, ApiError> {
+    auth::require(&state, &headers)?;
+    let share_id = query.share_id.ok_or_else(|| ApiError::bad("share_id is required"))?;
+    let parts = paths::normalize_relative(query.path.as_deref().unwrap_or(""))?;
+    let folder = parts.join("/");
+    let parent = (!parts.is_empty()).then(|| parts[..parts.len() - 1].join("/"));
+
+    let share = state.with_conn(|conn| db::get_share(conn, share_id)?.ok_or_else(|| ApiError::not_found("share not found")))?;
+    let online = Path::new(&share.path).is_dir();
+    let scanned_at = index::status(&state)?.scanned_at;
+
+    let mut body = state.with_conn(|conn| {
+        if !folder.is_empty() {
+            let is_dir: Option<i64> = conn
+                .query_row("SELECT is_dir FROM file_index WHERE share_id = ?1 AND path = ?2", rusqlite::params![share_id, folder], |r| r.get(0))
+                .map(Some)
+                .or_else(|err| if matches!(err, rusqlite::Error::QueryReturnedNoRows) { Ok(None) } else { Err(err) })
+                .map_err(db_err)?;
+            match is_dir {
+                None => return Err(ApiError::not_found("not found")),
+                Some(0) => return Err(ApiError::bad("not a folder")),
+                Some(_) => {}
+            }
+        }
+        let has_rows: bool = conn
+            .query_row("SELECT EXISTS (SELECT 1 FROM file_index WHERE share_id = ?1)", [share_id], |r| r.get(0))
+            .map_err(db_err)?;
+
+        let sql = if folder.is_empty() {
+            "SELECT path, name, is_dir, size, modified_at, kind FROM file_index WHERE share_id = ?1"
+        } else {
+            "SELECT path, name, is_dir, size, modified_at, kind FROM file_index WHERE share_id = ?1 AND path >= ?2 AND path < ?3"
+        };
+        let mut stmt = conn.prepare(sql).map_err(db_err)?;
+        let map = |r: &rusqlite::Row<'_>| -> rusqlite::Result<(String, String, bool, i64, String, String)> {
+            Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0, r.get(3)?, r.get(4)?, r.get(5)?))
+        };
+        let rows = if folder.is_empty() {
+            stmt.query_map([share_id], map)
+        } else {
+            let (low, high) = below(&folder);
+            stmt.query_map(rusqlite::params![share_id, low, high], map)
+        }
+        .map_err(db_err)?;
+
+        let skip = if folder.is_empty() { 0 } else { folder.len() + 1 };
+        let mut children: HashMap<String, Child> = HashMap::new();
+        for row in rows {
+            let (path, name, is_dir, size, modified_at, kind) = row.map_err(db_err)?;
+            let Some(rest) = path.get(skip..) else { continue };
+            let (first, direct) = match rest.split_once('/') {
+                Some((first, _)) => (first, false),
+                None => (rest, true),
+            };
+            let child = children.entry(first.to_string()).or_insert_with(|| Child {
+                name: first.to_string(),
+                path: if folder.is_empty() { first.to_string() } else { format!("{folder}/{first}") },
+                // A folder row may sort after its contents; anything seen only below it is a folder.
+                is_dir: !direct || is_dir,
+                modified_at: String::new(),
+                bytes: 0,
+                files: 0,
+                kinds: HashMap::new(),
+            });
+            if direct {
+                child.is_dir = is_dir;
+                child.modified_at = modified_at;
+                debug_assert_eq!(child.name, name);
+            }
+            if !is_dir {
+                child.bytes += size;
+                child.files += 1;
+                *child.kinds.entry(kind).or_insert(0) += size;
+            }
+        }
+
+        let total_bytes: i64 = children.values().map(|c| c.bytes).sum();
+        let total_files: i64 = children.values().map(|c| c.files).sum();
+        let mut sorted: Vec<Child> = children.into_values().collect();
+        sorted.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.name.cmp(&b.name)));
+        let tail = sorted.split_off(sorted.len().min(MAX_SPACE_ITEMS));
+        let other = json!({ "items": tail.len(), "bytes": tail.iter().map(|c| c.bytes).sum::<i64>(), "files": tail.iter().map(|c| c.files).sum::<i64>() });
+        Ok(json!({
+            "total_bytes": total_bytes, "total_files": total_files,
+            "items": sorted.iter().map(Child::to_json).collect::<Vec<_>>(),
+            "truncated": !tail.is_empty(), "other": other,
+            "has_rows": has_rows,
+        }))
+    })?;
+
+    let has_rows = body["has_rows"].as_bool().unwrap_or(false);
+    let object = body.as_object_mut().ok_or_else(ApiError::internal)?;
+    object.remove("has_rows");
+    object.insert("share_id".into(), json!(share.id));
+    object.insert("share_name".into(), json!(share.name));
+    object.insert("path".into(), json!(folder));
+    object.insert("parent".into(), json!(parent));
+    object.insert("read_only".into(), json!(!share.writable));
+    object.insert("online".into(), json!(online));
+    // A share added after the last scan has no rows yet even though the index has been through
+    // a pass, so "scanned" only counts when the folder is genuinely empty on disk.
+    let indexed = has_rows || (scanned_at.is_some() && !has_files_on_disk(Path::new(&share.path)));
+    object.insert("indexed".into(), json!(indexed));
+    object.insert("scanned_at".into(), json!(scanned_at));
     Ok(Json(body))
 }
 
@@ -218,6 +377,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn files_on_disk_ignore_the_trash_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!has_files_on_disk(dir.path()));
+        std::fs::create_dir(dir.path().join(paths::TRASH_DIR)).unwrap();
+        assert!(!has_files_on_disk(dir.path()));
+        std::fs::write(dir.path().join("a.txt"), "x").unwrap();
+        assert!(has_files_on_disk(dir.path()));
+        assert!(!has_files_on_disk(&dir.path().join("missing")));
+    }
+
+    #[test]
     fn operating_system_clutter() {
         for name in [".DS_Store", "Thumbs.db", "thumbs.db", "desktop.ini", "Desktop.INI", "._photo.jpg"] {
             assert_eq!(junk_group(name, false, 10), Some(OS_JUNK), "{name}");
@@ -247,5 +417,37 @@ mod tests {
             assert_eq!(junk_group(name, false, 10), None, "{name}");
         }
         assert_eq!(junk_group("Docs", true, 0), None, "folders are judged by the index");
+    }
+
+    fn child(kinds: &[(&str, i64)]) -> Child {
+        Child {
+            name: "x".into(),
+            path: "x".into(),
+            is_dir: true,
+            modified_at: String::new(),
+            bytes: kinds.iter().map(|k| k.1).sum(),
+            files: kinds.len() as i64,
+            kinds: kinds.iter().map(|(k, n)| (k.to_string(), *n)).collect(),
+        }
+    }
+
+    #[test]
+    fn a_folders_category_is_the_kind_with_the_most_bytes() {
+        assert_eq!(child(&[("image", 10), ("video", 500), ("doc", 20)]).category(), "video");
+        assert_eq!(child(&[("image", 10)]).category(), "image");
+        assert_eq!(child(&[]).category(), "other", "an empty folder has no dominant kind");
+        assert_eq!(child(&[("video", 5), ("audio", 5), ("doc", 5)]).category(), "audio", "ties go to the first name, always");
+    }
+
+    #[test]
+    fn everything_below_a_folder_sits_between_its_two_bounds() {
+        let (low, high) = below("Photos");
+        assert_eq!((low.as_str(), high.as_str()), ("Photos/", "Photos0"));
+        for inside in ["Photos/a", "Photos/2019/b.jpg"] {
+            assert!(inside >= low.as_str() && inside < high.as_str(), "{inside}");
+        }
+        for outside in ["Photos", "Photos 2/a", "Photos-old/a", "Photos0/a", "Photosx/a"] {
+            assert!(!(outside >= low.as_str() && outside < high.as_str()), "{outside}");
+        }
     }
 }

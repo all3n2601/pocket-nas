@@ -381,3 +381,33 @@ export interface FileVersion {
   note: string;
   created_at: string;
 }
+
+export type SpaceCategory = "image" | "video" | "audio" | "doc" | "sheet" | "archive" | "code" | "other";
+
+export interface SpaceItem {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  /** Files inside a folder at any depth; `1` for a file. */
+  files: number;
+  category: SpaceCategory;
+  modified_at: string;
+}
+
+export interface SpaceFolder {
+  share_id: number;
+  share_name: string;
+  path: string;
+  /** `null` at the share root, `""` for a top-level folder. */
+  parent: string | null;
+  total_bytes: number;
+  total_files: number;
+  items: SpaceItem[];
+  truncated: boolean;
+  other: { items: number; bytes: number; files: number };
+  read_only: boolean;
+  online: boolean;
+  indexed: boolean;
+  scanned_at: string | null;
+}

@@ -1,0 +1,18 @@
+# Code owners are asked to review pull requests that touch these paths.
+# Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+*                       @all3n2601
+
+# The shared contract. Changes here must stay in step with server, web and app.
+/API.md                 @all3n2601
+
+# Security-sensitive code
+/server/src/paths.rs    @all3n2601
+/server/src/auth.rs     @all3n2601
+/server/src/sessions.rs @all3n2601
+/server/src/ratelimit.rs @all3n2601
+/SECURITY.md            @all3n2601
+
+# Project health files and automation
+/.github/               @all3n2601
+/RELEASING.md           @all3n2601

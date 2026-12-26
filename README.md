@@ -2,6 +2,13 @@
   <img src="docs/assets/hero.svg" alt="Pocket NAS, a home file server that runs on your own computer" width="100%">
 </p>
 
+<p align="center">
+  <a href="https://github.com/all3n2601/pocket-nas/actions/workflows/ci.yml"><img src="https://github.com/all3n2601/pocket-nas/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="Pull requests welcome"></a>
+  <a href="CODE_OF_CONDUCT.md"><img src="https://img.shields.io/badge/code%20of%20conduct-Contributor%20Covenant-purple.svg" alt="Code of conduct"></a>
+</p>
+
 **Pocket NAS** (formerly Hearth) turns a computer you already own into a private file server for your home. Open your files from any browser, stream videos to your phone, and back up your camera roll, all without a cloud account.
 
 <p align="center">
@@ -217,3 +224,29 @@ Tests create their own temporary directories. They do not write to your media di
 ## Releasing
 
 See [RELEASING.md](RELEASING.md) for building the server binary with the web UI embedded, creating the signed Android app bundle, and shipping iOS (TestFlight) and notarized macOS builds.
+
+## Documentation
+
+| Guide | What it covers |
+|---|---|
+| [docs/remote-access.md](docs/remote-access.md) | Reach Pocket NAS from outside your home safely |
+| [docs/development.md](docs/development.md) | Run from source, code layout, tests, common tasks |
+| [API.md](API.md) | The HTTP contract shared by the server, web UI and app |
+| [RELEASING.md](RELEASING.md) | Build and ship the server and the apps |
+| [CHANGELOG.md](CHANGELOG.md) | What changed, release by release |
+| [SUPPORT.md](SUPPORT.md) | Where to get help |
+
+## Contributing
+
+Contributions are welcome, from typo fixes to new features.
+
+- **Found a bug?** [Open a bug report](https://github.com/all3n2601/pocket-nas/issues/new?template=bug_report.yml).
+- **Have an idea?** [Open a feature request](https://github.com/all3n2601/pocket-nas/issues/new?template=feature_request.yml).
+- **Want to send code?** Read [CONTRIBUTING.md](CONTRIBUTING.md). In short: fork, branch from `main`, make one focused change with tests, run the checks, then open a pull request. For anything big, open an issue first.
+- **Found a security problem?** Do not open a public issue. Follow [SECURITY.md](SECURITY.md).
+
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+Pocket NAS is open source under the [MIT License](LICENSE).

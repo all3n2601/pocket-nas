@@ -15,6 +15,7 @@ import { Home } from "./screens/Home";
 import { Library } from "./screens/Library";
 import { Settings } from "./screens/Settings";
 import { Housekeeping } from "./screens/Housekeeping";
+import { SpaceMap } from "./screens/SpaceMap";
 import { Search } from "./screens/Search";
 import { Trash } from "./screens/Trash";
 import { applyTheme, readTheme, type ThemeName } from "./theme";
@@ -80,7 +81,7 @@ export function App() {
           if (cancelled) return;
           setUser(null);
           if (err instanceof ApiException && err.status === 401) {
-            const protectedPaths: Route[] = ["/home", "/files", "/library", "/settings", "/trash", "/search", "/housekeeping", "/favorites", "/connect", "/assistant", "/system"];
+            const protectedPaths: Route[] = ["/home", "/files", "/library", "/settings", "/trash", "/search", "/housekeeping", "/space", "/favorites", "/connect", "/assistant", "/system"];
             if (protectedPaths.includes(path)) replace("/login");
             setRoute("/login");
           }
@@ -142,6 +143,9 @@ export function App() {
         break;
       case "/housekeeping":
         screen = <Housekeeping onLogout={onLogout} />;
+        break;
+      case "/space":
+        screen = <SpaceMap onLogout={onLogout} />;
         break;
       case "/favorites":
         screen = <Favorites onLogout={onLogout} />;
