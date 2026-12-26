@@ -179,7 +179,7 @@ class _TrashScreenState extends State<TrashScreen> {
                   if (_error != null)
                     Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_error!, style: TextStyle(color: palette.danger))),
                   if (items.isEmpty && _error == null)
-                    const EmptyState(kind: EmptyKind.folder, message: 'Trash is empty.')
+                    EmptyState(kind: EmptyKind.folder, message: 'Trash is empty.', hint: 'Deleted files wait here for $_retention days, so you can bring them back.')
                   else
                     for (var i = 0; i < items.length; i++)
                       StaggerIn(index: i < 8 ? i : 8, child: _row(palette, items[i])),

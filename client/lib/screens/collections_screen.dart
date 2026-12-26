@@ -442,7 +442,9 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
             child: EmptyState(
                 kind: EmptyKind.folder,
                 message:
-                    'No albums yet. Create one and add photos from Files.'),
+                    'No albums yet. Create one and add photos from Files.',
+                hint:
+                    'An album is a hand-picked set of photos. Nothing is copied or moved.'),
           ),
         );
       }
@@ -474,7 +476,9 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
           child: EmptyState(
               kind: EmptyKind.folder,
               message:
-                  'No playlists yet. Create one and add music from Files.'),
+                  'No playlists yet. Create one and add music from Files.',
+              hint:
+                  'A playlist is a hand-picked list of songs. Nothing is copied or moved.'),
         ),
       );
     }
@@ -573,6 +577,9 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
             message: _detailAlbums
                 ? 'This album is empty.'
                 : 'This playlist is empty.',
+            hint: _detailAlbums
+                ? 'In Files, open a photo’s actions and choose Add to album.'
+                : 'In Files, open a song’s actions and choose Add to playlist.',
           ),
         ),
       );
