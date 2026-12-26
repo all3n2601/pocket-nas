@@ -153,6 +153,7 @@ Follow the notes in [`site/README.md`](../site/README.md). Use a throwaway data 
 - [Contributing guide](../CONTRIBUTING.md)
 - [HTTP API contract](../API.md)
 - [Remote access guide](remote-access.md)
+- [Backing up and restoring](backup-and-restore.md)
 - [Releasing](../RELEASING.md)
 - [Feature specs and plans](superpowers)
 - [Roadmap](superpowers/specs/2026-12-16-roadmap-v2.md)

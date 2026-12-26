@@ -178,6 +178,10 @@ Please do not forward a port on your router. It puts the login page on the open 
 | `POCKET_NAS_TRUST_PROXY` | Set to `1` behind a trusted proxy | off |
 | `POCKET_NAS_PUBLIC_URL` | Public address shown on the Connect page, for example `https://nas.example.com`. Also set `POCKET_NAS_TRUST_PROXY=1` so sessions get the `Secure` cookie flag when your proxy sends `X-Forwarded-Proto: https` | not set |
 | `POCKET_NAS_FFMPEG` | Path to the optional `ffmpeg` binary used to convert videos | `ffmpeg` on `PATH` |
+| `POCKET_NAS_BACKUP_KEEP` | How many automatic daily database backups to keep in `backups` in the data folder. `0` turns them off. See [backup and restore](docs/backup-and-restore.md) | `7` |
+| `POCKET_NAS_UPLOAD_TTL_HOURS` | Hours an unfinished upload may sit idle before its leftovers are removed | `24` |
+
+Your settings and accounts are backed up for you every day, and you can download a copy in Settings. See [Backing up and restoring](docs/backup-and-restore.md) for what is and is not included (your files are not).
 
 Video conversion is optional: if neither `POCKET_NAS_FFMPEG` nor `ffmpeg` on `PATH` is found, playback of MKV, AVI and HEVC stays download-only.
 

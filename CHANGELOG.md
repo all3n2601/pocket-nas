@@ -30,8 +30,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Remote access: Connect page and wizard, Tailscale guide, Cloudflare Tunnel guide and a one-click Cloudflare quick tunnel.
 - Animated launch intro on the web and in the app, and a desktop layout for the Mac app.
 - Static marketing site in `site/`.
+- Database backup: download a copy of the server's settings and accounts from Settings > Server (admins), automatic daily backups in the data folder (`POCKET_NAS_BACKUP_KEEP`, default 7), and `pocket-nas-server --restore-db <file>` to restore. See `docs/backup-and-restore.md`.
+- Abandoned uploads are cleaned up at start-up and hourly after 24 hours of no data (`POCKET_NAS_UPLOAD_TTL_HOURS`).
 - Project documentation: contributing guide, code of conduct, security policy, support guide, issue and pull request templates, CI workflow and development guide.
 
 ### Changed
 
+- The database now records a schema version and upgrades itself in numbered steps. A database written by a newer version is refused at start-up instead of being changed.
 - Renamed the project from Hearth to Pocket NAS. Old `HEARTH_*` and `NAS_*` environment variables, the `hearth.db` file name and the `.hearth-trash` folder keep working.
