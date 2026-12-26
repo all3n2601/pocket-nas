@@ -89,6 +89,7 @@ pub fn build_server_app(data_dir: PathBuf) -> Router {
     trash::spawn_retention_task(state.clone());
     index::spawn_index_task(state.clone());
     dbbackup::spawn_auto_backup(state.clone());
+    uploads::spawn_sweeper(state.clone());
     router_for(state)
 }
 
