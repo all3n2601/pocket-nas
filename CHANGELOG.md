@@ -69,5 +69,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 
 ### Fixed
 
+- Home no longer lists the same disk twice. On a Mac the boot volume and its data volume were shown as two disks and their free space was added up twice; each volume now appears once, and the same goes for Linux disks mounted in several places.
 - `pocket-nas-server --restore-db` now refuses, with a clear message and a non-zero exit, while a server is running on the same data folder. It never opens the browser or shows the tray icon.
 - The sample files folder works together with the data-folder protection: it can be opened, searched and written through its share, and the rest of the data folder stays out of reach.

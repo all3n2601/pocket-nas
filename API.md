@@ -388,7 +388,12 @@ Fields:
 - `path`: mount path.
 - `total_bytes`, `free_bytes`: from `sysinfo` (`total_space`, `available_space`).
 - `kind`: see below.
-- Do not invent disks. Do not treat any letter as special. Deduplicate by mount path.
+- Do not invent disks. Do not treat any letter as special. Each volume is listed once, so free space is never counted twice:
+  - A mount path repeated (ignoring case) is one disk.
+  - Linux and other Unix systems: mounts of the same device node (`/dev/...`), such as bind mounts and btrfs subvolumes, are one disk, shown under the shortest mount path.
+  - macOS: `/` and `/System/Volumes/Data` are one volume (the boot volume and its data volume share one APFS container), as are the other `/System/Volumes/*` helper volumes of that container. `/` is shown. Two other mounts with the same label, size and free space are also one disk.
+  - Windows: only the drive letter (mount path) identifies a disk. Two drives with the same label are two disks.
+- Without a session this works only while setup is required (see [Auth](#auth)).
 
 Kind:
 
