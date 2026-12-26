@@ -21,6 +21,13 @@
   --warning: #D97706;
   --warning-soft: rgba(217, 119, 6, 0.12);
 
+  /* Tidy up categories. Used for icons, bars and rings (never for small text). */
+  --cat-dup: #2563EB;
+  --cat-large: #7C3AED;
+  --cat-old: #D97706;
+  --cat-junk: #0D9488;
+  --scrim: rgba(6, 8, 13, 0.52);
+
   --radius-sm: 12px;
   --radius-md: 16px;
   --radius-lg: 24px;
@@ -69,6 +76,11 @@
   --danger-soft: rgba(251, 113, 133, 0.16);
   --warning: #FBBF24;
   --warning-soft: rgba(251, 191, 36, 0.16);
+  --cat-dup: #60A5FA;
+  --cat-large: #A78BFA;
+  --cat-old: #FBBF24;
+  --cat-junk: #2DD4BF;
+  --scrim: rgba(0, 0, 0, 0.64);
 
   --shadow-1: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 1px 2px rgba(0, 0, 0, 0.55), 0 6px 18px rgba(0, 0, 0, 0.42);
   --shadow-2: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 8px 24px rgba(59, 130, 246, 0.14), 0 22px 46px rgba(0, 0, 0, 0.65);

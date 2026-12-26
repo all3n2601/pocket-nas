@@ -10,73 +10,36 @@ import {
   searchFiles,
   startDuplicateScan,
 } from "../api";
-import { FileIcon } from "../art/FileIcon";
 import { Icon } from "../art/Icon";
-import { EmptyFolder } from "../art/Illustrations";
 import { AppShell } from "../components/AppShell";
-import { fileKind } from "../fileKind";
-import { Skeleton } from "../ui/Skeleton";
-import type { CleanResult, DuplicateReport, JunkGroup, SearchResult, StorageSummary } from "../types";
-import { dateYearsAgo, formatBytes, navigate, timeAgo } from "../utils";
+import type { DuplicateReport, JunkGroup, StorageSummary } from "../types";
+import { dateYearsAgo, formatBytes, navigate } from "../utils";
+import { Breakdown } from "./housekeeping/Breakdown";
+import { CategoryCards, type CardData } from "./housekeeping/Cards";
+import type { CategoryId } from "./housekeeping/categories";
+import { plural } from "./housekeeping/format";
+import { Hero, type HeroState } from "./housekeeping/Hero";
+import type { ConfirmInfo, Listing, Outcome } from "./housekeeping/model";
+import { LARGE_SIZES, ReviewPanel } from "./housekeeping/ReviewPanel";
 import { groupsFullySelected, isInside, itemKey, parseKey, selectAllButNewest, sumBytes, withoutNested, type Key } from "./housekeeping/selection";
 import "./housekeeping.css";
 
 type Props = { onLogout: () => void; pollMs?: number };
-type TabId = "overview" | "duplicates" | "large" | "old" | "junk";
-
-const TABS: { id: TabId; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "duplicates", label: "Duplicates" },
-  { id: "large", label: "Large files" },
-  { id: "old", label: "Old files" },
-  { id: "junk", label: "Junk" },
-];
-
-const KIND_LABELS: Record<string, string> = {
-  video: "Videos",
-  image: "Images",
-  audio: "Audio",
-  doc: "Documents",
-  sheet: "Spreadsheets",
-  archive: "Archives",
-  code: "Code",
-  other: "Other",
-};
-
-const LARGE_SIZES = [
-  { value: 10 * 1024 * 1024, label: "10 MB" },
-  { value: 100 * 1024 * 1024, label: "100 MB" },
-  { value: 1024 * 1024 * 1024, label: "1 GB" },
-];
-const OLD_YEARS = [1, 2, 5];
 
 function message(err: unknown, fallback: string): string {
   return err instanceof ApiException ? err.message : fallback;
 }
 
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
-
-function parentOf(path: string): string {
-  const slash = path.lastIndexOf("/");
-  return slash < 0 ? "" : path.slice(0, slash);
-}
-
-function whereIs(shareName: string, path: string): string {
-  const folder = parentOf(path);
-  return folder ? `${shareName} / ${folder}` : shareName;
-}
-
-type Listing = { results: SearchResult[]; hasMore: boolean };
-
 export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
-  const [tab, setTab] = useState<TabId>("overview");
+  const [open, setOpen] = useState<CategoryId | null>(null);
   const [error, setError] = useState("");
+  const [summaryFailed, setSummaryFailed] = useState(false);
   const [selected, setSelected] = useState<Set<Key>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<CleanResult | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [banner, setBanner] = useState<Outcome | null>(null);
+  const [freedTotal, setFreedTotal] = useState(0);
 
   const [summary, setSummary] = useState<StorageSummary | null>(null);
   const [dup, setDup] = useState<DuplicateReport | null>(null);
@@ -85,12 +48,32 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
   const [large, setLarge] = useState<Listing | null>(null);
   const [oldYears, setOldYears] = useState(1);
   const [old, setOld] = useState<Listing | null>(null);
+  // Bumped whenever the index has been refreshed, so the lists load again.
+  const [reload, setReload] = useState(0);
+
   const poll = useRef<number | undefined>(undefined);
   const mounted = useRef(true);
+  const scanRequested = useRef(false);
   const largeRequest = useRef(0);
   const oldRequest = useRef(0);
 
   const fail = useCallback((err: unknown, fallback: string) => setError(message(err, fallback)), []);
+
+  const loadSummary = useCallback(() => {
+    setSummaryFailed(false);
+    return getStorageSummary().then(
+      (s) => mounted.current && setSummary(s),
+      (err) => {
+        setSummaryFailed(true);
+        fail(err, "Could not load the overview.");
+      },
+    );
+  }, [fail]);
+
+  const loadJunk = useCallback(
+    () => getJunk().then((r) => mounted.current && setJunk(r.groups), (err) => fail(err, "Could not look for junk.")),
+    [fail],
+  );
 
   const loadDuplicates = useCallback(async () => {
     window.clearTimeout(poll.current);
@@ -98,11 +81,19 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
       const report = await getDuplicates();
       if (!mounted.current) return;
       setDup(report);
-      if (report.scanning) poll.current = window.setTimeout(() => void loadDuplicates(), pollMs);
+      if (report.scanning) {
+        poll.current = window.setTimeout(() => void loadDuplicates(), pollMs);
+      } else if (scanRequested.current) {
+        // The scan refreshed the file index, so everything else may have changed too.
+        scanRequested.current = false;
+        void loadSummary();
+        void loadJunk();
+        setReload((n) => n + 1);
+      }
     } catch (err) {
       fail(err, "Could not load duplicates.");
     }
-  }, [pollMs, fail]);
+  }, [pollMs, fail, loadSummary, loadJunk]);
 
   useEffect(() => {
     mounted.current = true;
@@ -112,21 +103,24 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
     };
   }, []);
 
-  // Each tab loads when it opens. The overview is read fresh every time.
-  useEffect(() => {
-    setError("");
-    window.clearTimeout(poll.current);
-    if (tab === "overview") {
-      getStorageSummary().then(setSummary, (err) => fail(err, "Could not load the overview."));
-    } else if (tab === "duplicates") {
+  const loadAll = useCallback(
+    (refreshLists = true) => {
+      setError("");
+      void loadSummary();
+      void loadJunk();
       void loadDuplicates();
-    } else if (tab === "junk") {
-      getJunk().then((r) => setJunk(r.groups), (err) => fail(err, "Could not look for junk."));
-    }
-  }, [tab, loadDuplicates, fail]);
+      if (refreshLists) setReload((n) => n + 1);
+    },
+    [loadSummary, loadJunk, loadDuplicates],
+  );
 
   useEffect(() => {
-    if (tab !== "large") return;
+    loadAll(false);
+    // Only on first show; later refreshes are explicit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     const id = ++largeRequest.current;
     setLarge(null);
     setSelected(new Set());
@@ -135,10 +129,9 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
       (r) => id === largeRequest.current && setLarge({ results: r.results, hasMore: r.has_more }),
       (err) => id === largeRequest.current && fail(err, "Could not list large files."),
     );
-  }, [tab, largeMin, fail]);
+  }, [largeMin, reload, fail]);
 
   useEffect(() => {
-    if (tab !== "old") return;
     const id = ++oldRequest.current;
     setOld(null);
     setSelected(new Set());
@@ -147,13 +140,7 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
       (r) => id === oldRequest.current && setOld({ results: r.results, hasMore: r.has_more }),
       (err) => id === oldRequest.current && fail(err, "Could not list old files."),
     );
-  }, [tab, oldYears, fail]);
-
-  function changeTab(next: TabId) {
-    setTab(next);
-    setSelected(new Set());
-    setConfirming(false);
-  }
+  }, [oldYears, reload, fail]);
 
   function toggle(key: Key) {
     setConfirming(false);
@@ -179,27 +166,58 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
 
   async function startScan() {
     setError("");
+    setBanner(null);
     setSelected(new Set());
     setConfirming(false);
+    scanRequested.current = true;
     try {
       await startDuplicateScan();
       await loadDuplicates();
     } catch (err) {
+      scanRequested.current = false;
       fail(err, "Could not start the scan.");
     }
   }
 
-  // Sizes of everything listed on this tab, to total up a selection.
-  const sizes = useMemo(() => {
-    const map = new Map<Key, number>();
-    if (tab === "duplicates") for (const g of dup?.groups ?? []) for (const f of g.files) map.set(itemKey(f.share_id, f.path), g.size);
-    if (tab === "large") for (const r of large?.results ?? []) map.set(itemKey(r.share_id, r.path), r.size);
-    if (tab === "old") for (const r of old?.results ?? []) map.set(itemKey(r.share_id, r.path), r.size);
-    if (tab === "junk") for (const g of junk ?? []) for (const i of g.items) map.set(itemKey(i.share_id, i.path), i.size);
-    return map;
-  }, [tab, dup, large, old, junk]);
+  function indexScan() {
+    setError("");
+    void rescanIndex().then(() => loadAll(), (err) => fail(err, "Could not scan."));
+  }
 
-  const allCopies = tab === "duplicates" ? groupsFullySelected(dup?.groups ?? [], selected) : [];
+  function openCategory(id: CategoryId) {
+    setError("");
+    setBanner(null);
+    setSelected(new Set());
+    setConfirming(false);
+    setOutcome(null);
+    setOpen(id);
+  }
+
+  function closePanel() {
+    if (outcome && outcome.trashed > 0) setBanner(outcome);
+    setOpen(null);
+    setSelected(new Set());
+    setConfirming(false);
+    setOutcome(null);
+  }
+
+  // What is listed in the open category: size, name and kind of each, to total up a selection.
+  const listed = useMemo(() => {
+    const sizes = new Map<Key, number>();
+    const names = new Map<Key, string>();
+    const add = (key: Key, size: number, name: string) => {
+      sizes.set(key, size);
+      names.set(key, name);
+    };
+    if (open === "duplicates") for (const g of dup?.groups ?? []) for (const f of g.files) add(itemKey(f.share_id, f.path), g.size, f.name);
+    if (open === "large") for (const r of large?.results ?? []) add(itemKey(r.share_id, r.path), r.size, r.name);
+    if (open === "old") for (const r of old?.results ?? []) add(itemKey(r.share_id, r.path), r.size, r.name);
+    if (open === "junk") for (const g of junk ?? []) for (const i of g.items) add(itemKey(i.share_id, i.path), i.size, i.name);
+    return { sizes, names };
+  }, [open, dup, large, old, junk]);
+  const sizes = listed.sizes;
+
+  const allCopies = open === "duplicates" ? groupsFullySelected(dup?.groups ?? [], selected).length : 0;
 
   // Folders from the system-clutter group (like __MACOSX) are junk with their contents.
   const wholeFolders = useMemo(() => {
@@ -208,15 +226,38 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
     return keys;
   }, [junk]);
 
-  async function moveToTrash() {
+  const visibleSelection = () => new Set([...selected].filter((key) => sizes.has(key)));
+  const selectedBytes = sumBytes(sizes, selected);
+
+  const confirm: ConfirmInfo | null = confirming
+    ? (() => {
+        const ticked = [...visibleSelection()];
+        return {
+          count: ticked.length,
+          bytes: sumBytes(sizes, new Set(ticked)),
+          names: ticked.map((k) => listed.names.get(k) ?? k),
+          folders: ticked.filter((k) => wholeFolders.has(k)).map((k) => listed.names.get(k) ?? k),
+        };
+      })()
+    : null;
+
+  function askMove() {
     // Only what is on screen right now, whatever happened to the lists since it was ticked.
-    const visible = new Set(sizes.keys());
-    const ticked = new Set([...selected].filter((key) => visible.has(key)));
-    if (tab === "duplicates" && groupsFullySelected(dup?.groups ?? [], ticked).length > 0) {
+    const ticked = visibleSelection();
+    if (open === "duplicates" && groupsFullySelected(dup?.groups ?? [], ticked).length > 0) {
       setError("That would trash every copy of a file. Keep at least one copy of each.");
-      setConfirming(false);
       return;
     }
+    if (ticked.size === 0) {
+      setSelected(new Set());
+      return;
+    }
+    setError("");
+    setConfirming(true);
+  }
+
+  async function moveToTrash() {
+    const ticked = visibleSelection();
     const keys = [...withoutNested(ticked)];
     if (keys.length === 0) {
       setSelected(new Set());
@@ -225,7 +266,6 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
     }
     setBusy(true);
     setError("");
-    setConfirming(false);
     try {
       const result = await cleanItems(
         keys.map((key) => {
@@ -237,17 +277,21 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
       const sent = new Set(keys.filter((k) => !failed.has(k)));
       // A folder that moved took everything inside it along.
       const gone = (key: Key) => sent.has(key) || [...sent].some((folder) => isInside(key, folder));
-      setOutcome(result);
+      const freed = [...sizes].reduce((sum, [key, size]) => (gone(key) ? sum + size : sum), 0);
+      setOutcome({ trashed: result.trashed, failed: result.failed, freed });
+      setFreedTotal((n) => n + freed);
       setSelected(new Set());
       // The index trails the disk by a few seconds, so drop what moved instead of asking again.
       setDup((cur) => (cur ? pruneDuplicates(cur, gone) : cur));
       setJunk((cur) => (cur ? pruneJunk(cur, gone) : cur));
       setLarge((cur) => (cur ? pruneListing(cur, gone) : cur));
       setOld((cur) => (cur ? pruneListing(cur, gone) : cur));
+      setSummary((cur) => (cur ? { ...cur, bytes: Math.max(0, cur.bytes - freed) } : cur));
     } catch (err) {
       fail(err, "Could not move the items to the trash.");
     } finally {
       setBusy(false);
+      setConfirming(false);
     }
   }
 
@@ -256,137 +300,136 @@ export function Housekeeping({ onLogout, pollMs = 1500 }: Props) {
     onLogout();
   }
 
-  const count = selected.size;
-  const selectedBytes = sumBytes(sizes, selected);
+  // ---- what the page shows ----
+  const dupScanned = dup !== null && (dup.scanned_at !== null || dup.groups.length > 0);
+  const dupCopies = dup ? dup.groups.reduce((n, g) => n + g.files.length - 1, 0) : 0;
+  const junkItems = junk ? junk.reduce((n, g) => n + g.items.length, 0) : 0;
+  const junkBytes = junk ? junk.reduce((n, g) => n + g.total_bytes, 0) : 0;
+  const listBytes = (l: Listing | null) => (l ? l.results.reduce((n, r) => n + r.size, 0) : 0);
+
+  let hero: HeroState;
+  if (dup?.scanning) hero = { kind: "scanning", done: dup.done, total: dup.total };
+  else if (summaryFailed && !summary) hero = { kind: "failed" };
+  else if (!summary || !dup) hero = { kind: "loading" };
+  else if (summary.files === 0) hero = { kind: "empty-index" };
+  else if (!dupScanned) hero = { kind: "idle" };
+  else if (junk === null) hero = { kind: "loading" };
+  else if (dup.wasted_bytes + junkBytes === 0) hero = { kind: "tidy" };
+  else {
+    hero = {
+      kind: "ready",
+      dupBytes: dup.wasted_bytes,
+      junkBytes,
+      dupCopies,
+      junkItems,
+      libraryBytes: summary.bytes,
+      reviewBytes: listBytes(large) + listBytes(old),
+    };
+  }
+
+  const cards: Record<CategoryId, CardData> = {
+    duplicates: !dup
+      ? { status: "loading" }
+      : dup.scanning
+        ? { status: "scanning" }
+        : !dupScanned
+          ? { status: "unscanned" }
+          : dup.groups.length === 0
+            ? { status: "empty" }
+            : { status: "ready", items: dupCopies, itemWord: "extra copy", bytes: dup.wasted_bytes, more: false, note: plural(dup.groups.length, "group") },
+    large: !large
+      ? { status: "loading" }
+      : large.results.length === 0
+        ? { status: "empty" }
+        : { status: "ready", items: large.results.length, itemWord: "file", bytes: listBytes(large), more: large.hasMore, note: `over ${LARGE_SIZES.find((s) => s.value === largeMin)?.label ?? formatBytes(largeMin)}` },
+    old: !old
+      ? { status: "loading" }
+      : old.results.length === 0
+        ? { status: "empty" }
+        : { status: "ready", items: old.results.length, itemWord: "file", bytes: listBytes(old), more: old.hasMore, note: `older than ${plural(oldYears, "year")}` },
+    junk: !junk ? { status: "loading" } : junkItems === 0 ? { status: "empty" } : { status: "ready", items: junkItems, itemWord: "item", bytes: junkBytes, more: false },
+  };
+
+  function reviewBest() {
+    const dupHas = (dup?.groups.length ?? 0) > 0;
+    const junkHas = junkItems > 0;
+    if (dupHas && (!junkHas || (dup?.wasted_bytes ?? 0) >= junkBytes)) openCategory("duplicates");
+    else if (junkHas) openCategory("junk");
+    else openCategory("duplicates");
+  }
+
+  const showCards = hero.kind !== "failed" && hero.kind !== "empty-index";
 
   return (
     <AppShell shares={[]} onSelectShare={() => {}} currentPath="/housekeeping" onLogout={() => void handleLogout()}>
-      <header className="page-header reveal">
-        <span className="eyebrow">Storage health</span>
-        <h1>Tidy up</h1>
-        <p className="muted">See where space goes and move what you don't need to the trash. You can restore anything for 30 days.</p>
-      </header>
+      <div className="hk-page" inert={open !== null}>
+        <header className="page-header reveal">
+          <span className="eyebrow">Storage health</span>
+          <h1 id="hk-title" tabIndex={-1}>
+            Tidy up
+          </h1>
+          <p className="muted">Clear duplicates, junk, and files you no longer need. Everything goes to the trash first, so you can undo it for 30 days.</p>
+        </header>
 
-      <div className="hk-tabs" role="tablist" aria-label="Tidy up">
-        {TABS.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => changeTab(t.id)}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {allCopies.length > 0 && (
-        <p className="error" role="alert">
-          You have ticked every copy of {plural(allCopies.length, "file")}. Keep at least one copy of each.
-        </p>
-      )}
-      {outcome && (
-        <div className="hk-outcome" role="status">
-          <p className="notice">
-            <Icon name="check" size={16} /> Moved {plural(outcome.trashed, "item")} to the trash.{" "}
+        {error && !open && (
+          <p className="hk-banner error" role="alert">
+            <Icon name="warning" size={18} /> {error}
+          </p>
+        )}
+        {banner && (
+          <div className="hk-banner is-ok" role="status">
+            <Icon name="check" size={18} />
+            <span>
+              Freed {formatBytes(banner.freed)} · Moved {plural(banner.trashed, "item")} to the trash.
+            </span>
             <button type="button" className="ghost" onClick={() => navigate("/trash")}>
               Open trash
             </button>
-          </p>
-          {outcome.failed.length > 0 && (
-            <div className="error">
-              <p>Could not move {plural(outcome.failed.length, "item")}:</p>
-              <ul>
-                {outcome.failed.map((f) => (
-                  <li key={`${f.share_id}:${f.path}`}>
-                    {f.path}: {f.error}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
+            <button type="button" className="ghost hk-banner-close" aria-label="Dismiss" onClick={() => setBanner(null)}>
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+        )}
 
-      {tab === "overview" && (
-        <Overview
-          summary={summary}
-          onScan={() =>
-            void rescanIndex().then(
-              () => getStorageSummary().then(setSummary, (err) => fail(err, "Could not load the overview.")),
-              (err) => fail(err, "Could not scan."),
-            )
-          }
-        />
-      )}
-      {tab === "duplicates" && (
-        <Duplicates
-          report={dup}
+        <div className="reveal" style={{ "--i": 1 } as React.CSSProperties}>
+          <Hero state={hero} freed={freedTotal} onScan={() => void startScan()} onIndexScan={indexScan} onReview={reviewBest} onRetry={() => loadAll()} />
+        </div>
+
+        {showCards && <CategoryCards data={cards} libraryBytes={summary?.bytes ?? 0} onReview={openCategory} />}
+
+        {summary && summary.files > 0 && <Breakdown summary={summary} />}
+      </div>
+
+      {open && (
+        <ReviewPanel
+          category={open}
+          dup={dup}
+          large={large}
+          old={old}
+          junk={junk}
+          largeMin={largeMin}
+          oldYears={oldYears}
+          onLargeMin={setLargeMin}
+          onOldYears={setOldYears}
           selected={selected}
+          selectedBytes={selectedBytes}
+          allKeys={[...sizes.keys()]}
+          allCopies={allCopies}
+          busy={busy}
+          error={error}
+          outcome={outcome}
+          confirm={confirm}
           onToggle={toggle}
-          onSelectAllButNewest={() => selectMany([...selectAllButNewest(dup?.groups ?? [])], true)}
+          onSelectMany={selectMany}
+          onSelectNewestKept={() => selectMany([...selectAllButNewest(dup?.groups ?? [])], true)}
           onClear={() => setSelected(new Set())}
-          onScan={() => void startScan()}
+          onAskMove={askMove}
+          onConfirmMove={() => void moveToTrash()}
+          onCancelMove={() => setConfirming(false)}
+          onKeepGoing={() => setOutcome(null)}
+          onClose={closePanel}
+          onOpenTrash={() => navigate("/trash")}
         />
-      )}
-      {tab === "large" && (
-        <section>
-          <label className="hk-filter">
-            <span className="small muted">At least</span>
-            <select value={largeMin} onChange={(e) => setLargeMin(Number(e.target.value))}>
-              {LARGE_SIZES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <FileList listing={large} selected={selected} onToggle={toggle} empty="No files this large." />
-        </section>
-      )}
-      {tab === "old" && (
-        <section>
-          <label className="hk-filter">
-            <span className="small muted">Older than</span>
-            <select value={oldYears} onChange={(e) => setOldYears(Number(e.target.value))}>
-              {OLD_YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {plural(y, "year")}
-                </option>
-              ))}
-            </select>
-          </label>
-          <FileList listing={old} selected={selected} onToggle={toggle} empty="Nothing that old." />
-        </section>
-      )}
-      {tab === "junk" && <Junk groups={junk} selected={selected} onToggle={toggle} onSelectGroup={(keys, on) => selectMany(keys, on)} />}
-
-      {count > 0 && (
-        <div className="hk-bar" role="region" aria-label="Selection">
-          <span className="hk-bar-total">
-            {plural(count, "item")} selected · {formatBytes(selectedBytes)}
-          </span>
-          {confirming ? (
-            <span className="hk-confirm" role="group" aria-label="Confirm moving to the trash">
-              <span>They stay in the trash for 30 days.</span>
-              <button type="button" className="danger" disabled={busy} onClick={() => void moveToTrash()}>
-                Yes, move to trash
-              </button>
-              <button type="button" className="ghost" onClick={() => setConfirming(false)}>
-                Cancel
-              </button>
-            </span>
-          ) : (
-            <span className="hk-actions">
-              <button type="button" className="ghost" onClick={() => setSelected(new Set())}>
-                Clear
-              </button>
-              <button type="button" className="danger" disabled={busy || allCopies.length > 0} onClick={() => setConfirming(true)}>
-                <Icon name="trash" size={16} /> Move {plural(count, "item")} to trash
-              </button>
-            </span>
-          )}
-        </div>
       )}
     </AppShell>
   );
@@ -413,233 +456,4 @@ function pruneJunk(groups: JunkGroup[], gone: (key: Key) => boolean): JunkGroup[
 
 function pruneListing(listing: Listing, gone: (key: Key) => boolean): Listing {
   return { ...listing, results: listing.results.filter((r) => !gone(itemKey(r.share_id, r.path))) };
-}
-
-function Rows() {
-  return (
-    <div className="hk-list card" aria-busy="true">
-      {[0, 1, 2].map((n) => (
-        <div key={n} className="hk-row">
-          <Skeleton width="32px" height="32px" radius="8px" />
-          <Skeleton width="45%" height="1rem" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function Empty({ text }: { text: string }) {
-  return (
-    <div className="empty-state">
-      <EmptyFolder />
-      <p>{text}</p>
-    </div>
-  );
-}
-
-function Overview({ summary, onScan }: { summary: StorageSummary | null; onScan: () => void }) {
-  if (!summary) return <Rows />;
-  if (summary.files === 0) {
-    return (
-      <div className="empty-state">
-        <EmptyFolder />
-        <p>Nothing indexed yet.</p>
-        <button type="button" className="primary" onClick={onScan}>
-          Scan now
-        </button>
-      </div>
-    );
-  }
-  const biggest = Math.max(1, ...summary.by_kind.map((k) => k.bytes));
-  return (
-    <div className="hk-overview">
-      <p className="hk-total" data-testid="hk-total">
-        <strong>{formatBytes(summary.bytes)}</strong> in {plural(summary.files, "file")}
-      </p>
-      <ul className="hk-kinds card">
-        {summary.by_kind.map((k) => (
-          <li key={k.kind}>
-            <span className="hk-kind">{KIND_LABELS[k.kind] ?? k.kind}</span>
-            <span className="hk-meter" aria-hidden="true">
-              <span style={{ width: `${Math.max(2, Math.round((k.bytes / biggest) * 100))}%` }} />
-            </span>
-            <span className="num small">{formatBytes(k.bytes)}</span>
-          </li>
-        ))}
-      </ul>
-      {summary.shares.map((share) =>
-        share.folders.length === 0 ? null : (
-          <section key={share.share_id}>
-            <h2>{share.share_name}: biggest folders</h2>
-            <ul className="hk-kinds card">
-              {share.folders.map((f) => (
-                <li key={f.name}>
-                  <span className="hk-kind trunc">{f.name}</span>
-                  <span className="hk-meter" aria-hidden="true">
-                    <span style={{ width: `${Math.max(2, Math.round((f.bytes / Math.max(1, share.folders[0].bytes)) * 100))}%` }} />
-                  </span>
-                  <span className="num small">
-                    {formatBytes(f.bytes)} · {plural(f.files, "file")}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ),
-      )}
-    </div>
-  );
-}
-
-type SelectProps = { selected: Set<Key>; onToggle: (key: Key) => void };
-
-function Duplicates({
-  report,
-  selected,
-  onToggle,
-  onSelectAllButNewest,
-  onClear,
-  onScan,
-}: SelectProps & { report: DuplicateReport | null; onSelectAllButNewest: () => void; onClear: () => void; onScan: () => void }) {
-  if (!report) return <Rows />;
-  // After a server restart the scan time is gone but the groups are still there.
-  const scanned = report.scanned_at !== null || report.groups.length > 0;
-  const hasGroups = report.groups.length > 0 && !report.scanning;
-  return (
-    <section>
-      <div className="hk-dup-head">
-        <p className="muted">
-          {report.scanning
-            ? report.total === 0
-              ? "Preparing…"
-              : `Hashing ${report.done} of ${report.total} files…`
-            : scanned
-              ? `${plural(report.groups.length, "group")} of identical files · ${formatBytes(report.wasted_bytes)} wasted`
-              : "Look for files that are exactly the same."}
-        </p>
-        <span className="hk-actions">
-          {hasGroups && (
-            <>
-              <button type="button" onClick={onSelectAllButNewest}>
-                Select all but the newest
-              </button>
-              <button type="button" className="ghost" onClick={onClear}>
-                Clear
-              </button>
-            </>
-          )}
-          <button type="button" className="primary" disabled={report.scanning} onClick={onScan}>
-            {scanned ? "Scan again" : "Find duplicates"}
-          </button>
-        </span>
-      </div>
-      {scanned && !report.scanning && report.groups.length === 0 && <Empty text="No duplicate files found." />}
-      {/* While a scan runs the old groups may be about to change, so they are not offered. */}
-      {!report.scanning &&
-        report.groups.map((group) => (
-          <div key={group.files.map((f) => itemKey(f.share_id, f.path)).join("|")} className="hk-group card">
-            <p className="hk-group-head small muted">
-              {formatBytes(group.size)} × {group.files.length} copies · {formatBytes(group.wasted)} wasted
-            </p>
-            <ul className="hk-list">
-              {group.files.map((f, i) => {
-                const key = itemKey(f.share_id, f.path);
-                const where = whereIs(f.share_name, f.path);
-                return (
-                  <li key={key} className="hk-row">
-                    <input type="checkbox" aria-label={`Select ${f.name}, ${where}`} checked={selected.has(key)} onChange={() => onToggle(key)} />
-                    <FileIcon kind={fileKind(f.name, false)} size={28} />
-                    <span className="hk-copy">
-                      <strong className="trunc" title={f.name}>
-                        {f.name}
-                      </strong>
-                      <span className="small muted trunc">{where}</span>
-                    </span>
-                    <span className="small muted num">
-                      {i === 0 && <span className="chip">Newest</span>} {timeAgo(f.modified_at)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-    </section>
-  );
-}
-
-function FileList({ listing, selected, onToggle, empty }: SelectProps & { listing: Listing | null; empty: string }) {
-  if (!listing) return <Rows />;
-  if (listing.results.length === 0) return <Empty text={empty} />;
-  return (
-    <>
-      <ul className="hk-list card">
-        {listing.results.map((r) => {
-          const key = itemKey(r.share_id, r.path);
-          return (
-            <li key={key} className="hk-row">
-              <input type="checkbox" aria-label={`Select ${r.name}`} checked={selected.has(key)} onChange={() => onToggle(key)} />
-              <FileIcon kind={fileKind(r.name, r.is_dir)} size={28} />
-              <span className="hk-copy">
-                <strong className="trunc" title={r.name}>
-                  {r.name}
-                </strong>
-                <span className="small muted trunc">{whereIs(r.share_name, r.path)}</span>
-              </span>
-              <span className="small muted num">
-                {formatBytes(r.size)} · {timeAgo(r.modified_at)}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      {listing.hasMore && <p className="small muted">Showing the first {listing.results.length}. Move some, then reopen for more.</p>}
-    </>
-  );
-}
-
-function Junk({ groups, selected, onToggle, onSelectGroup }: SelectProps & { groups: JunkGroup[] | null; onSelectGroup: (keys: Key[], on: boolean) => void }) {
-  if (!groups) return <Rows />;
-  if (groups.length === 0) return <Empty text="No junk found. Nice and tidy." />;
-  return (
-    <>
-      {groups.map((group) => {
-        const keys = group.items.map((i) => itemKey(i.share_id, i.path));
-        return (
-          <section key={group.id} className="hk-group card">
-            <div className="hk-group-title">
-              <div>
-                <h2>{group.label}</h2>
-                <p className="small muted">
-                  {group.description} {plural(group.items.length, "item")} · {formatBytes(group.total_bytes)}
-                </p>
-              </div>
-              <button type="button" aria-label={`Select all in ${group.label}`} onClick={() => onSelectGroup(keys, true)}>
-                Select all
-              </button>
-            </div>
-            <ul className="hk-list">
-              {group.items.map((item) => {
-                const key = itemKey(item.share_id, item.path);
-                return (
-                  <li key={key} className="hk-row">
-                    <input type="checkbox" aria-label={`Select ${item.name}`} checked={selected.has(key)} onChange={() => onToggle(key)} />
-                    <FileIcon kind={fileKind(item.name, item.is_dir)} size={28} />
-                    <span className="hk-copy">
-                      <strong className="trunc" title={item.name}>
-                        {item.name}
-                      </strong>
-                      <span className="small muted trunc">{whereIs(item.share_name, item.path)}</span>
-                    </span>
-                    <span className="small muted num">{item.is_dir ? "Folder" : formatBytes(item.size)}</span>
-                  </li>
-                );
-              })}
-            </ul>
-            {group.truncated && <p className="small muted">Showing the first {group.items.length}. Clean these, then look again for more.</p>}
-          </section>
-        );
-      })}
-    </>
-  );
 }
