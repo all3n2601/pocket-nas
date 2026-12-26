@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="art" viewBox="0 0 64 64" width="128" height="128" role="img" aria-labelledby="t">
+<title id="t">Assistant, if you want it</title>
+<style>svg{--art-a:#2563EB;--art-b:#38BDF8;--art-ink:#2B3652;--art-ink-2:rgba(43,54,82,.42);--art-fill:#F7F9FD;--art-soft:rgba(37,99,235,.11);--art-ok:#16A34A;--art-plate:rgba(37,99,235,.22);--art-wave:#fff;--art-line:rgba(17,19,24,.16)}
+@media(prefers-color-scheme:dark){svg{--art-ink:#C3CEE6;--art-ink-2:rgba(195,206,230,.4);--art-fill:#171A22;--art-soft:rgba(96,165,250,.16);--art-ok:#34D399;--art-plate:rgba(96,165,250,.28);--art-wave:#111318;--art-line:rgba(245,247,250,.18)}}
+.art *{stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5}
+.k{fill:none;stroke:var(--art-ink)}.k2{fill:none;stroke:var(--art-ink-2)}
+.fw{fill:var(--art-fill);stroke:var(--art-ink)}.fs{fill:var(--art-soft);stroke:var(--art-ink)}
+.fa{fill:url(#ag);stroke:url(#ag)}.fb{fill:url(#agb);stroke:url(#agb)}
+.ac{fill:none;stroke:url(#ag);stroke-width:2.2}.acb{fill:none;stroke:url(#agb);stroke-width:2.2}
+.ls{fill:var(--art-soft);stroke:url(#ag);stroke-width:2.4}
+.ok{fill:var(--art-ok);stroke:none}.wl{fill:none;stroke:#fff}
+.pl{fill:url(#ag-soft);stroke:var(--art-plate)}
+.dd{stroke-dasharray:3 3;opacity:.55}
+.hv{transform-box:fill-box;transform-origin:center;translate:var(--tx0,0) var(--ty0,0);rotate:var(--r0,0deg);scale:var(--s0,1);transition:translate .5s cubic-bezier(.22,1,.36,1),rotate .5s cubic-bezier(.22,1,.36,1),scale .5s cubic-bezier(.22,1,.36,1)}
+@media(prefers-reduced-motion:no-preference){svg:hover .hv{translate:var(--tx,var(--tx0,0)) var(--ty,var(--ty0,0));rotate:var(--r,var(--r0,0deg));scale:var(--s,var(--s0,1))}}</style>
+<defs><linearGradient id="ag" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="64" y2="64"><stop offset="0" style="stop-color:var(--art-a,#2563EB)"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8)"/></linearGradient>
+<linearGradient id="agb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--art-a,#2563EB)"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8)"/></linearGradient>
+<linearGradient id="ag-soft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--art-a,#2563EB);stop-opacity:.16"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8);stop-opacity:.04"/></linearGradient></defs>
+<rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><path class="fw" d="M9 12a4 4 0 0 1 4-4h22a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H22l-7 6v-6h-2a4 4 0 0 1-4-4z"/>
+<path class="k2" d="M15 15.5h18M15 21.5h10"/>
+<path class="fa hv" style="--r:90deg;--s:1.25" d="M48 6.5L49.38 12.62L55.5 14L49.38 15.38L48 21.5L46.62 15.38L40.5 14L46.62 12.62Z"/>
+<rect class="fw" x="22" y="38" width="35" height="17" rx="5"/>
+<rect class="fs" x="26" y="42.5" width="8" height="8" rx="2.4"/>
+<path class="k" d="M37 46.5h5.5m-2-2 2 2-2 2"/>
+<g class="hv" style="--s:1.2"><circle class="fa" cx="50.5" cy="46.5" r="4.6"/><path class="wl" style="stroke-width:1.7" d="M48.3 46.6l1.6 1.6 2.9-3.2"/></g>
+</svg>

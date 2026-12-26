@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="art" viewBox="0 0 560 340" width="560" height="340" role="img" aria-labelledby="t d">
+<title id="t">Your files stay at home</title>
+<desc id="d">A house holding your computer and a locked drive. A dotted ring of your own devices (a phone, a laptop and a browser) surrounds it. A crossed-out cloud sits outside the ring.</desc>
+<style>svg{--art-a:#2563EB;--art-b:#38BDF8;--art-ink:#2B3652;--art-ink-2:rgba(43,54,82,.42);--art-fill:#F7F9FD;--art-soft:rgba(37,99,235,.11);--art-ok:#16A34A;--art-plate:rgba(37,99,235,.22);--art-wave:#fff;--art-line:rgba(17,19,24,.16)}
+@media(prefers-color-scheme:dark){svg{--art-ink:#C3CEE6;--art-ink-2:rgba(195,206,230,.4);--art-fill:#171A22;--art-soft:rgba(96,165,250,.16);--art-ok:#34D399;--art-plate:rgba(96,165,250,.28);--art-wave:#111318;--art-line:rgba(245,247,250,.18)}}
+.art *{stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5}
+.k{fill:none;stroke:var(--art-ink)}.k2{fill:none;stroke:var(--art-ink-2)}
+.fw{fill:var(--art-fill);stroke:var(--art-ink)}.fs{fill:var(--art-soft);stroke:var(--art-ink)}
+.fa{fill:url(#ag);stroke:url(#ag)}.fb{fill:url(#agb);stroke:url(#agb)}
+.ac{fill:none;stroke:url(#ag);stroke-width:2.2}.acb{fill:none;stroke:url(#agb);stroke-width:2.2}
+.ls{fill:var(--art-soft);stroke:url(#ag);stroke-width:2.4}
+.ok{fill:var(--art-ok);stroke:none}.wl{fill:none;stroke:#fff}
+.pl{fill:url(#ag-soft);stroke:var(--art-plate)}
+.dd{stroke-dasharray:3 3;opacity:.55}
+.hv{transform-box:fill-box;transform-origin:center;translate:var(--tx0,0) var(--ty0,0);rotate:var(--r0,0deg);scale:var(--s0,1);transition:translate .5s cubic-bezier(.22,1,.36,1),rotate .5s cubic-bezier(.22,1,.36,1),scale .5s cubic-bezier(.22,1,.36,1)}
+@media(prefers-reduced-motion:no-preference){svg:hover .hv{translate:var(--tx,var(--tx0,0)) var(--ty,var(--ty0,0));rotate:var(--r,var(--r0,0deg));scale:var(--s,var(--s0,1))}}.ring{fill:none;stroke:url(#agb);stroke-width:3;stroke-dasharray:.1 10}</style>
+<defs><linearGradient id="ag" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="64" y2="64"><stop offset="0" style="stop-color:var(--art-a,#2563EB)"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8)"/></linearGradient>
+<linearGradient id="agb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--art-a,#2563EB)"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8)"/></linearGradient>
+<linearGradient id="ag-soft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--art-a,#2563EB);stop-opacity:.16"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8);stop-opacity:.04"/></linearGradient><radialGradient id="pv-glow" cx=".5" cy=".55" r=".5"><stop offset="0" style="stop-color:var(--art-a,#2563EB);stop-opacity:.2"/><stop offset="1" style="stop-color:var(--art-a,#2563EB);stop-opacity:0"/></radialGradient></defs>
+<ellipse cx="280" cy="190" rx="262" ry="160" fill="url(#pv-glow)" stroke="none"/>
+<ellipse class="ring" cx="280" cy="186" rx="236" ry="138"/>
+<g class="sat s1"><g transform="translate(31 162) scale(1)"><rect class="fw" width="26" height="48" rx="7"/><path class="k2" d="M9.5 6h7"/><rect class="fs" x="5" y="12" width="16" height="11" rx="3"/><rect class="fs" x="5" y="27" width="16" height="11" rx="3"/></g></g>
+<g class="sat s2"><g transform="translate(516 184)"><rect class="fw" x="-23" y="-17" width="46" height="29" rx="5"/><rect class="fs" x="-17" y="-11" width="34" height="17" rx="2.5"/><path class="fw" d="M-31 16h62l-3.5 6.5h-55z"/></g></g>
+<g class="sat s3"><g transform="translate(280 48)"><rect class="fw" x="-31" y="-19" width="62" height="38" rx="7"/><path class="k2" d="M-31-8.5h62"/><circle class="k2" cx="-23.5" cy="-13.7" r="1.2"/><circle class="k2" cx="-18.5" cy="-13.7" r="1.2"/><rect class="fs" x="-24" y="-2" width="20" height="12" rx="3"/><path class="k2" d="M1 1h22M1 8h14"/></g></g>
+<path class="k2" d="M128 282H432"/>
+<path class="fw" d="M172 178v92a10 10 0 0 0 10 10h196a10 10 0 0 0 10-10v-92L280 98z"/>
+<path class="acb" style="stroke-width:3" d="M154 192 280 90l126 102"/>
+<circle class="fb" cx="280" cy="79" r="4"/>
+<circle class="fs" cx="280" cy="147" r="10"/><path class="k2" d="M280 137v20M270 147h20"/>
+<rect class="fw" x="196" y="192" width="68" height="46" rx="7"/>
+<rect class="fs" x="203" y="199" width="54" height="32" rx="3.5"/>
+<path class="k2" d="M210 208h26M210 215h18"/>
+<path class="k" d="M230 238v12M216 252h28"/>
+<rect class="fw" x="282" y="224" width="88" height="44" rx="10"/>
+<path class="k2" d="M292 237h30M292 247h30"/>
+<circle class="ok" cx="356" cy="256" r="3.4"/>
+<g class="lock hv" style="--ty:-2px"><path class="k" style="stroke-width:2.4" d="M338 214v-9a10 10 0 0 1 20 0v9"/><rect class="fb" x="330" y="212" width="36" height="28" rx="8"/><circle cx="348" cy="223.5" r="3.3" fill="#fff" stroke="none"/><path class="wl" style="stroke-width:2" d="M348 226.5v5"/></g>
+<g class="ghost" transform="translate(38 24) scale(3.4)"><path class="k2" style="stroke-width:.44;stroke-dasharray:1.2 1.3" d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 9.5 4 4 0 0 1 17.5 18z"/></g>
+<path class="k" style="stroke-width:1.5" d="M50 82 94 30"/>
+</svg>

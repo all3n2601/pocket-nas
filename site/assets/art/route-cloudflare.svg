@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="art" viewBox="0 0 320 112" width="320" height="112" role="img" aria-labelledby="t">
+<title id="t">Phone to computer through a Cloudflare tunnel</title>
+<style>svg{--art-a:#2563EB;--art-b:#38BDF8;--art-ink:#2B3652;--art-ink-2:rgba(43,54,82,.42);--art-fill:#F7F9FD;--art-soft:rgba(37,99,235,.11);--art-ok:#16A34A;--art-plate:rgba(37,99,235,.22);--art-wave:#fff;--art-line:rgba(17,19,24,.16)}
+@media(prefers-color-scheme:dark){svg{--art-ink:#C3CEE6;--art-ink-2:rgba(195,206,230,.4);--art-fill:#171A22;--art-soft:rgba(96,165,250,.16);--art-ok:#34D399;--art-plate:rgba(96,165,250,.28);--art-wave:#111318;--art-line:rgba(245,247,250,.18)}}
+.art *{stroke-linecap:round;stroke-linejoin:round;stroke-width:1.5}
+.k{fill:none;stroke:var(--art-ink)}.k2{fill:none;stroke:var(--art-ink-2)}
+.fw{fill:var(--art-fill);stroke:var(--art-ink)}.fs{fill:var(--art-soft);stroke:var(--art-ink)}
+.fa{fill:url(#ag);stroke:url(#ag)}.fb{fill:url(#agb);stroke:url(#agb)}
+.ac{fill:none;stroke:url(#ag);stroke-width:2.2}.acb{fill:none;stroke:url(#agb);stroke-width:2.2}
+.ls{fill:var(--art-soft);stroke:url(#ag);stroke-width:2.4}
+.ok{fill:var(--art-ok);stroke:none}.wl{fill:none;stroke:#fff}
+.pl{fill:url(#ag-soft);stroke:var(--art-plate)}
+.dd{stroke-dasharray:3 3;opacity:.55}
+.hv{transform-box:fill-box;transform-origin:center;translate:var(--tx0,0) var(--ty0,0);rotate:var(--r0,0deg);scale:var(--s0,1);transition:translate .5s cubic-bezier(.22,1,.36,1),rotate .5s cubic-bezier(.22,1,.36,1),scale .5s cubic-bezier(.22,1,.36,1)}
+@media(prefers-reduced-motion:no-preference){svg:hover .hv{translate:var(--tx,var(--tx0,0)) var(--ty,var(--ty0,0));rotate:var(--r,var(--r0,0deg));scale:var(--s,var(--s0,1))}}.packet{offset-path:path('M60 58H262');offset-distance:50%}@media(prefers-reduced-motion:no-preference){.packet{animation:go 3.4s cubic-bezier(.45,0,.35,1) infinite}}@keyframes go{from{offset-distance:0%}to{offset-distance:100%}}</style>
+<defs><linearGradient id="ag" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="64" y2="64"><stop offset="0" style="stop-color:var(--art-a,#2563EB)"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8)"/></linearGradient>
+<linearGradient id="agb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--art-a,#2563EB)"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8)"/></linearGradient>
+<linearGradient id="ag-soft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--art-a,#2563EB);stop-opacity:.16"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8);stop-opacity:.04"/></linearGradient></defs>
+<g transform="translate(22 34) scale(1)"><rect class="fw" width="26" height="48" rx="7"/><path class="k2" d="M9.5 6h7"/><rect class="fs" x="5" y="12" width="16" height="11" rx="3"/><rect class="fs" x="5" y="27" width="16" height="11" rx="3"/></g>
+<path class="k2" d="M60 58H262" style="stroke-dasharray:1 7"/>
+<path class="fw" d="M126 78a17 17 0 0 1-2-33 24 24 0 0 1 46-5 20 20 0 0 1 12 38z"/>
+<circle class="k2" cx="154" cy="58" r="11"/><path class="k2" d="M143 58h22M154 47c-5 6-5 16 0 22M154 47c5 6 5 16 0 22"/>
+<path class="acb" style="stroke-width:1.8" d="M126 78a17 17 0 0 1-2-33 24 24 0 0 1 46-5 20 20 0 0 1 12 38z" pathLength="1"/>
+<g transform="translate(236 28)"><path class="fw" d="M3 27 28 6l25 21v26a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path class="acb" d="M0 29 28 4.5 56 29"/><rect class="fs" x="14" y="29" width="28" height="17" rx="3.5"/><path class="k2" d="M22 52h12"/><circle class="ok" cx="38" cy="42" r="2"/></g><circle class="packet" r="4.6" style="offset-path:path('M60 58H262')" fill="url(#agb)" stroke="none"/>
+</svg>
