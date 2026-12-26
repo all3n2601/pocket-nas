@@ -216,11 +216,12 @@ function Rows() {
   );
 }
 
-function Empty({ text }: { text: string }) {
+function Empty({ text, hint }: { text: string; hint?: string }) {
   return (
     <div className="empty-state">
       <EmptyFolder />
       <p>{text}</p>
+      {hint && <p className="small">{hint}</p>}
     </div>
   );
 }
@@ -230,9 +231,9 @@ function body(p: Props): ReactNode {
     case "duplicates":
       return <Duplicates report={p.dup} selected={p.selected} onToggle={p.onToggle} onSelectMany={p.onSelectMany} />;
     case "large":
-      return <FileList listing={p.large} selected={p.selected} onToggle={p.onToggle} empty="No files this large." />;
+      return <FileList listing={p.large} selected={p.selected} onToggle={p.onToggle} empty="No files this large." hint="Try a smaller size above to see more." />;
     case "old":
-      return <FileList listing={p.old} selected={p.selected} onToggle={p.onToggle} empty="Nothing that old." />;
+      return <FileList listing={p.old} selected={p.selected} onToggle={p.onToggle} empty="Nothing that old." hint="Try a shorter time above. Files you have not touched for a while show up here." />;
     case "junk":
       return <Junk groups={p.junk} selected={p.selected} onToggle={p.onToggle} onSelectMany={p.onSelectMany} />;
   }
@@ -276,7 +277,7 @@ function Row({ checked, onToggle, label, name, kind, where, meta, extra }: RowPr
 
 function Duplicates({ report, selected, onToggle, onSelectMany }: SelectProps & { report: DuplicateReport | null; onSelectMany: (keys: Key[], on: boolean) => void }) {
   if (!report) return <Rows />;
-  if (report.groups.length === 0) return <Empty text="No duplicate files found." />;
+  if (report.groups.length === 0) return <Empty text="No duplicate files found." hint="Tidy up compares what is inside each file, so renamed copies count too." />;
   return (
     <div className="hk-groups">
       {report.groups.map((group) => (
@@ -350,9 +351,9 @@ function DuplicateGroupCard({ group, selected, onToggle, onSelectMany }: SelectP
   );
 }
 
-function FileList({ listing, selected, onToggle, empty }: SelectProps & { listing: Listing | null; empty: string }) {
+function FileList({ listing, selected, onToggle, empty, hint }: SelectProps & { listing: Listing | null; empty: string; hint?: string }) {
   if (!listing) return <Rows />;
-  if (listing.results.length === 0) return <Empty text={empty} />;
+  if (listing.results.length === 0) return <Empty text={empty} hint={hint} />;
   return (
     <>
       <ul className="hk-list hk-flat">
@@ -384,7 +385,7 @@ function FileList({ listing, selected, onToggle, empty }: SelectProps & { listin
 
 function Junk({ groups, selected, onToggle, onSelectMany }: SelectProps & { groups: JunkGroup[] | null; onSelectMany: (keys: Key[], on: boolean) => void }) {
   if (!groups) return <Rows />;
-  if (groups.length === 0) return <Empty text="No junk found. Nice and tidy." />;
+  if (groups.length === 0) return <Empty text="No junk found. Nice and tidy." hint="It looks for .DS_Store, Thumbs.db, unfinished downloads, empty files and empty folders." />;
   return (
     <div className="hk-groups">
       {groups.map((group) => {

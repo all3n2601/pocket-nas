@@ -156,6 +156,9 @@ export function Library({ onLogout }: Props) {
         <div className="empty-state">
           <EmptyPhotos />
           <p>No backed-up photos yet. Configure backup in Settings and upload from your phone app.</p>
+          <button type="button" className="primary" onClick={() => navigate("/settings?section=backup")}>
+            Set up backup
+          </button>
         </div>
       ) : (
         dayGroups.map((day) => (

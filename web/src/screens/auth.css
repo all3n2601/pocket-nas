@@ -113,3 +113,8 @@
   .auth-card { padding: 1.6rem 1.15rem; }
   .su-disk-main { flex-wrap: wrap; }
 }
+
+.su-sample { margin-top: 1.4rem; padding: 0.9rem 1rem; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); }
+.su-sample h2 { font-size: 1rem; }
+.su-sample .check-row { margin: 0.5rem 0 0.4rem; font-weight: 600; }
+.su-sample p { margin: 0; max-width: 60ch; }

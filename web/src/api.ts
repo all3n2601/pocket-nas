@@ -13,6 +13,9 @@ import type {
   HealthReport,
   JunkGroup,
   Playlist,
+  SampleInstall,
+  SampleRemoval,
+  SampleStatus,
   ShareLink,
   StorageSummary,
   IndexStatus,
@@ -172,6 +175,19 @@ export function patchShare(
 
 export function deleteShare(id: number): Promise<void> {
   return request(`/shares/${id}`, { method: "DELETE" }).then(() => undefined);
+}
+
+export function getSampleStatus(): Promise<SampleStatus> {
+  return request<SampleStatus>("/sample").then((r) => r.data);
+}
+
+/** Adds the optional sample folder as a share. Only an admin may; nothing is made until this is called. */
+export function postSample(): Promise<SampleInstall> {
+  return request<SampleInstall>("/sample", { method: "POST" }).then((r) => r.data);
+}
+
+export function deleteSample(): Promise<SampleRemoval> {
+  return request<SampleRemoval>("/sample", { method: "DELETE" }).then((r) => r.data);
 }
 
 export function getShareFiles(shareId: number, path: string): Promise<FileList> {

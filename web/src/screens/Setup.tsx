@@ -11,6 +11,9 @@ import "./auth.css";
 
 type DraftShare = SetupShareInput & { key: string };
 
+/** The backup-share choice that means "the sample folder". The server fills in its real path. */
+const SAMPLE_KEY = "__sample__";
+
 type Props = {
   onComplete: (user: User) => void;
 };
@@ -34,6 +37,8 @@ export function Setup({ onComplete }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
+  // Off unless the person ticks it: nothing is created without that.
+  const [sample, setSample] = useState(false);
 
   useEffect(() => {
     getDisks()
@@ -105,8 +110,8 @@ export function Setup({ onComplete }: Props) {
         return;
       }
     }
-    if (step === 1 && shares.length === 0) {
-      setError("Turn on at least one disk.");
+    if (step === 1 && shares.length === 0 && !sample) {
+      setError("Turn on at least one disk. Or tick the sample files option.");
       return;
     }
     setStep((current) => Math.min(2, current + 1));
@@ -127,11 +132,11 @@ export function Setup({ onComplete }: Props) {
       setError("Passwords do not match.");
       return;
     }
-    if (shares.length === 0) {
+    if (shares.length === 0 && !sample) {
       setError("Enable at least one share.");
       return;
     }
-    if (!backupSharePath) {
+    if (!backupChoice) {
       setError("Choose a backup share.");
       return;
     }
@@ -151,7 +156,8 @@ export function Setup({ onComplete }: Props) {
           path,
           writable,
         })),
-        backup: { share_path: backupSharePath, folder },
+        backup: { share_path: backupChoice === SAMPLE_KEY ? "" : backupChoice, folder },
+        ...(sample ? { sample_files: true } : {}),
       });
       const me = await getMe();
       onComplete(me);
@@ -165,6 +171,13 @@ export function Setup({ onComplete }: Props) {
   }
 
   const steps = ["Account", "Storage", "Backup"];
+  // With only the sample folder ticked there is nothing else to pick, so it is the backup share.
+  const backupChoice = backupSharePath || (sample ? SAMPLE_KEY : "");
+
+  function toggleSample(on: boolean) {
+    setSample(on);
+    if (!on && backupSharePath === SAMPLE_KEY) setBackupSharePath(shares[0]?.path ?? "");
+  }
 
   return (
     <div className="auth-shell setup">
@@ -360,6 +373,19 @@ export function Setup({ onComplete }: Props) {
                   </div>
                 </section>
 
+                <section className="su-sample">
+                  <h2>Optional: try it with sample files</h2>
+                  <label className="check-row">
+                    <input type="checkbox" checked={sample} onChange={(ev) => toggleSample(ev.target.checked)} />
+                    Add a sample folder so you can try Pocket NAS
+                  </label>
+                  <p className="muted small">
+                    Makes a &ldquo;Sample files&rdquo; folder inside Pocket NAS&rsquo;s own data folder, with made-up photos, notes and
+                    spreadsheets (plus a few duplicates and junk files for Tidy up to find). Nothing else on this computer is
+                    touched, and nothing is created unless you tick this and finish setup. Remove it any time in Settings.
+                  </p>
+                </section>
+
                 {shares.length > 0 && (
                   <section>
                     <h2>Shares to create</h2>
@@ -391,16 +417,17 @@ export function Setup({ onComplete }: Props) {
                   <label htmlFor="backup-share">Backup share</label>
                   <select
                     id="backup-share"
-                    value={backupSharePath}
+                    value={backupChoice}
                     onChange={(ev) => setBackupSharePath(ev.target.value)}
-                    disabled={shares.length === 0}
+                    disabled={shares.length === 0 && !sample}
                   >
-                    {shares.length === 0 && <option value="">—</option>}
+                    {shares.length === 0 && !sample && <option value="">—</option>}
                     {shares.map((s) => (
                       <option key={s.key} value={s.path}>
                         {s.name}
                       </option>
                     ))}
+                    {sample && <option value={SAMPLE_KEY}>Sample files</option>}
                   </select>
                 </div>
                 <div className="field">
