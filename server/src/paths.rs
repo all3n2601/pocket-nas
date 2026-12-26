@@ -61,15 +61,11 @@ fn components_eq(a: Component<'_>, b: Component<'_>) -> bool {
 }
 
 /// Data folders of the servers running in this process. A share made before the data-folder
-/// check existed may still contain one; the files in it that hold secrets stay out of reach.
+/// check existed may still overlap one; nothing inside it (account database, assistant key,
+/// partial uploads, version copies) may be reached through a share.
 static DATA_DIRS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
-/// Names inside a data folder that no share path may reach: the account database (password
-/// hashes, with its journal files) and the assistant key file.
-const PRIVATE_DATA_FILES: [&str; 7] =
-    ["hearth.db", "hearth.db-wal", "hearth.db-shm", "nas.db", "nas.db-wal", "nas.db-shm", ".hearth-ai-key"];
-
-/// Registers the server's data folder so [`resolve_in_share`] refuses its private files.
+/// Registers the server's data folder so share paths cannot reach into it.
 pub fn protect_data_dir(data_dir: &Path) {
     if let Ok(canon) = dunce::canonicalize(data_dir) {
         let mut dirs = DATA_DIRS.lock().unwrap_or_else(|e| e.into_inner());
@@ -79,13 +75,18 @@ pub fn protect_data_dir(data_dir: &Path) {
     }
 }
 
-fn is_private_data_file(path: &Path) -> bool {
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
-        return false;
-    };
+/// True for the data folder and everything inside it. Walkers that already hold a canonical
+/// path (zip, copy, the indexer) skip these entries.
+pub fn in_data_dir(path: &Path) -> bool {
     let dirs = DATA_DIRS.lock().unwrap_or_else(|e| e.into_inner());
-    dirs.iter().any(|dir| same_path(dir, parent))
-        && PRIVATE_DATA_FILES.iter().any(|private| name.eq_ignore_ascii_case(private))
+    dirs.iter().any(|dir| is_inside(dir, path))
+}
+
+/// True for the data folder and every folder that contains it. Renaming, moving or trashing one
+/// of these would take the database with it.
+pub fn holds_data_dir(path: &Path) -> bool {
+    let dirs = DATA_DIRS.lock().unwrap_or_else(|e| e.into_inner());
+    dirs.iter().any(|dir| is_inside(path, dir))
 }
 
 pub fn prepare_share_dir(path: &str) -> Result<PathBuf, ApiError> {
@@ -220,7 +221,7 @@ pub fn resolve_in_share(share_root: &Path, rel: &str, must_exist: bool) -> Resul
         return Err(ApiError::bad("reserved name"));
     }
 
-    if is_private_data_file(&absolute) {
+    if in_data_dir(&absolute) {
         return Err(ApiError::escape());
     }
 

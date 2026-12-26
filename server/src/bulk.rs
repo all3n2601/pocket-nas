@@ -141,6 +141,10 @@ async fn bulk_transfer(
                 continue;
             }
         };
+        if !copy_only && paths::holds_data_dir(&resolved.absolute) {
+            failed.push(json!({ "path": raw, "error": "cannot move the server's data folder" }));
+            continue;
+        }
         let file_name = resolved.relative.rsplit('/').next().unwrap_or(&resolved.relative);
         let target_rel = paths::join_rel(&dest_dir.relative, file_name);
         let target = match paths::resolve_in_share(&dest_root, &target_rel, false) {
@@ -219,7 +223,7 @@ fn copy_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
         for entry in fs::read_dir(src)? {
             let entry = entry?;
             let name = entry.file_name();
-            if name == paths::TRASH_DIR {
+            if name == paths::TRASH_DIR || paths::in_data_dir(&entry.path()) {
                 continue;
             }
             copy_entry(&entry.path(), &dst.join(name))?;
@@ -417,7 +421,7 @@ fn collect_files(abs: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) -> Res
         for entry in fs::read_dir(abs)? {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().to_string();
-            if name == paths::TRASH_DIR {
+            if name == paths::TRASH_DIR || paths::in_data_dir(&entry.path()) {
                 continue;
             }
             let next = if rel.is_empty() { name } else { format!("{rel}/{name}") };

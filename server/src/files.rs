@@ -420,6 +420,9 @@ pub async fn rename(
     if from.relative.is_empty() {
         return Err(ApiError::bad("cannot rename share root"));
     }
+    if paths::holds_data_dir(&from.absolute) {
+        return Err(ApiError::bad("cannot rename the server's data folder"));
+    }
     let to_parts = paths::normalize_relative(&body.to)?;
     if to_parts.is_empty() {
         return Err(ApiError::bad("invalid destination"));

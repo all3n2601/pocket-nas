@@ -33,6 +33,11 @@ pub fn move_to_trash(
     relative: &str,
     lexical: &Path,
 ) -> Result<(), ApiError> {
+    // Trashing the server's data folder, or a folder that holds it, would let retention delete
+    // the account database.
+    if dunce::canonicalize(lexical).is_ok_and(|real| paths::holds_data_dir(&real)) {
+        return Err(ApiError::bad("cannot delete the server's data folder"));
+    }
     let trash_dir = Path::new(&share.path).join(paths::TRASH_DIR);
     std::fs::create_dir_all(&trash_dir)?;
     let meta = std::fs::symlink_metadata(lexical)?;
