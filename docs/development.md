@@ -38,7 +38,8 @@ How to run Pocket NAS from source, find your way around the code, and test your 
 | [`site/`](../site) | Static marketing site. No build step. See [`site/README.md`](../site/README.md) |
 | [`docs/`](.) | Guides and design notes. `remote-access.md` is for users. `superpowers/` holds the specs and plans behind the features |
 | [`API.md`](../API.md) | The HTTP contract |
-| [`RELEASING.md`](../RELEASING.md) | Building and shipping the server and the apps |
+| [`RELEASING.md`](../RELEASING.md) | Building and shipping the server and the apps. Includes the tag-driven release workflow, [`.github/workflows/release.yml`](../.github/workflows/release.yml) |
+| [`installer/windows/`](../installer/windows) | Inno Setup script for the Windows installer |
 | `data/` | Created at runtime. Holds the database. Gitignored. Never commit it |
 
 ## Prerequisites
@@ -165,5 +166,6 @@ Follow the notes in [`site/README.md`](../site/README.md). Use a throwaway data 
 - [Remote access guide](remote-access.md)
 - [Demo guide](demo.md)
 - [Releasing](../RELEASING.md)
+- [Downloads (for end users)](downloads.md)
 - [Feature specs and plans](superpowers)
 - [Roadmap](superpowers/specs/2026-12-16-roadmap-v2.md)
