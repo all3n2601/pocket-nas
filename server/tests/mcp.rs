@@ -890,3 +890,18 @@ async fn enabling_and_token_changes_are_in_the_activity_log() {
     let text = activity.to_string();
     assert!(!text.contains("pnmcp_"), "a token must never be logged");
 }
+
+/// Behind a reverse proxy or tunnel a browser-based client sends the public name as `Origin`
+/// while `Host` is rewritten; the forwarded host must be accepted, any other site must not.
+#[tokio::test]
+async fn origin_check_accepts_the_forwarded_host_behind_a_proxy() {
+    let (env, token) = ready().await;
+    let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    let proxied = [("Origin", "https://nas.example.com"), ("X-Forwarded-Host", "nas.example.com"), ("X-Forwarded-Proto", "https")];
+    assert_eq!(post(&env, Some(&token), &proxied, &ping).await.status(), 200);
+    let other_site = [("Origin", "https://evil.example"), ("X-Forwarded-Host", "nas.example.com")];
+    assert_eq!(post(&env, Some(&token), &other_site, &ping).await.status(), 403);
+    // No Origin at all (every command line agent) still works, with or without forwarding headers.
+    assert_eq!(post(&env, Some(&token), &[("X-Forwarded-Host", "nas.example.com")], &ping).await.status(), 200);
+    assert_eq!(post(&env, Some(&token), &[], &ping).await.status(), 200);
+}

@@ -2,7 +2,7 @@
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -28,7 +28,9 @@ const CORP: HeaderName = HeaderName::from_static("cross-origin-resource-policy")
 
 /// Adds security headers to every response and refuses cross-site writes.
 pub async fn guard(req: Request, next: Next) -> Response {
-    let is_api = req.uri().path().starts_with("/api/");
+    // The MCP endpoint answers JSON like the API does, so it gets the same headers.
+    let path = req.uri().path();
+    let is_api = path.starts_with("/api/") || path == "/mcp";
     if let Some(refusal) = cross_origin_write(&req) {
         return with_headers(refusal, true);
     }
@@ -36,10 +38,31 @@ pub async fn guard(req: Request, next: Next) -> Response {
     with_headers(response, is_api)
 }
 
+/// True when the `Origin` header names the host the request was addressed to: `Host`, or, behind
+/// a reverse proxy or tunnel that rewrites `Host`, any entry of `X-Forwarded-Host` (a chain of
+/// proxies sends a comma separated list). The comparison is on `host[:port]` and ignores case,
+/// so `NAS.local:8787`, a Tailscale name, an IPv6 literal and a public name behind HTTPS (no
+/// port) all work. A page on another site cannot set either header: `Host` is the browser's,
+/// and a custom header needs a CORS preflight that this server never grants.
+pub(crate) fn origin_matches_host(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let authority = origin.split_once("://").map(|(_, rest)| rest).unwrap_or("");
+    if authority.is_empty() || authority.contains('/') {
+        return false;
+    }
+    let same = |value: &str| value.trim().eq_ignore_ascii_case(authority);
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
+    let forwarded = headers.get("x-forwarded-host").and_then(|v| v.to_str().ok());
+    host.is_some_and(same) || forwarded.is_some_and(|list| list.split(',').any(same))
+}
+
 /// `Some(403)` for a state-changing request that carries the session cookie and was sent by a
 /// page on another origin. Browsers always send `Origin` on such requests; apps and scripts
-/// that send no `Origin` are unaffected. `SameSite=Lax` already withholds the cookie from
-/// cross-site requests; this also covers other sites on the same host name (another port).
+/// that send no `Origin` (the phone and Mac app use a bearer token and no cookie) are
+/// unaffected. `SameSite=Lax` already withholds the cookie from cross-site requests; this also
+/// covers other sites on the same host name (another port).
 fn cross_origin_write(req: &Request) -> Option<Response> {
     if matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
         return None;
@@ -48,14 +71,13 @@ fn cross_origin_write(req: &Request) -> Option<Response> {
     if !headers.contains_key(header::COOKIE) {
         return None;
     }
-    let origin = headers.get(header::ORIGIN)?.to_str().unwrap_or("");
-    let authority = origin.split_once("://").map(|(_, rest)| rest).unwrap_or("");
-    let same = |value: Option<&HeaderValue>| {
-        value.and_then(|v| v.to_str().ok()).is_some_and(|v| !authority.is_empty() && v.trim().eq_ignore_ascii_case(authority))
-    };
-    // A page cannot set `Host` or `X-Forwarded-Host` on a cross-site request, so accepting the
-    // forwarded host (for a reverse proxy that rewrites `Host`) does not weaken the check.
-    if same(headers.get(header::HOST)) || same(headers.get("x-forwarded-host")) {
+    headers.get(header::ORIGIN)?;
+    if origin_matches_host(headers) {
+        return None;
+    }
+    // Browsers label every request with `Sec-Fetch-Site`, and a page cannot change it. A proxy
+    // that rewrites `Host` without sending `X-Forwarded-Host` still leaves this intact.
+    if headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin") {
         return None;
     }
     Some((StatusCode::FORBIDDEN, Json(json!({ "error": "cross-origin request refused" }))).into_response())
@@ -127,5 +149,56 @@ mod tests {
         // File downloads keep their own caching rules.
         let file = with_headers(response("image/png"), true);
         assert!(file.headers().get(header::CACHE_CONTROL).is_none());
+    }
+
+    fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (k, v) in pairs {
+            map.append(HeaderName::from_bytes(k.as_bytes()).unwrap(), HeaderValue::from_str(v).unwrap());
+        }
+        map
+    }
+
+    #[test]
+    fn origin_matches_the_host_the_browser_used() {
+        // LAN name, `.local`, a Tailscale name, an address, IPv6, Vite's dev server.
+        for (host, origin) in [
+            ("192.168.1.20:8787", "http://192.168.1.20:8787"),
+            ("mac-mini.local:8787", "http://mac-mini.local:8787"),
+            ("NAS.local:8787", "http://nas.LOCAL:8787"),
+            ("mac.tail1234.ts.net", "https://mac.tail1234.ts.net"),
+            ("mac.tail1234.ts.net:8443", "https://mac.tail1234.ts.net:8443"),
+            ("[::1]:8787", "http://[::1]:8787"),
+            ("localhost:5173", "http://localhost:5173"),
+        ] {
+            assert!(origin_matches_host(&headers(&[("host", host), ("origin", origin)])), "{host} vs {origin}");
+        }
+    }
+
+    #[test]
+    fn origin_matches_the_forwarded_host_behind_a_proxy_or_tunnel() {
+        // The proxy rewrites Host to the local address and says what the browser used.
+        let proxied = |forwarded: &str| {
+            headers(&[
+                ("host", "127.0.0.1:8787"),
+                ("x-forwarded-host", forwarded),
+                ("x-forwarded-proto", "https"),
+                ("origin", "https://nas.example.com"),
+            ])
+        };
+        assert!(origin_matches_host(&proxied("nas.example.com")));
+        assert!(origin_matches_host(&proxied("NAS.example.com")));
+        assert!(origin_matches_host(&proxied("nas.example.com, edge.internal:8080")), "a chain of proxies");
+        assert!(!origin_matches_host(&proxied("other.example.com")));
+        assert!(!origin_matches_host(&proxied("nas.example.com.evil.example")));
+    }
+
+    #[test]
+    fn origin_never_matches_when_it_is_missing_opaque_or_malformed() {
+        let host = ("host", "nas.local:8787");
+        assert!(!origin_matches_host(&headers(&[host])));
+        for origin in ["null", "http://", "nas.local:8787", "http://nas.local:8787/path", "http://evil.example", "http://nas.local:8788"] {
+            assert!(!origin_matches_host(&headers(&[host, ("origin", origin)])), "{origin}");
+        }
     }
 }

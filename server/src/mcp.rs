@@ -212,13 +212,12 @@ fn origin_allowed(headers: &HeaderMap) -> bool {
     let Some(origin) = origin.to_str().ok() else {
         return false;
     };
-    let rest = origin
-        .strip_prefix("http://")
-        .or_else(|| origin.strip_prefix("https://"));
-    let (Some(rest), Some(host)) = (rest, headers.get(header::HOST).and_then(|v| v.to_str().ok())) else {
+    if !(origin.starts_with("http://") || origin.starts_with("https://")) {
         return false;
-    };
-    !rest.is_empty() && !rest.contains('/') && rest.eq_ignore_ascii_case(host)
+    }
+    // Same rule as the web UI's cross-origin check: the `Host`, or behind a proxy or tunnel the
+    // `X-Forwarded-Host`, must be the origin's own authority.
+    crate::hardening::origin_matches_host(headers)
 }
 
 // ---------------------------------------------------------------------------------------------

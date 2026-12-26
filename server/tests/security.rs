@@ -697,3 +697,144 @@ async fn a_new_data_folder_is_private_to_the_server_user() {
     let mode = std::fs::metadata(&server.data).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o700);
 }
+
+/// Reverse proxies and tunnels (Cloudflare, Tailscale Serve, nginx, Caddy) put a public name in
+/// `Origin` while the server sees its own address in `Host`. Those must keep working with the
+/// session cookie, while a page on any other site must still be refused.
+#[tokio::test]
+async fn writes_through_a_reverse_proxy_or_tunnel_work_and_other_sites_are_still_refused() {
+    let (dir, server) = fresh().await;
+    let url = format!("{}/api/v1/shares/1/mkdir", server.base);
+    let mut n = 0;
+    let mut write = |headers: &[(&str, &str)]| {
+        n += 1;
+        let mut req = server.client.post(&url).json(&json!({ "path": format!("dir{n}") }));
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        async move { req.send().await.unwrap().status().as_u16() }
+    };
+
+    // Cloudflare Tunnel / nginx / Caddy: Host rewritten to the local address, public name forwarded.
+    let tunnel = [
+        ("Origin", "https://nas.example.com"),
+        ("X-Forwarded-Host", "nas.example.com"),
+        ("X-Forwarded-Proto", "https"),
+        ("X-Forwarded-For", "203.0.113.9"),
+    ];
+    assert_eq!(write(&tunnel).await, 201, "tunnel with X-Forwarded-Host");
+    // A trycloudflare.com quick tunnel name, and a chain of two proxies.
+    assert_eq!(
+        write(&[("Origin", "https://random-words.trycloudflare.com"), ("X-Forwarded-Host", "random-words.trycloudflare.com")]).await,
+        201
+    );
+    assert_eq!(
+        write(&[("Origin", "https://nas.example.com"), ("X-Forwarded-Host", "nas.example.com, 10.0.0.2:8080")]).await,
+        201,
+        "proxy chain"
+    );
+    // A proxy that rewrites Host and sends no forwarded host: the browser's own Sec-Fetch-Site says same-origin.
+    assert_eq!(write(&[("Origin", "https://nas.example.com"), ("Sec-Fetch-Site", "same-origin")]).await, 201);
+    // The host the browser used, with a Tailscale name or a `.local` name, arrives in Host.
+    for host in ["mac.tail1234.ts.net", "mac-mini.local:8787"] {
+        let origin = format!("http://{host}");
+        assert_eq!(write(&[("Host", host), ("Origin", &origin)]).await, 201, "{host}");
+    }
+
+    // Another site, even through the same tunnel, is refused: it cannot forge the forwarded host
+    // or Sec-Fetch-Site, so the Origin it sends does not match.
+    let mut refused = 0;
+    for headers in [
+        vec![("Origin", "https://evil.example"), ("X-Forwarded-Host", "nas.example.com")],
+        vec![("Origin", "https://evil.example"), ("Sec-Fetch-Site", "cross-site")],
+        vec![("Origin", "https://nas.example.com.evil.example"), ("X-Forwarded-Host", "nas.example.com")],
+        vec![("Origin", "https://nas.example.com"), ("Sec-Fetch-Site", "same-site")],
+    ] {
+        assert_eq!(write(&headers).await, 403, "{headers:?}");
+        refused += 1;
+    }
+    assert_eq!(refused, 4);
+    for name in ["dir1", "dir2", "dir3", "dir4", "dir5", "dir6"] {
+        assert!(dir.path().join("share").join(name).is_dir(), "{name} was created");
+    }
+    for n in 7..=10 {
+        assert!(!dir.path().join("share").join(format!("dir{n}")).exists(), "refused write {n} must not create anything");
+    }
+}
+
+/// The phone and Mac app send a bearer token and no cookie. A cross-site `Origin` header, or none,
+/// must not matter for them, including through a proxy.
+#[tokio::test]
+async fn the_app_with_a_bearer_token_is_not_subject_to_the_origin_check() {
+    let (dir, server) = fresh().await;
+    let login: Value = reqwest::Client::new()
+        .post(format!("{}/api/v1/login", server.base))
+        .json(&json!({ "username": "ada", "password": "correct horse" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let token = login["token"].as_str().unwrap();
+    for (n, origin) in [None, Some("https://nas.example.com"), Some("https://evil.example")].into_iter().enumerate() {
+        let mut req = reqwest::Client::new()
+            .post(format!("{}/api/v1/shares/1/mkdir", server.base))
+            .bearer_auth(token)
+            .json(&json!({ "path": format!("app{n}") }));
+        if let Some(origin) = origin {
+            req = req.header("Origin", origin).header("X-Forwarded-Host", "nas.example.com");
+        }
+        assert_eq!(req.send().await.unwrap().status(), 201, "{origin:?}");
+        assert!(dir.path().join("share").join(format!("app{n}")).is_dir());
+    }
+}
+
+/// The routes added by the thumbnail, backup, sample-files, conversion and MCP features follow the
+/// same rules as the rest (docs/security-audit.md, "Who can call what"): no session is a `401`,
+/// and the server-wide ones answer a member with `403`.
+#[tokio::test]
+async fn new_feature_routes_follow_the_audit_role_table() {
+    use reqwest::Method;
+    let (_dir, server) = fresh().await;
+    let bob = member(&server).await;
+    let anon = reqwest::Client::new();
+
+    // (method, path, member may call it)
+    let routes: [(Method, &str, bool); 13] = [
+        (Method::GET, "/api/v1/shares/1/thumb?path=a.png", true),
+        (Method::GET, "/api/v1/shares/1/convert-status?path=a.mkv", true),
+        (Method::POST, "/api/v1/shares/1/convert", true),
+        (Method::DELETE, "/api/v1/shares/1/convert", true),
+        (Method::GET, "/api/v1/sample", true),
+        (Method::POST, "/api/v1/sample", false),
+        (Method::DELETE, "/api/v1/sample", false),
+        (Method::GET, "/api/v1/system/backup", false),
+        (Method::GET, "/api/v1/system/backup/status", false),
+        (Method::GET, "/api/v1/mcp/settings", false),
+        (Method::PUT, "/api/v1/mcp/settings", false),
+        (Method::GET, "/api/v1/mcp/tokens", false),
+        (Method::POST, "/api/v1/mcp/tokens", false),
+    ];
+    for (method, path, member_ok) in routes {
+        let url = format!("{}{}", server.base, path);
+        // The body must be valid for the route: a malformed one is rejected before the session is read.
+        let body = match path {
+            "/api/v1/mcp/settings" => json!({ "enabled": true }),
+            "/api/v1/mcp/tokens" => json!({ "name": "x", "share_ids": [], "access": "read" }),
+            _ => json!({ "path": "a.mkv" }),
+        };
+        let no_session = anon.request(method.clone(), &url).json(&body).send().await.unwrap();
+        assert_eq!(no_session.status(), 401, "{method} {path} without a session");
+        let as_member = bob.request(method.clone(), &url).json(&body).send().await.unwrap();
+        if member_ok {
+            assert_ne!(as_member.status(), 403, "{method} {path} should be open to a member");
+        } else {
+            assert_eq!(as_member.status(), 403, "{method} {path} should be admin only");
+        }
+    }
+    let revoke = bob.delete(format!("{}/api/v1/mcp/tokens/abc", server.base)).send().await.unwrap();
+    assert_eq!(revoke.status(), 403);
+    // The MCP endpoint itself is off by default (404) and, once on, takes only its own tokens (401).
+    assert_eq!(anon.post(format!("{}/mcp", server.base)).json(&json!({})).send().await.unwrap().status(), 404);
+}
