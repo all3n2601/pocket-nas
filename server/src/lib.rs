@@ -122,8 +122,8 @@ fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState
         panic!("create data directory {}: {err}", data_dir.display());
     });
     let db_path = resolve_database_file(&data_dir);
-    let conn = db::open(db_path).unwrap_or_else(|err| {
-        panic!("open database: {}", err.message);
+    let conn = db::open_checked(&db_path).unwrap_or_else(|err| {
+        panic!("cannot open database {}: {err}", db_path.display());
     });
     AppState {
         data_dir,
