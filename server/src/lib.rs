@@ -181,7 +181,7 @@ pub(crate) fn database_file(data_dir: &Path) -> PathBuf {
     }
 }
 
-pub use dbbackup::{backup_on_shutdown, restore_cli, restore_database};
+pub use dbbackup::{backup_on_shutdown, restore_cli, restore_database, restore_database_locked};
 
 /// Resolve the on-disk data directory for the real server process.
 /// Tests pass an explicit directory to [`build_app`] and must not call this.

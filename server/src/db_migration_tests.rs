@@ -155,3 +155,63 @@ fn a_failing_migration_rolls_back_and_does_not_bump_the_version() {
         .unwrap();
     assert_eq!(half, 0, "a failed step leaves no partial schema behind");
 }
+
+fn table_exists(conn: &Connection, name: &str) -> bool {
+    conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [name], |r| r.get::<_, i64>(0))
+        .unwrap()
+        > 0
+}
+
+#[test]
+fn migrations_after_the_baseline_are_numbered_and_named() {
+    let names: Vec<_> = MIGRATIONS.iter().map(|m| (m.version, m.name)).collect();
+    assert!(names.iter().any(|(v, n)| *v >= 2 && n.contains("mcp_tokens")), "{names:?}");
+}
+
+#[test]
+fn fresh_install_has_the_agent_token_table() {
+    let (_dir, path) = temp_path();
+    let conn = open(&path).unwrap();
+    assert!(table_exists(&conn, "mcp_tokens"));
+    assert_eq!(schema_version(&conn).unwrap(), latest_schema_version());
+}
+
+#[test]
+fn legacy_database_gets_the_agent_token_table_too() {
+    let (_dir, path) = temp_path();
+    make_legacy_db(&path);
+    let conn = open(&path).unwrap();
+    assert!(table_exists(&conn, "mcp_tokens"));
+    assert_eq!(schema_version(&conn).unwrap(), latest_schema_version());
+}
+
+/// A database made by the `main` branch before schema versions existed: current columns, every
+/// table, `user_version` still 0, and no `mcp_tokens` table. Upgrading it must keep every row.
+#[test]
+fn database_from_main_before_schema_versions_upgrades_and_keeps_its_data() {
+    let (_dir, path) = temp_path();
+    {
+        let conn = open(&path).unwrap();
+        insert_user(&conn, "ada", "hash", "2026-01-01T00:00:00Z").unwrap();
+        conn.execute("DROP TABLE mcp_tokens", []).unwrap();
+        conn.pragma_update(None, "user_version", 0).unwrap();
+    }
+    let conn = open(&path).unwrap();
+    assert_eq!(schema_version(&conn).unwrap(), latest_schema_version());
+    assert!(table_exists(&conn, "mcp_tokens"));
+    assert_eq!(user_count(&conn).unwrap(), 1);
+}
+
+/// A database stamped version 1 by a build that had schema versions but no agent access yet.
+#[test]
+fn version_one_database_is_upgraded_to_the_latest_version() {
+    let (_dir, path) = temp_path();
+    {
+        let conn = open(&path).unwrap();
+        conn.execute("DROP TABLE mcp_tokens", []).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+    }
+    let conn = open(&path).unwrap();
+    assert!(table_exists(&conn, "mcp_tokens"));
+    assert_eq!(schema_version(&conn).unwrap(), latest_schema_version());
+}

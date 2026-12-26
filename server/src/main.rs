@@ -14,6 +14,14 @@ fn main() {
     if let Some(bind) = &cli.bind {
         std::env::set_var("POCKET_NAS_BIND", bind);
     }
+    // A restore never starts a server, never shows a tray icon and never opens a browser. It
+    // takes the data folder's single-server lock itself (see `restore_database_locked`), so a
+    // running server is refused with a non-zero exit instead of being treated as "already
+    // running, open it".
+    if restore_requested() {
+        init_logging(None);
+        std::process::exit(restore_command().unwrap_or(2));
+    }
     let want_tray = tray::should_start(&cli);
     let data_dir = pocket_nas_server::default_data_dir();
 
@@ -42,10 +50,6 @@ fn main() {
     // With a console of its own and no terminal to read it, logs go to a file instead.
     let release_console = want_tray && tray::console_owned_alone();
     init_logging(release_console.then(|| data_dir.join(tray::LOG_FILE)).as_deref());
-
-    if let Some(code) = restore_command() {
-        std::process::exit(code);
-    }
 
     let bind = ["POCKET_NAS_BIND", "HEARTH_BIND", "NAS_BIND"]
         .into_iter()
@@ -118,6 +122,11 @@ async fn serve(listener: tokio::net::TcpListener, app: axum::Router, stop: impl 
         .unwrap_or_else(|err| panic!("server stopped: {err}"));
     // The server has stopped cleanly: take a last database backup if the newest is over a day old.
     pocket_nas_server::backup_on_shutdown();
+}
+
+/// True when `--restore-db` is on the command line.
+fn restore_requested() -> bool {
+    std::env::args().skip(1).any(|arg| arg == "--restore-db" || arg.starts_with("--restore-db="))
 }
 
 /// `--restore-db <file>`: replaces the database from a backup file, then exits instead of serving.

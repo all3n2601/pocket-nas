@@ -77,9 +77,14 @@ pub fn protect_data_dir(data_dir: &Path) {
 
 /// True for the data folder and everything inside it. Walkers that already hold a canonical
 /// path (zip, copy, the indexer) skip these entries.
+///
+/// The one exception is the sample-files folder (`<data>/sample-files`, see `sample.rs`). The
+/// server creates it itself, it only ever holds generated demo files, and "Add sample files"
+/// registers it as a share, so it must stay reachable.
 pub fn in_data_dir(path: &Path) -> bool {
     let dirs = DATA_DIRS.lock().unwrap_or_else(|e| e.into_inner());
-    dirs.iter().any(|dir| is_inside(dir, path))
+    dirs.iter()
+        .any(|dir| is_inside(dir, path) && !is_inside(&dir.join(crate::sample::DIR_NAME), path))
 }
 
 /// True for the data folder and every folder that contains it. Renaming, moving or trashing one

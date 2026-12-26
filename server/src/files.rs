@@ -147,6 +147,11 @@ pub(crate) fn reject_data_dir(state: &AppState, share_path: &Path) -> Result<(),
     let Ok(data) = dunce::canonicalize(&state.data_dir) else {
         return Ok(());
     };
+    // The sample-files folder lives inside the data folder on purpose (see `sample.rs`): it only
+    // ever holds generated demo files, so it is the one share allowed to sit there.
+    if paths::same_path(share_path, &crate::sample::sample_dir(&data)) {
+        return Ok(());
+    }
     if paths::is_inside(share_path, &data) || paths::is_inside(&data, share_path) {
         return Err(ApiError::bad("a share cannot include the server's data folder"));
     }

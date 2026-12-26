@@ -280,3 +280,52 @@ async fn a_finished_setup_cannot_be_used_to_create_the_sample_folder() {
     assert_eq!(response.status(), 403);
     assert!(!dir.path().join("data/sample-files").exists());
 }
+
+/// The security audit refuses every path inside the data folder, because the account database
+/// lives there. The sample folder is inside it on purpose, so it must stay readable and
+/// writable through its share, while the rest of the data folder stays out of reach.
+#[tokio::test]
+async fn sample_files_are_usable_through_their_share_but_the_data_folder_is_not() {
+    let (dir, server) = owner_server().await;
+    let installed = json_of(call(&server, reqwest::Method::POST, "/api/v1/sample").await).await;
+    let id = installed["share"]["id"].as_i64().unwrap();
+
+    let listing = call(&server, reqwest::Method::GET, &format!("/api/v1/shares/{id}/files?path=")).await;
+    assert_eq!(listing.status(), 200);
+    let download = call(
+        &server,
+        reqwest::Method::GET,
+        &format!("/api/v1/shares/{id}/download?path=Welcome%20to%20Pocket%20NAS.md"),
+    )
+    .await;
+    assert_eq!(download.status(), 200);
+    assert!(!download.bytes().await.unwrap().is_empty());
+
+    // Writing into the sample share works (it is writable) ...
+    let mkdir = server
+        .client
+        .post(format!("{}/api/v1/shares/{id}/mkdir", server.base))
+        .json(&json!({ "path": "mine" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(mkdir.status().is_success(), "{}", mkdir.status());
+    assert!(dir.path().join("data/sample-files/mine").is_dir());
+
+    // ... but the share cannot be used to climb into the rest of the data folder.
+    for escape in ["..%2Fhearth.db", "..%2F..%2Fdata%2Fhearth.db"] {
+        let response = call(&server, reqwest::Method::GET, &format!("/api/v1/shares/{id}/download?path={escape}")).await;
+        assert!(response.status().is_client_error(), "{escape}: {}", response.status());
+    }
+
+    // An ordinary share of the data folder itself is still refused.
+    let data = dir.path().join("data");
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&json!({ "name": "Data", "path": data, "writable": false }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 400);
+}

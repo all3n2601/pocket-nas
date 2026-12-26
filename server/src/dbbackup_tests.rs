@@ -438,3 +438,117 @@ fn restore_drops_sign_in_tokens_even_from_a_hand_copied_file() {
     assert_eq!(count(&live, "users"), 1);
     assert!(raw.exists() && count(&Connection::open(&raw).unwrap(), "sessions") == 1, "the file you passed in is not modified");
 }
+
+// ------------------------------------------------- agent tokens and share links
+
+/// Adds an agent (MCP) token and a share link to the fixture's live database.
+fn add_agent_token_and_share_link(f: &Fixture) {
+    f.conn
+        .execute(
+            "INSERT INTO mcp_tokens (id, name, token_hash, access, share_ids, created_by, created_at)
+             VALUES ('t1', 'AGENT-NAME', 'MCP-TOKEN-HASH-SECRET', 'read', '[]', 'ada', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    f.conn
+        .execute(
+            "INSERT INTO share_links (token, share_id, path, mode, created_at)
+             VALUES ('SHARE-LINK-TOKEN-SECRET', 1, 'a.txt', 'download', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+}
+
+#[test]
+fn the_scrub_list_covers_every_sign_in_credential_table() {
+    for table in ["sessions", "mcp_tokens"] {
+        assert!(SCRUBBED_TABLES.contains(&table), "{table} must be scrubbed from every snapshot");
+    }
+    assert!(DOWNLOAD_SCRUBBED_TABLES.contains(&"share_links"));
+    assert!(RESTORE_CLEARED_TABLES.contains(&"mcp_tokens"));
+}
+
+#[test]
+fn download_snapshot_has_no_agent_tokens_and_no_share_link_tokens() {
+    let f = fixture();
+    add_agent_token_and_share_link(&f);
+    let out = f.data().join("snap.db");
+    write_snapshot(&f.db_path, &out, Scrub::Download).unwrap();
+
+    let snap = Connection::open_with_flags(&out, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(count(&snap, "mcp_tokens"), 0);
+    assert_eq!(count(&snap, "share_links"), 0);
+    drop(snap);
+    let bytes = fs::read(&out).unwrap();
+    for secret in ["MCP-TOKEN-HASH-SECRET", "SHARE-LINK-TOKEN-SECRET"] {
+        assert!(!contains(&bytes, secret), "{secret} leaked into the snapshot file");
+    }
+}
+
+#[test]
+fn local_snapshot_has_no_agent_tokens_but_keeps_share_links() {
+    let f = fixture();
+    add_agent_token_and_share_link(&f);
+    let out = f.data().join("local.db");
+    write_snapshot(&f.db_path, &out, Scrub::Local).unwrap();
+    let snap = Connection::open_with_flags(&out, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(count(&snap, "mcp_tokens"), 0, "agent tokens are never kept, even in a local backup");
+    assert_eq!(count(&snap, "share_links"), 1);
+}
+
+#[test]
+fn restore_drops_agent_tokens_even_from_a_hand_copied_file() {
+    let source = fixture();
+    add_agent_token_and_share_link(&source);
+    source.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    let raw = source.data().join("raw-copy.db");
+    fs::copy(&source.db_path, &raw).unwrap();
+    assert_eq!(count(&Connection::open(&raw).unwrap(), "mcp_tokens"), 1);
+
+    let target = tempfile::tempdir().unwrap();
+    restore_database(target.path(), &raw, at(2026, 12, 26, 9)).unwrap();
+    let live = Connection::open(target.path().join("hearth.db")).unwrap();
+    assert_eq!(count(&live, "mcp_tokens"), 0);
+    assert_eq!(count(&live, "share_links"), 1, "a backup made on this machine keeps its share links");
+    let bytes = fs::read(target.path().join("hearth.db")).unwrap();
+    assert!(!contains(&bytes, "MCP-TOKEN-HASH-SECRET"), "the token hash must not survive in unused pages");
+}
+
+// ------------------------------------------------------ the single-server lock
+
+#[test]
+fn restore_refuses_while_a_server_holds_the_data_folder_lock() {
+    let source = fixture();
+    let backup = write_backup_of(&source, "backup.db");
+    let target = tempfile::tempdir().unwrap();
+    // The server's database is idle (nothing has it open), but the server holds its lock:
+    // exactly the moment the database probe alone cannot see.
+    drop(db::open_checked(target.path().join("hearth.db")).unwrap());
+    let before = fs::read(target.path().join("hearth.db")).unwrap();
+    let server = crate::instance::acquire(target.path()).unwrap();
+    server.record_port(8787);
+
+    let err = restore_database_locked(target.path(), &backup, at(2026, 12, 26, 9)).unwrap_err();
+    assert!(err.contains("is running") && err.contains("8787") && err.contains("Quit"), "{err}");
+    assert_eq!(fs::read(target.path().join("hearth.db")).unwrap(), before, "the database is untouched");
+    let leftovers: Vec<_> = fs::read_dir(target.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains("before-restore") || n.contains("restore-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+    drop(server);
+
+    restore_database_locked(target.path(), &backup, at(2026, 12, 26, 9)).unwrap();
+}
+
+#[test]
+fn the_restore_holds_the_lock_so_a_server_cannot_start_in_the_middle() {
+    // After a restore the lock is free again for the server that is started next.
+    let source = fixture();
+    let backup = write_backup_of(&source, "backup.db");
+    let target = tempfile::tempdir().unwrap();
+    restore_database_locked(target.path(), &backup, at(2026, 12, 26, 9)).unwrap();
+    crate::instance::acquire(target.path()).expect("the lock is released when the restore is done");
+}

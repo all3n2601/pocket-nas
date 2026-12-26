@@ -60,18 +60,29 @@ const AI_KEY_SETTING: &str = "ai_api_key_enc";
 /// restore settings and accounts, not live logins).
 const SCRUBBED_TABLES: &[&str] = &[
     "sessions",    // sign-in tokens (hashed): restoring must not resurrect logins
+    "mcp_tokens",  // agent access tokens (hashed): a backup must never carry a working agent login
     "uploads",     // unfinished uploads: their `.partial` files are not in the backup
     "file_fts",    // search index text, rebuilt by the scanner
     "file_index",  // search index, rebuilt by the scanner
     "file_hash",   // duplicate finder cache, rebuilt on demand
 ];
 
+/// Tables that are emptied only in a snapshot that leaves the machine (the download). A share
+/// link is a bearer secret: its token in the URL is the whole credential for a download, and
+/// the table stores it as is. A backup that stays in the data folder keeps them.
+const DOWNLOAD_SCRUBBED_TABLES: &[&str] = &["share_links"];
+
+/// Tables emptied in the private copy installed by a restore, whatever file it came from. A
+/// hand-copied live database has not been through [`scrub_snapshot`]. Link tokens are not in
+/// this list: restoring a backup made on this machine should keep its share links.
+const RESTORE_CLEARED_TABLES: &[&str] = &["sessions", "uploads", "mcp_tokens"];
+
 /// How much to strip from a snapshot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scrub {
     /// Stays on this machine, next to the key file: keeps the stored assistant key.
     Local,
-    /// Leaves the machine: also drops the stored assistant API key.
+    /// Leaves the machine: also drops the stored assistant API key and every share link token.
     Download,
 }
 
@@ -124,22 +135,23 @@ fn write_snapshot_inner(db_path: &Path, dest: &Path, scrub: Scrub) -> Result<(),
     Ok(())
 }
 
+fn table_exists(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
+    let found: i64 =
+        conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = ?1 AND type IN ('table')", [table], |r| r.get(0))?;
+    Ok(found > 0)
+}
+
 fn scrub_snapshot(snap: &Connection, scrub: Scrub) -> rusqlite::Result<()> {
     let tx = snap.unchecked_transaction()?;
-    for table in SCRUBBED_TABLES {
-        let exists: i64 =
-            tx.query_row("SELECT count(*) FROM sqlite_master WHERE name = ?1 AND type IN ('table')", [table], |r| r.get(0))?;
-        if exists > 0 {
-            // Names come from the constant list above, never from a request.
+    let download = if scrub == Scrub::Download { DOWNLOAD_SCRUBBED_TABLES } else { &[] };
+    for table in SCRUBBED_TABLES.iter().chain(download) {
+        if table_exists(&tx, table)? {
+            // Names come from the constant lists above, never from a request.
             tx.execute(&format!("DELETE FROM \"{table}\""), [])?;
         }
     }
-    if scrub == Scrub::Download {
-        let has_settings: i64 =
-            tx.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'settings' AND type = 'table'", [], |r| r.get(0))?;
-        if has_settings > 0 {
-            tx.execute("UPDATE settings SET value = '' WHERE key = ?1", [AI_KEY_SETTING])?;
-        }
+    if scrub == Scrub::Download && table_exists(&tx, "settings")? {
+        tx.execute("UPDATE settings SET value = '' WHERE key = ?1", [AI_KEY_SETTING])?;
     }
     tx.commit()
 }
@@ -515,15 +527,18 @@ pub fn validate_backup_file(file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Empties `sessions` and `uploads` in the (private, staged) copy that is about to be installed.
+/// Empties the sign-in and agent-token tables in the (private, staged) copy that is about to be installed.
 fn clear_logins_in(staged: &Path) -> Result<(), String> {
     let fail = |e: rusqlite::Error| format!("prepare the backup for use: {e}");
     let conn = Connection::open_with_flags(staged, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(fail)?;
     let _: String = conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0)).map_err(fail)?;
     conn.pragma_update(None, "secure_delete", "ON").map_err(fail)?;
     let tx = conn.unchecked_transaction().map_err(fail)?;
-    tx.execute("DELETE FROM sessions", []).map_err(fail)?;
-    tx.execute("DELETE FROM uploads", []).map_err(fail)?;
+    for table in RESTORE_CLEARED_TABLES {
+        if table_exists(&tx, table).map_err(fail)? {
+            tx.execute(&format!("DELETE FROM \"{table}\""), []).map_err(fail)?;
+        }
+    }
     tx.commit().map_err(fail)?;
     drop(conn);
     remove_sidecars(staged);
@@ -618,11 +633,32 @@ fn install_staged(data_dir: &Path, live: &Path, target: &Path, staged: &Path, no
     Ok(Restored { moved_aside, installed: target.to_path_buf() })
 }
 
+/// Like [`restore_database`], but first takes the data folder's single-server lock (the one
+/// the server holds while it runs, see `instance.rs`) and keeps it until the restore is done.
+/// A server that is running, starting, or itself restoring is refused with a message that says
+/// so. This is the check that works even when the database file looks idle; the probe in
+/// [`ensure_database_not_in_use`] stays as a second line of defence.
+pub fn restore_database_locked(data_dir: &Path, source: &Path, now: DateTime<Utc>) -> Result<Restored, String> {
+    let _lock = match crate::instance::acquire(data_dir) {
+        Ok(lock) => Some(lock),
+        Err(crate::instance::LockError::AlreadyRunning { port }) => {
+            let at = port.map(|p| format!(" (it listens on port {p})")).unwrap_or_default();
+            return Err(format!(
+                "Pocket NAS is running with this data folder{at}. Quit it first (tray menu or Ctrl-C), then run the restore again"
+            ));
+        }
+        // A folder that cannot be locked (read-only, a share without locks): the database probe
+        // below still protects a running server.
+        Err(crate::instance::LockError::Io(_)) => None,
+    };
+    restore_database(data_dir, source, now)
+}
+
 /// `pocket-nas-server --restore-db <file>`: restores into the normal data folder and returns the
 /// text to show the operator.
 pub fn restore_cli(file: &Path) -> Result<String, String> {
     let data_dir = crate::default_data_dir();
-    let restored = restore_database(&data_dir, file, Utc::now())?;
+    let restored = restore_database_locked(&data_dir, file, Utc::now())?;
     let mut text = format!("Restored the database from {}\n  installed: {}\n", file.display(), restored.installed.display());
     match &restored.moved_aside {
         Some(aside) => text.push_str(&format!("  the previous database was kept as: {}\n", aside.display())),

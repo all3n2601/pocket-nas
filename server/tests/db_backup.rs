@@ -205,3 +205,55 @@ async fn a_downloaded_backup_restores_into_a_working_server() {
     let shares: serde_json::Value = restored.client.get(format!("{}/api/v1/shares", restored.base)).send().await.unwrap().json().await.unwrap();
     assert_eq!(shares.as_array().unwrap().len(), 1);
 }
+
+/// Agent (MCP) tokens and share link tokens are credentials. A backup is downloaded and often
+/// kept in a cloud folder, so neither may be in it.
+#[tokio::test]
+async fn downloaded_backup_has_no_agent_tokens_and_no_share_link_tokens() {
+    let (dir, server) = server_with_owner().await;
+
+    let enable = server
+        .client
+        .put(format!("{}/api/v1/mcp/settings", server.base))
+        .json(&serde_json::json!({ "enabled": true }))
+        .send()
+        .await
+        .unwrap();
+    assert!(enable.status().is_success(), "{}", enable.status());
+    let created = server
+        .client
+        .post(format!("{}/api/v1/mcp/tokens", server.base))
+        .json(&serde_json::json!({ "name": "agent", "share_ids": [1], "access": "read" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let agent_token = created.json::<serde_json::Value>().await.unwrap()["token"].as_str().unwrap().to_string();
+
+    std::fs::write(dir.path().join("share").join("a.txt"), "hello").unwrap();
+    let link = server
+        .client
+        .post(format!("{}/api/v1/share-links", server.base))
+        .json(&serde_json::json!({ "share_id": 1, "path": "a.txt", "mode": "download" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(link.status().is_success(), "{}", link.status());
+    let link_token = link.json::<serde_json::Value>().await.unwrap()["token"].as_str().unwrap().to_string();
+
+    let live = open_readonly(&dir.path().join("data").join("hearth.db"));
+    let tokens: i64 = live.query_row("SELECT count(*) FROM mcp_tokens", [], |r| r.get(0)).unwrap();
+    let links: i64 = live.query_row("SELECT count(*) FROM share_links", [], |r| r.get(0)).unwrap();
+    assert_eq!((tokens, links), (1, 1), "the live database has both");
+    drop(live);
+
+    let bytes = server.client.get(backup_url(&server)).send().await.unwrap().bytes().await.unwrap();
+    let file = dir.path().join("downloaded.db");
+    std::fs::write(&file, &bytes).unwrap();
+    let snap = open_readonly(&file);
+    let tokens: i64 = snap.query_row("SELECT count(*) FROM mcp_tokens", [], |r| r.get(0)).unwrap();
+    let links: i64 = snap.query_row("SELECT count(*) FROM share_links", [], |r| r.get(0)).unwrap();
+    assert_eq!((tokens, links), (0, 0));
+    assert!(!contains(&bytes, &link_token), "share link token leaked into the download");
+    assert!(!contains(&bytes, &agent_token), "agent token leaked into the download");
+}

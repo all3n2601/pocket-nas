@@ -232,11 +232,18 @@ struct Migration {
 /// New *tables* may still be added to [`SCHEMA`] as `CREATE TABLE IF NOT EXISTS` (they are
 /// additive and run on every start). Use a numbered migration for anything that is not: a new
 /// column, a data rewrite, an index on existing data.
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "baseline: session and user columns of older builds",
-    apply: migrate_v1_baseline,
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "baseline: session and user columns of older builds",
+        apply: migrate_v1_baseline,
+    },
+    Migration {
+        version: 2,
+        name: "agent access: mcp_tokens table",
+        apply: migrate_v2_mcp_tokens,
+    },
+];
 
 /// The schema version this build writes, and the newest one it can read.
 pub fn latest_schema_version() -> i64 {
@@ -288,7 +295,12 @@ fn migrate_v1_baseline(conn: &Transaction) -> Result<(), ApiError> {
         conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'owner'", [])
             .map_err(db_err)?;
     }
-    // Agent access (MCP): API tokens that work only on `/mcp`. Only the SHA-256 hash is stored.
+    Ok(())
+}
+
+/// Migration 2. Agent access (MCP): API tokens that work only on `/mcp`. Only the SHA-256 hash
+/// is stored. Written as `IF NOT EXISTS` so it is also safe on a database that already has it.
+fn migrate_v2_mcp_tokens(conn: &Transaction) -> Result<(), ApiError> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS mcp_tokens (
            id TEXT PRIMARY KEY,
