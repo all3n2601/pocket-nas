@@ -186,7 +186,7 @@ Follow what is already in the file you are editing. When in doubt, copy the near
 - Use stable Rust, edition 2021.
 - Return errors through the existing error type in `server/src/error.rs`. Avoid `unwrap()` and `expect()` outside tests.
 - Add tests in the module, or in `server/tests/api.rs` for HTTP behaviour.
-- Format only the lines you change. The tree is not yet fully `rustfmt`-clean, so please do not reformat whole files in a feature pull request.
+- Run `cargo fmt` before you commit. CI fails if `cargo fmt --check` or `cargo clippy --all-targets -- -D warnings` reports anything.
 
 **TypeScript and React (`web/`)**
 
