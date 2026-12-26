@@ -1380,7 +1380,7 @@ Any signed-in user. A summary for a dashboard:
 
 ### `GET /api/v1/system/info`
 
-Any signed-in user. Runtime facts for support requests:
+Any signed-in user. Runtime facts for support requests. `data_dir` is only returned to an owner or admin; for a `member` the field is left out and everything else is the same:
 
 ```json
 {
@@ -1389,7 +1389,7 @@ Any signed-in user. Runtime facts for support requests:
 }
 ```
 
-`data_dir` is the absolute path of the server's data folder, so it can contain the operating system user name. Do not display it by default or paste it into public bug reports.
+`data_dir` (admins only) is the absolute path of the server's data folder, so it can contain the operating system user name. Do not display it by default or paste it into public bug reports. A client must treat it as optional.
 
 ### `GET /api/v1/system/browse?path=`
 

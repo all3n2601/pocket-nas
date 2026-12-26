@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::{db_err, ApiError};
-use crate::{auth, db, disks, paths, tunnel, AppState};
+use crate::{auth, db, disks, paths, sharing, tunnel, AppState};
 
 #[derive(Deserialize)]
 pub struct BrowseQuery {
@@ -107,7 +107,7 @@ pub async fn healthz(State(state): State<AppState>) -> Json<Value> {
 
 /// Authenticated runtime diagnostics for developers and operators.
 pub async fn system_info(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
-    auth::require(&state, &headers)?;
+    let user = auth::require(&state, &headers)?;
     let (shares, users, indexed, trash_items) = state.with_conn(|conn| {
         let shares: i64 = conn.query_row("SELECT count(*) FROM shares", [], |r| r.get(0)).map_err(db_err)?;
         let users: i64 = conn.query_row("SELECT count(*) FROM users", [], |r| r.get(0)).map_err(db_err)?;
@@ -116,18 +116,22 @@ pub async fn system_info(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok((shares, users, indexed, trash_items))
     })?;
     let db_bytes = fs::metadata(state.data_dir.join("hearth.db")).map(|m| m.len()).unwrap_or(0);
-    let data_dir: PathBuf = state.data_dir.clone();
-    Ok(Json(json!({
+    let mut info = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
-        "data_dir": data_dir.to_string_lossy().to_string(),
         "db_bytes": db_bytes,
         "shares": shares,
         "users": users,
         "indexed_entries": indexed,
         "trash_items": trash_items,
-    })))
+    });
+    // The absolute data folder can contain the operating system user name: admins only.
+    if sharing::require_admin(&state, user.id).is_ok() {
+        let data_dir: PathBuf = state.data_dir.clone();
+        info["data_dir"] = json!(data_dir.to_string_lossy().to_string());
+    }
+    Ok(Json(info))
 }
 
 fn detect_lan_ip() -> Option<String> {

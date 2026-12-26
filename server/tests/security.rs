@@ -382,6 +382,27 @@ async fn ai_batches_only_touch_shares_the_admin_enabled() {
 }
 
 #[tokio::test]
+async fn system_info_shows_the_data_folder_to_admins_only() {
+    let (_dir, server) = fresh().await;
+    let bob = member(&server).await;
+    let url = format!("{}/api/v1/system/info", server.base);
+
+    let admin: Value = server.client.get(&url).send().await.unwrap().json().await.unwrap();
+    assert_eq!(admin["data_dir"], server.data.to_string_lossy().as_ref());
+
+    let response = bob.get(&url).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let text = response.text().await.unwrap();
+    assert!(!text.contains(server.data.to_string_lossy().as_ref()), "a member must not see the data folder: {text}");
+    let seen: Value = serde_json::from_str(&text).unwrap();
+    assert!(seen.get("data_dir").is_none());
+    // Everything else keeps its documented shape.
+    for key in ["version", "os", "arch", "db_bytes", "shares", "users", "indexed_entries", "trash_items"] {
+        assert!(seen.get(key).is_some(), "missing {key}");
+    }
+}
+
+#[tokio::test]
 async fn member_cannot_mount_host_folders_or_browse_the_host() {
     let (dir, server) = fresh().await;
     let bob = member(&server).await;
