@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket NAS: a private file server on the computer you already own</title>
+  <meta name="description" content="Pocket NAS turns a computer you already own into a private home file server. Open files from any browser, stream video to your phone and back up your camera roll, with no cloud account. Free and open source.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#090A0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+
+  <!-- Open Graph / Twitter. The image path is relative so the page works anywhere;
+       most social networks want an absolute URL, so after you deploy, change it to
+       your full address (see site/README.md). -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Pocket NAS: a private file server on the computer you already own">
+  <meta property="og:description" content="Open files from any browser, stream video to your phone and back up your camera roll. No cloud account. Free and open source.">
+  <meta property="og:image" content="assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Pocket NAS: a private file server on the computer you already own">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Pocket NAS: a private file server on the computer you already own">
+  <meta name="twitter:description" content="Open files from any browser, stream video to your phone and back up your camera roll. No cloud account. Free and open source.">
+  <meta name="twitter:image" content="assets/og.png">
+
+  <script>
+    /* Set the theme before first paint so there is no flash. Saved choice wins, otherwise the system setting. */
+    (function () {
+      var root = document.documentElement;
+      root.classList.add("js");
+      var saved = null;
+      try { saved = localStorage.getItem("pocket-nas-site-theme"); } catch (e) {}
+      var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      root.setAttribute("data-theme", saved === "light" || saved === "dark" ? saved : dark ? "dark" : "light");
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Icon sprite. Inline so the page works from file:// and needs no requests. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="logo-grad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#2563EB"/>
+        <stop offset="1" stop-color="#38BDF8"/>
+      </linearGradient>
+    </defs>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-transfer" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11 3.5 12.8 8 17.5 9.8 12.8 11.6 11 16.3 9.2 11.6 4.5 9.8 9.2 8z"/><path d="m18.5 14.5.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 16.9 6.7 19.6l1-5.8L3.5 9.7l5.9-.9z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-8 9"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 4v4.5H8"/><path d="M12 8v4.5l3 1.8"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="m6 7 1 13h10l1-13"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+    <symbol id="i-disk" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="m3 13 2.5-7h13L21 13"/><path d="M7 16.5h.01M11 16.5h4"/></symbol>
+    <symbol id="i-backup" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M12 16.5V9m0 0-2.5 2.5M12 9l2.5 2.5"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-5 4v-4h-.5A.5.5 0 0 1 4 15.5z"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 20 6v5.5c0 4.5-3.2 8-8 9.5-4.8-1.5-8-5-8-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></symbol>
+    <symbol id="i-house" viewBox="0 0 24 24"><path d="m4 11 8-7 8 7v8a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="2"/><path d="M2.5 19h19"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M9 20h6M12 16v4"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.8 16a5 5 0 0 1 6.4 0"/><path d="M12 19.5h.01"/></symbol>
+    <symbol id="i-mesh" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="m7.2 8 3.7 8M16.8 8l-3.7 8M8.2 6h7.6"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 9.5 4 4 0 0 1 17.5 18z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5v-1a2.5 2.5 0 0 0-2.5-2.5H7A2.5 2.5 0 0 0 4.5 7.5V13A2.5 2.5 0 0 0 7 15.5h1.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></symbol>
+    <symbol id="chip-img" viewBox="0 0 20 20"><circle cx="7" cy="7.5" r="1.7" fill="#fff" stroke="none"/><path d="m3.5 15 4.2-4.6 2.8 2.8 2.2-2.4 3.8 4.2z" fill="#fff" stroke="none"/></symbol>
+    <symbol id="chip-video" viewBox="0 0 20 20"><path d="M7.6 5.8v8.4l6.8-4.2z" fill="#fff" stroke="none"/></symbol>
+    <symbol id="chip-doc" viewBox="0 0 20 20"><path d="M6 6.5h8M6 10h8M6 13.5h5" stroke="#fff" stroke-width="1.8" stroke-linecap="round" fill="none"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Pocket NAS, back to top">
+        <svg class="brand-mark" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
+          <rect width="64" height="64" rx="16" fill="url(#logo-grad)"/>
+          <circle cx="32" cy="14.5" r="3" fill="#fff"/>
+          <path d="M18.5 33 32 22l13.5 11v12.5a2 2 0 0 1-2 2h-23a2 2 0 0 1-2-2z" fill="none" stroke="#fff" stroke-width="3.4" stroke-linejoin="round"/>
+          <path d="M28 47.5v-8h8v8" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <span class="brand-name">Pocket NAS</span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li><a href="#promise">Privacy</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#anywhere">Anywhere</a></li>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#faq">FAQ</a></li>
+        </ul>
+      </nav>
+      <div class="header-actions">
+        <a class="icon-link" href="https://github.com/all3n2601/pocket-nas" aria-label="Pocket NAS on GitHub">
+          <svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>
+        </a>
+        <button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch to dark theme">
+          <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+          <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-small btn-primary header-cta" href="#install">Get started</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <h1 id="hero-title">A private file server on the computer you already own.</h1>
+          <p class="lead">Open your files from any browser, stream video to your phone and back up your camera roll. No cloud account, no subscription, no new hardware.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#install">Get started</a>
+            <a class="btn btn-ghost" href="https://github.com/all3n2601/pocket-nas">
+              <svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>
+              View on GitHub
+            </a>
+          </div>
+          <p class="fineprint">Free and open source under the MIT licence. Early-stage software: today you install it from source, with a terminal.</p>
+        </div>
+
+        <figure class="hero-scene" id="flow">
+          <svg viewBox="0 0 640 470" role="img" aria-labelledby="flow-title flow-desc" xmlns="http://www.w3.org/2000/svg">
+            <title id="flow-title">Files moving from a home computer to a phone and a laptop</title>
+            <desc id="flow-desc">An animation of file icons travelling from a desktop computer at home to a phone and a laptop.</desc>
+            <defs>
+              <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+                <stop offset="0" stop-color="var(--accent)" stop-opacity="0.2"/>
+                <stop offset="1" stop-color="var(--accent)" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <g aria-hidden="true">
+              <rect x="0" y="0" width="640" height="470" fill="url(#glow)"/>
+
+              <!-- routes -->
+              <path id="route-phone" class="route" d="M196 206 C330 206 360 112 511 112"/>
+              <path id="route-laptop" class="route" d="M196 262 C330 262 350 372 536 372"/>
+
+              <!-- computer -->
+              <g class="device" id="dev-pc" transform="translate(36 160)">
+                <rect class="body" width="208" height="140" rx="16"/>
+                <rect class="screen" x="10" y="10" width="188" height="112" rx="9"/>
+                <rect class="tile" x="24" y="24" width="46" height="36" rx="8"/>
+                <rect class="tile" x="80" y="24" width="46" height="36" rx="8"/>
+                <rect class="tile" x="136" y="24" width="46" height="36" rx="8"/>
+                <rect class="row" x="24" y="76" width="120" height="6" rx="3"/>
+                <rect class="row" x="24" y="92" width="86" height="6" rx="3"/>
+                <circle class="live" cx="182" cy="95" r="4.5"/>
+                <rect class="neck" x="92" y="140" width="24" height="22"/>
+                <rect class="foot" x="62" y="160" width="84" height="9" rx="4.5"/>
+              </g>
+              <text class="label" x="140" y="342" text-anchor="middle">Your computer</text>
+              <text class="sublabel" x="140" y="362" text-anchor="middle">Files stay on its disks</text>
+
+              <!-- phone -->
+              <g class="device" id="dev-phone" transform="translate(468 34)">
+                <rect class="body" width="86" height="158" rx="19"/>
+                <rect class="screen" x="6" y="6" width="74" height="146" rx="14"/>
+                <rect class="notch" x="30" y="11" width="26" height="6" rx="3"/>
+                <rect class="tile" x="14" y="30" width="27" height="27" rx="6"/>
+                <rect class="tile" x="45" y="30" width="27" height="27" rx="6"/>
+                <rect class="tile" x="14" y="61" width="27" height="27" rx="6"/>
+                <rect class="tile" x="45" y="61" width="27" height="27" rx="6"/>
+                <rect class="tile" x="14" y="92" width="27" height="27" rx="6"/>
+                <rect class="tile" x="45" y="92" width="27" height="27" rx="6"/>
+              </g>
+              <text class="label" x="511" y="226" text-anchor="middle">Your phone</text>
+
+              <!-- laptop -->
+              <g class="device" id="dev-laptop" transform="translate(436 322)">
+                <rect class="body" x="14" y="0" width="172" height="104" rx="11"/>
+                <rect class="screen" x="22" y="8" width="156" height="88" rx="6"/>
+                <rect class="tile" x="34" y="20" width="40" height="30" rx="7"/>
+                <rect class="tile" x="82" y="20" width="40" height="30" rx="7"/>
+                <rect class="tile" x="130" y="20" width="36" height="30" rx="7"/>
+                <rect class="row" x="34" y="62" width="96" height="6" rx="3"/>
+                <rect class="row" x="34" y="76" width="68" height="6" rx="3"/>
+                <path class="foot" d="M0 108h200v3a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8z"/>
+              </g>
+              <text class="label" x="536" y="456" text-anchor="middle">Your laptop</text>
+
+              <!-- arrival rings -->
+              <circle class="ping" id="ping-phone" cx="511" cy="113" r="46"/>
+              <circle class="ping" id="ping-laptop" cx="536" cy="372" r="64"/>
+
+              <!-- files in flight -->
+              <g id="chips">
+                <g class="chip" data-route="route-phone" data-delay="0">
+                  <rect class="chip-bg" width="150" height="34" rx="11"/>
+                  <rect class="chip-icon c-img" x="7" y="7" width="20" height="20" rx="6"/>
+                  <use href="#chip-img" x="7" y="7" width="20" height="20"/>
+                  <text class="chip-text" x="35" y="21.5">Lake-morning.png</text>
+                </g>
+                <g class="chip" data-route="route-laptop" data-delay="1.75">
+                  <rect class="chip-bg" width="150" height="34" rx="11"/>
+                  <rect class="chip-icon c-video" x="7" y="7" width="20" height="20" rx="6"/>
+                  <use href="#chip-video" x="7" y="7" width="20" height="20"/>
+                  <text class="chip-text" x="35" y="21.5">Birthday-dinner.mp4</text>
+                </g>
+                <g class="chip" data-route="route-phone" data-delay="3.5">
+                  <rect class="chip-bg" width="150" height="34" rx="11"/>
+                  <rect class="chip-icon c-img" x="7" y="7" width="20" height="20" rx="6"/>
+                  <use href="#chip-img" x="7" y="7" width="20" height="20"/>
+                  <text class="chip-text" x="35" y="21.5">IMG_4102.png</text>
+                </g>
+                <g class="chip" data-route="route-laptop" data-delay="5.25">
+                  <rect class="chip-bg" width="150" height="34" rx="11"/>
+                  <rect class="chip-icon c-doc" x="7" y="7" width="20" height="20" rx="6"/>
+                  <use href="#chip-doc" x="7" y="7" width="20" height="20"/>
+                  <text class="chip-text" x="35" y="21.5">Budget 2026.csv</text>
+                </g>
+              </g>
+            </g>
+          </svg>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Privacy and ownership -->
+    <section class="section" id="promise" aria-labelledby="promise-title">
+      <div class="container split">
+        <div class="split-lead split-sticky">
+          <h2 id="promise-title">Your files stay on your machine.</h2>
+          <p class="lead-sm">Pocket NAS is a server you run yourself. It reads and writes the folders you choose on your own disks, and that is where your files live.</p>
+        </div>
+        <ul class="promise-list">
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-disk"/></svg>
+            <div>
+              <h3>No Pocket NAS cloud</h3>
+              <p>There is no account to create and nothing to sign up for. The server does not register with a service, and it does not open a port on your router.</p>
+            </div>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-folder"/></svg>
+            <div>
+              <h3>You pick what is shared</h3>
+              <p>A fresh install shares nothing. During setup you choose the folders or disks to publish, and every path a client asks for is checked against its folder before the server touches the disk.</p>
+            </div>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-trash"/></svg>
+            <div>
+              <h3>Deleting is never final</h3>
+              <p>Deleted files move to a trash inside the same share. You can restore them for 30 days, then they are removed for good.</p>
+            </div>
+          </li>
+        </ul>
+      </div>
+      <div class="container">
+        <aside class="callout" aria-label="What changes when you leave home">
+          <svg class="icon icon-lg" aria-hidden="true"><use href="#i-globe"/></svg>
+          <p><strong>Away from home is your choice.</strong> Remote access is optional and off by default. Tailscale keeps traffic between your own devices. A Cloudflare tunnel gives you a public web address, and your traffic then passes through Cloudflare. <a href="#anywhere">Compare the options</a>.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Screenshots -->
+    <section class="section section-tint" id="screens" aria-labelledby="screens-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="screens-title">The real interface.</h2>
+          <p class="lead-sm">Screenshots of the web app running against a throwaway demo library of generated files. The phone and Mac app give you the same screens.</p>
+        </div>
+
+        <div class="showcase">
+          <div class="tabs" role="tablist" aria-label="Screenshots" id="shot-tabs">
+            <button class="tab" role="tab" id="tab-files" aria-controls="panel-files" aria-selected="true" type="button">Files</button>
+            <button class="tab" role="tab" id="tab-tidy" aria-controls="panel-tidy" aria-selected="false" tabindex="-1" type="button">Tidy up</button>
+          </div>
+
+          <div class="showcase-stage">
+            <div class="frame">
+              <div class="frame-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+              <div class="tabpanel" role="tabpanel" id="panel-files" aria-labelledby="tab-files">
+                <img class="only-light" src="assets/shot-files-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Pocket NAS Files screen in light theme: a folder of eight generated landscape photos shown as a thumbnail grid, with Upload, New folder, Tidy up, ZIP, Search and Trash buttons above.">
+                <img class="only-dark" src="assets/shot-files-dark.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Pocket NAS Files screen in dark theme: a folder of eight generated landscape photos shown as a thumbnail grid, with Upload, New folder, Tidy up, ZIP, Search and Trash buttons above.">
+              </div>
+              <div class="tabpanel" role="tabpanel" id="panel-tidy" aria-labelledby="tab-tidy">
+                <img class="only-light" src="assets/shot-tidy-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Pocket NAS Tidy up screen in light theme: storage broken down by file type and the biggest folders, with tabs for duplicates, large files, old files and junk.">
+                <img class="only-dark" src="assets/shot-tidy-dark.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Pocket NAS Tidy up screen in dark theme: storage broken down by file type and the biggest folders, with tabs for duplicates, large files, old files and junk.">
+              </div>
+            </div>
+
+            <figure class="phone">
+              <div class="phone-body">
+                <img class="only-light" src="assets/phone-photos-light.webp" width="780" height="1688" loading="lazy" decoding="async" alt="Pocket NAS Photos screen at phone width in light theme: backed-up photos grouped by day.">
+                <img class="only-dark" src="assets/phone-photos-dark.webp" width="780" height="1688" loading="lazy" decoding="async" alt="Pocket NAS Photos screen at phone width in dark theme: backed-up photos grouped by day.">
+              </div>
+              <figcaption>The web app at phone width, showing backed-up photos.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="features-title">Everything you would expect from a home server.</h2>
+          <p class="lead-sm">The web app does it all. The phone and Mac app covers the same ground, apart from first-time server setup and folder management, which are web-only.</p>
+        </div>
+        <ul class="feature-grid">
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-transfer"/></svg>
+            <h3>Browse and transfer</h3>
+            <p>Upload, download, rename, move, copy and zip. Large uploads can resume.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-video"/></svg>
+            <h3>Video that seeks</h3>
+            <p>MP4, MOV, M4V and WebM play straight from the server. With ffmpeg installed, MKV, AVI and HEVC are converted to play too.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-search"/></svg>
+            <h3>Search and Recent</h3>
+            <p>Find files by name, or by what is inside text files. With nothing typed, you see what changed lately.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-sparkles"/></svg>
+            <h3>Tidy up</h3>
+            <p>See where space goes, then clear out duplicates, large files, old files and junk. Everything goes to the trash first.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-star"/></svg>
+            <h3>Favorites and tags</h3>
+            <p>Pin what you open often and label files your own way. Apply actions to many files at once.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-link"/></svg>
+            <h3>Share links</h3>
+            <p>Make a download link or an upload link that expires, with an optional password. Revoke it any time.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-image"/></svg>
+            <h3>Albums and playlists</h3>
+            <p>Group photos into albums and music or video into playlists, in the phone and Mac app.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-backup"/></svg>
+            <h3>Phone photo backup</h3>
+            <p>New photos upload from your camera roll on their own. Photos the server already has are skipped.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-history"/></svg>
+            <h3>File versions</h3>
+            <p>Save a snapshot of a file and restore an earlier copy later.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-activity"/></svg>
+            <h3>Users and activity log</h3>
+            <p>Give family members their own sign-in and see what happened on the server.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-disk"/></svg>
+            <h3>Disk health</h3>
+            <p>Check that your disks are online and how full they are, before it becomes a problem.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-chat"/></svg>
+            <h3>Assistant, if you want it</h3>
+            <p>Bring your own API key to ask for files or reorganise a folder. It shows each move first and you approve it. Off by default.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Reach it from anywhere -->
+    <section class="section section-tint" id="anywhere" aria-labelledby="anywhere-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="anywhere-title">Reach it from anywhere, on your terms.</h2>
+          <p class="lead-sm">By default Pocket NAS answers on your home network only. The <strong>Connect from anywhere</strong> wizard walks you through one of these, and ticks off each step as you finish it.</p>
+        </div>
+
+        <div class="route-grid">
+          <article class="route">
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-wifi"/></svg>
+            <h3>Same Wi-Fi</h3>
+            <p class="route-tag">Home network only</p>
+            <p>Nothing to install. Your phone and computer talk directly.</p>
+            <p class="tradeoff"><strong>Trade-off:</strong> it stops working the moment you leave the house.</p>
+          </article>
+          <article class="route route-pick">
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-mesh"/></svg>
+            <h3>Tailscale</h3>
+            <p class="route-tag">Private, recommended</p>
+            <p>A private network that only your own devices can join. No router changes and no public address.</p>
+            <p class="tradeoff"><strong>Trade-off:</strong> you need a free Tailscale account and its app on the computer and on every device you use.</p>
+          </article>
+          <article class="route">
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-cloud"/></svg>
+            <h3>Cloudflare quick tunnel</h3>
+            <p class="route-tag">Public link</p>
+            <p>One click gives you a temporary <code>https</code> address that works in any browser, with no open router port.</p>
+            <p class="tradeoff"><strong>Trade-off:</strong> your traffic passes through Cloudflare, anyone with the link can reach your sign-in page, and the address changes each time. Needs <code>cloudflared</code> installed.</p>
+          </article>
+        </div>
+
+        <figure class="wizard-shot">
+          <div class="frame">
+            <div class="frame-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+            <img class="only-light" src="assets/shot-connect-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Connect from anywhere wizard in light theme, step 1 of 2: choose between Private with Tailscale (recommended), One-click public link, or Just on my Wi-Fi.">
+            <img class="only-dark" src="assets/shot-connect-dark.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The Connect from anywhere wizard in dark theme, step 1 of 2: choose between Private with Tailscale (recommended), One-click public link, or Just on my Wi-Fi.">
+          </div>
+          <figcaption>The wizard in the web app. Addresses in this screenshot are example values.</figcaption>
+        </figure>
+
+        <p class="more-ways">Your own domain, a Caddy or nginx proxy, or WireGuard also work. The <a href="https://github.com/all3n2601/pocket-nas/blob/main/docs/remote-access.md">remote access guide</a> covers each one, plus a security checklist. Please do not forward a port on your router.</p>
+      </div>
+    </section>
+
+    <!-- Install -->
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="container split split-install">
+        <div class="split-lead split-sticky">
+          <h2 id="install-title">Three steps from a clone to your files.</h2>
+          <p class="lead-sm">You need <a href="https://rustup.rs">Rust</a> and <a href="https://nodejs.org">Node.js</a>. The phone and Mac app also needs <a href="https://flutter.dev">Flutter</a>.</p>
+          <div class="note" role="note">
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-alert"/></svg>
+            <p><strong>Be aware: this is early-stage.</strong> There is no installer, App Store or Play Store listing, and no signed Mac download yet. If you are comfortable in a terminal, it works today.</p>
+          </div>
+        </div>
+
+        <ol class="steps">
+          <li>
+            <h3>Start the server</h3>
+            <p>Clone the repository, build the web app and run the server.</p>
+            <div class="code" data-copy>
+              <pre tabindex="0"><code><span class="c-dim">$</span> git clone https://github.com/all3n2601/pocket-nas
+<span class="c-dim">$</span> cd pocket-nas
+
+<span class="c-dim">$</span> cd web &amp;&amp; npm install &amp;&amp; npm run build
+<span class="c-dim">$</span> cd ../server &amp;&amp; cargo run</code></pre>
+              <button class="copy" type="button" aria-label="Copy the commands for step 1">
+                <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                <span class="copy-label">Copy</span>
+              </button>
+            </div>
+          </li>
+          <li>
+            <h3>Finish setup in your browser</h3>
+            <p>The first screen walks you through creating your account and picking the folders or disks to share. Nothing is published until you do.</p>
+            <div class="code code-inline" data-copy>
+              <pre tabindex="0"><code>http://127.0.0.1:8787</code></pre>
+              <button class="copy" type="button" aria-label="Copy the address for step 2">
+                <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                <span class="copy-label">Copy</span>
+              </button>
+            </div>
+          </li>
+          <li>
+            <h3>Add your phone or Mac <span class="optional">(optional)</span></h3>
+            <p>Run the Flutter app, then enter your computer's address on the same Wi-Fi, for example <code>http://192.168.1.20:8787</code>. Or just open that address in your phone's browser.</p>
+            <div class="code" data-copy>
+              <pre tabindex="0"><code><span class="c-dim">$</span> cd client &amp;&amp; flutter pub get &amp;&amp; flutter run</code></pre>
+              <button class="copy" type="button" aria-label="Copy the command for step 3">
+                <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                <span class="copy-label">Copy</span>
+              </button>
+            </div>
+            <p class="step-note">On Windows, allow the program on private networks if the system asks, so phones on your Wi-Fi can reach it. The server stops when you close the terminal, and running it as a background service is up to you.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Platforms -->
+    <section class="section section-tint" id="platforms" aria-labelledby="platforms-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="platforms-title">Where it runs, and how finished each part is.</h2>
+          <p class="lead-sm">The server runs on macOS, Windows or Linux. Anything with a browser can use the web app. Native apps are built from source for now.</p>
+        </div>
+        <ul class="platform-grid">
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-globe"/></svg>
+            <h3>Web</h3>
+            <p class="status status-ok"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Works today</p>
+            <p>The server serves the web app itself. Open its address in any modern browser, on any device.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-monitor"/></svg>
+            <h3>Mac</h3>
+            <p class="status status-src">Build from source</p>
+            <p>A Flutter app you run with <code>flutter run</code>. No signed or notarized download yet.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-phone"/></svg>
+            <h3>iPhone</h3>
+            <p class="status status-src">Build from source</p>
+            <p>Build it with Flutter and Xcode. No App Store release yet. The web app works in Safari meanwhile.</p>
+          </li>
+          <li>
+            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-phone"/></svg>
+            <h3>Android</h3>
+            <p class="status status-src">Build from source</p>
+            <p>Build it with Flutter. No Play Store release yet. The web app works in your browser meanwhile.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <div class="container split">
+        <div class="split-lead">
+          <h2 id="faq-title">Questions, answered plainly.</h2>
+          <p class="lead-sm">Something missing? Ask on <a href="https://github.com/all3n2601/pocket-nas">GitHub</a>.</p>
+        </div>
+        <div class="faq">
+          <details>
+            <summary><span>Is it secure?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-body">
+              <p>It is built with care, but it is young software, so read before you trust it. Every request needs a sign-in. Five wrong passwords lock a username for 15 minutes. Every file path is checked against its shared folder. Settings lists every signed-in device so you can sign one out.</p>
+              <p>On your home Wi-Fi the connection is plain HTTP, so do not use it on shared or public networks. Tailscale encrypts traffic between your devices. A public tunnel puts your sign-in page on the internet, so use a long, unique password and the checklist in the remote access guide.</p>
+            </div>
+          </details>
+          <details>
+            <summary><span>Do I need a cloud account?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-body">
+              <p>Not for Pocket NAS. There is no Pocket NAS account. Tailscale needs its own free account, if you pick it for remote access. A Cloudflare quick tunnel needs no account or domain. The optional assistant needs an API key from the provider you choose, and it sends file names and snippets to that provider, so pick one you trust or run a local model.</p>
+            </div>
+          </details>
+          <details>
+            <summary><span>What if my computer is off?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-body">
+              <p>Then your files are unreachable. Pocket NAS runs on a computer you own, so it is only available while that computer is on, awake and running the server. For daily use, pick a machine that stays on, such as a desktop, a mini PC or an old laptop that stays plugged in.</p>
+            </div>
+          </details>
+          <details>
+            <summary><span>What does it cost?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-body">
+              <p>Nothing. Pocket NAS is free and open source under the MIT licence, with no paid tier. Your costs are the computer and its electricity. Services you may add, such as Tailscale or Cloudflare, have their own terms.</p>
+            </div>
+          </details>
+          <details>
+            <summary><span>How do I back up?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-body">
+              <p>For your phone, turn on Phone backup in the app: new photos upload to the folder you choose. For the server itself, your files are ordinary files in the folders you picked, so any backup tool you already use will work on them.</p>
+              <p>Pocket NAS does not copy your files to a second disk for you. The trash and saved versions help with mistakes, but they are not a backup.</p>
+            </div>
+          </details>
+          <details>
+            <summary><span>What is the status of the project?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-body">
+              <p>Early-stage and developed in the open. The server and web app cover the full feature list on this page, and the phone and Mac app is built with Flutter. There are no store releases or signed downloads yet, and you should expect rough edges. Bug reports and ideas are welcome on GitHub.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Closing call -->
+    <section class="closing" aria-labelledby="closing-title">
+      <div class="container closing-inner">
+        <h2 id="closing-title">Put the computer you already own to work.</h2>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#install">Get started</a>
+          <a class="btn btn-ghost" href="https://github.com/all3n2601/pocket-nas">
+            <svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>
+            View on GitHub
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="Pocket NAS, back to top">
+          <svg class="brand-mark" viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
+            <rect width="64" height="64" rx="16" fill="url(#logo-grad)"/>
+            <circle cx="32" cy="14.5" r="3" fill="#fff"/>
+            <path d="M18.5 33 32 22l13.5 11v12.5a2 2 0 0 1-2 2h-23a2 2 0 0 1-2-2z" fill="none" stroke="#fff" stroke-width="3.4" stroke-linejoin="round"/>
+            <path d="M28 47.5v-8h8v8" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+          </svg>
+          <span class="brand-name">Pocket NAS</span>
+        </a>
+        <p>A private file server for the computer you already own. Free and open source under the MIT licence. This site loads no scripts, fonts or trackers from anyone else.</p>
+      </div>
+      <nav aria-label="Project links">
+        <h2 class="footer-title">Project</h2>
+        <ul>
+          <li><a href="https://github.com/all3n2601/pocket-nas">Source on GitHub</a></li>
+          <li><a href="https://github.com/all3n2601/pocket-nas/issues">Report an issue</a></li>
+          <li><a href="https://github.com/all3n2601/pocket-nas/blob/main/LICENSE">MIT licence</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Documentation">
+        <h2 class="footer-title">Docs</h2>
+        <ul>
+          <li><a href="https://github.com/all3n2601/pocket-nas#readme">README</a></li>
+          <li><a href="https://github.com/all3n2601/pocket-nas/blob/main/docs/remote-access.md">Remote access guide</a></li>
+          <li><a href="https://github.com/all3n2601/pocket-nas/blob/main/API.md">HTTP API</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+
+  <p class="sr-only" id="copy-status" role="status" aria-live="polite"></p>
+  <script src="main.js" defer></script>
+</body>
+</html>
