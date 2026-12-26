@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocket_nas/backup/backup_runner.dart';
+import 'package:pocket_nas/photo/photo_roll_scanner.dart';
 import 'package:pocket_nas/screens/backup_screen.dart';
 import 'package:pocket_nas/services/app_preferences.dart';
 import 'package:pocket_nas/widgets/backup_ring.dart';
@@ -79,6 +80,9 @@ void main() {
     // build extent and is only built on some hosts (it failed on Linux CI), so use a
     // viewport tall enough to build every row everywhere.
     phoneSize(tester, height: 1400);
+    // The controls are only enabled where a camera roll exists (not on a Linux CI host).
+    photoRollSupportedOverride = true;
+    addTearDown(() => photoRollSupportedOverride = null);
     reduceMotion(tester);
     SharedPreferences.setMockInitialValues({});
     final prefs = await AppPreferences.load();
