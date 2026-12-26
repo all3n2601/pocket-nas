@@ -10,7 +10,7 @@ Pocket NAS uses [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`, 
 
 Anything a person, an app or a script depends on:
 
-- The HTTP API in [`server/API.md`](server/API.md), including what the web UI and the Flutter app call.
+- The HTTP API in [`API.md`](API.md), including what the web UI and the Flutter app call.
 - The data folder: the database, the share and trash layout, and the `POCKET_NAS_*` settings and command-line flags.
 - What an upgrade does to an existing install. The database upgrades itself in numbered steps and **cannot be downgraded**: an older server refuses a database written by a newer one.
 
@@ -31,7 +31,7 @@ While the number starts with `0`, the project is young and the interface may sti
 `1.0.0` is a promise. Cut it when:
 
 - You would be happy for someone who is not a developer to install it, run it for a year and upgrade it without help.
-- The API in `server/API.md` and the data folder layout are ones you are willing to keep stable.
+- The API in `API.md` and the data folder layout are ones you are willing to keep stable.
 - Upgrades from every earlier release have been tried on a copy of real data.
 - Windows has code signing, or the warning is explained clearly enough that you accept it.
 
@@ -131,6 +131,8 @@ What each combination gives you:
 | Android | Builds, signed with the debug key, named `-debug-signed`, loud warning | Signed with your key |
 | iOS | Unsigned `-UNSIGNED.ipa` | Signed `.ipa` for the chosen export method |
 | macOS | Ad-hoc signed `-UNSIGNED.dmg` | With the two signing secrets: signed `-NOT-NOTARIZED.dmg`. With the notarization secrets too: signed, notarized and stapled `.dmg` |
+
+**Keep the originals safe.** The Android keystore is the identity of the app: if it is lost, nobody can update an installed copy without uninstalling it first, and Google Play will not accept a replacement. Back up the keystore and its passwords somewhere private, outside this repo. Apple certificates and profiles expire (about a year for Distribution and profiles, longer for Developer ID), so renew them and update the secrets before then, or the release job fails with a signing error.
 
 Base64 on macOS or Linux: `base64 -i file | pbcopy` (macOS) or `base64 -w0 file` (Linux). Keep the original files out of the repo.
 
