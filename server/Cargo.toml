@@ -32,7 +32,7 @@ chrono = { version = "0.4", features = ["clock"] }
 dunce = "1"
 hex = "0.4"
 tokio-util = { version = "0.7", features = ["io"] }
-reqwest = { version = "0.12", features = ["json", "multipart", "cookies"] }
+reqwest = { version = "0.13", features = ["json", "multipart", "cookies"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 
 [target.'cfg(unix)'.dependencies]
@@ -59,7 +59,7 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 
 [dev-dependencies]
 tempfile = "3"
-reqwest = { version = "0.12", features = ["json", "multipart", "cookies"] }
+reqwest = { version = "0.13", features = ["json", "multipart", "cookies"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
 tower = { version = "0.5", features = ["util"] }
 axum = { version = "0.8", features = ["multipart"] }
