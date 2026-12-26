@@ -47,6 +47,14 @@ On Windows, allow the program on private networks if the OS asks, so phones on y
 
 > **New install?** There are no accounts and no shares yet, and drive letters are chosen at setup. Nothing is built in.
 
+### First run: try it with sample files (optional)
+
+A new install starts empty, so Files, Search and Tidy up have nothing to show. If you would like to look around first, tick **Add a sample folder so you can try Pocket NAS** in the setup wizard (it is off by default). You can also choose **Try it with sample files** on Home when nothing is shared yet, or in Settings → Folders. Only the owner or an admin sees that button.
+
+It creates one folder, `sample-files`, inside Pocket NAS's own data folder, and shares it as "Sample files". It holds about 40 small made-up files: pictures, notes and spreadsheets, dated over the past couple of years, plus a few duplicates and junk files for Tidy up to find. Nothing is downloaded, no personal data is used, and nothing outside that folder is touched.
+
+When you are done, open Settings → Folders and choose **Remove sample files**. Pocket NAS takes the share off your list and deletes only the files it made, checking each one is still unchanged. Anything you added or edited is left where it is. Details are in [API.md](API.md#sample-files).
+
 ## What you can do
 
 <p align="center">

@@ -805,3 +805,64 @@ Use `tempfile` directories only. Bind tests to `127.0.0.1:0` if a real socket is
 Web login and setup rely on the cookie (`credentials: "include"`). The Flutter app stores `token` from the auth object in secure storage and sends the bearer header. The web app must not depend on the token body.
 
 `POST /setup` is the only way to create the owner. The setup screen collects the shares and the backup target, then calls this route once.
+
+## Sample files
+
+Optional, opt-in, and never created on their own. A fresh install has no shares and no files; these routes only run when an admin asks. The files are made from code at the moment of the request: no download, no personal data, a few dozen small files well under 2 MB.
+
+The sample folder is always `{data_dir}/sample-files`, never anywhere else. It is registered as a share named `Sample files` and is writable, so uploads, trash and Tidy up can be tried.
+
+What it holds: a `Welcome to Pocket NAS.md`, `Photos`, `Documents` and `Projects` folders, 12 small SVG pictures, markdown, text and CSV notes, files dated across the past two years (so Recent and the old files list look real), two groups of exact duplicates, and a few junk items for Tidy up to find (`.DS_Store`, `Thumbs.db`, an empty file and an empty folder).
+
+### `GET /api/v1/sample`
+
+Any signed-in user. `200`:
+
+```json
+{ "installed": true, "share_id": 3, "can_manage": true }
+```
+
+`installed` is true when a share points at the sample folder. `share_id` is `null` when it is not installed. `can_manage` says whether this user may add or remove it (owner or admin role).
+
+### `POST /api/v1/sample`
+
+Admin only (`403` `{"error":"admin role required"}` otherwise). No body.
+
+Creates the sample folder, writes the files that are missing (a file that already exists is never overwritten), registers the `Sample files` share through the same name and path checks as `POST /shares`, and scans the index before answering, so Search, Recent and Tidy up work at once.
+
+- `201` when the share was just added.
+- `200` when the share was already there. Nothing on the disk is touched in that case, so files an owner trashed or edited stay as they are.
+
+```json
+{
+  "share": { "id": 3, "name": "Sample files", "path": "/path/to/data/sample-files", "writable": true, "online": true },
+  "created_files": 41,
+  "already_installed": false
+}
+```
+
+`409` `{"error":"sample folder is not a plain folder created by Pocket NAS"}` when `{data_dir}/sample-files` (or a folder inside it) is a symlink or a file.
+
+### `DELETE /api/v1/sample`
+
+Admin only. Takes the `Sample files` share off the list and removes what was generated:
+
+- Only a file whose path, size and SHA-256 are exactly what the server generates is deleted. A file the owner edited or added is kept, and listed in `kept_files` when it was a generated file that changed.
+- Generated files the owner already deleted into the share's trash are cleared from it the same way, and their trash rows are forgotten. Anything else in that trash stays.
+- Folders are removed only when empty (never recursively). The sample folder itself goes only when nothing of the owner's is left in it.
+- Symlinks are never followed. If `{data_dir}/sample-files` is a symlink, or does not resolve to exactly `{data_dir}/sample-files`, nothing is deleted and the answer is `409` (same message as above), and the share is left alone.
+- Other shares, and any path outside `{data_dir}/sample-files`, are never touched.
+
+Because these are made-up files that can be regenerated, this is the one removal that does not go through the trash. Files that are not exactly the generated ones never are removed.
+
+`200`:
+
+```json
+{ "share_removed": true, "removed_files": 41, "kept_files": ["Documents/Meeting notes.md"], "folder_removed": false }
+```
+
+`404` `{"error":"sample files are not installed"}` when there is neither a share nor a folder.
+
+### First-run setup
+
+`POST /api/v1/setup` accepts one more optional field, `"sample_files": true`. It adds the sample folder as one more share (writable) in the same step, so `shares` may then be empty. `backup.share_path` may also be an empty string to use the sample folder as the backup share. Without the field, behaviour is exactly as described above and nothing is created. Once setup has finished, the field is refused with the usual `403`.
