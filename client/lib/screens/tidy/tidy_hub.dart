@@ -5,6 +5,7 @@ import '../../services/format.dart' show groupDigits;
 import '../../theme/pocket_nas_theme.dart';
 import '../../widgets/motion.dart';
 import '../home_screen.dart' show formatBytes;
+import '../space/space_art.dart';
 import 'tidy_controller.dart';
 import 'tidy_visuals.dart';
 
@@ -673,5 +674,101 @@ class _UsageCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The way in to the Space map: a picture of bubbles and one line saying what it is for.
+class SpaceMapCard extends StatelessWidget {
+  const SpaceMapCard({super.key, required this.onOpen});
+
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = PocketNasScope.of(context);
+    return LayoutBuilder(builder: (context, box) {
+      final stacked = box.maxWidth < 520;
+      final text = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            header: true,
+            child: Text('See it as a map',
+                style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: p.text)),
+          ),
+          const SizedBox(height: 4),
+          Text(
+              'Every folder and file as a bubble, the bigger the bubble the more space it takes. Look inside folders and pick what you do not need.',
+              style: TextStyle(fontSize: 14, height: 1.45, color: p.muted)),
+          const SizedBox(height: 10),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(
+              child: Text('Open Space map',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      TextStyle(fontWeight: FontWeight.w700, color: p.accent)),
+            ),
+            Icon(Icons.chevron_right_rounded, color: p.accent),
+          ]),
+        ],
+      );
+      final art = MiniMapArt(width: stacked ? 150 : 190);
+      return Semantics(
+        container: true,
+        button: true,
+        label:
+            'See it as a map. Every folder and file as a bubble, sized by the space it takes. Open Space map',
+        child: ExcludeSemantics(
+          child: Material(
+            color: p.surface,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(PocketNasRadius.lg),
+                side: BorderSide(color: p.line)),
+            child: InkWell(
+              key: const ValueKey('tidy-space-map'),
+              onTap: onOpen,
+              child: Ink(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      p.accent.withValues(alpha: p.dark ? 0.14 : 0.08),
+                      p.surface,
+                    ],
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: stacked
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Align(alignment: Alignment.centerLeft, child: art),
+                            const SizedBox(height: 14),
+                            text,
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            Expanded(child: text),
+                            const SizedBox(width: 24),
+                            art,
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    });
   }
 }

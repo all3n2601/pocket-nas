@@ -1149,6 +1149,19 @@ class PocketNasApi {
     }
   }
 
+  /// One folder of a share with the size of everything in it, for the Space map.
+  Future<SpaceFolder> spaceFolder(int shareId, {String path = ''}) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/housekeeping/space',
+        queryParameters: {'share_id': shareId, if (path.isNotEmpty) 'path': path},
+      );
+      return SpaceFolder.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
   Future<void> startDuplicateScan() async {
     try {
       await _dio.post<void>('$baseUrl/api/v1/housekeeping/duplicates/scan');

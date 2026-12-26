@@ -25,6 +25,7 @@ import 'favorites_screen.dart';
 import 'folder_picker_screen.dart';
 import 'home_screen.dart' show formatBytes;
 import 'housekeeping_screen.dart';
+import 'space/space_map_screen.dart';
 import 'search_screen.dart';
 import 'share_links_screen.dart';
 import 'text_preview_screen.dart';
@@ -1197,9 +1198,15 @@ class _FilesScreenState extends State<FilesScreen> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-          child: Row(
+          // The icons sit at the right; on a narrow phone they scroll instead of overflowing.
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: box.maxWidth),
+                child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              const Spacer(),
               if (context.isWideWindow)
                 IconButton(
                     tooltip: _listMode ? 'Show as grid' : 'Show as list',
@@ -1239,6 +1246,16 @@ class _FilesScreenState extends State<FilesScreen> {
                 icon: const Icon(Icons.cleaning_services_outlined),
               ),
               IconButton(
+                tooltip: 'Space map',
+                visualDensity: VisualDensity.compact,
+                onPressed: () async {
+                  await Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => SpaceMapScreen(api: widget.api)));
+                  if (mounted) await _loadFiles();
+                },
+                icon: const Icon(Icons.bubble_chart_outlined),
+              ),
+              IconButton(
                 tooltip: 'Trash',
                 visualDensity: VisualDensity.compact,
                 onPressed: () async {
@@ -1261,6 +1278,9 @@ class _FilesScreenState extends State<FilesScreen> {
                     icon: const Icon(Icons.create_new_folder_outlined)),
               ],
             ],
+          ),
+              ),
+            ),
           ),
         ),
         _folderCrumbs(),

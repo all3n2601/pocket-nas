@@ -8,6 +8,7 @@ import '../widgets/motion.dart';
 import '../widgets/responsive.dart';
 import 'tidy/tidy_controller.dart';
 import 'tidy/tidy_hub.dart';
+import 'space/space_map_screen.dart';
 import 'tidy/tidy_review.dart';
 
 /// Tidy up: one scan, one headline number, and four categories to review. Everything that is
@@ -54,6 +55,9 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> {
           .then((_) => _tidy.closeReview());
     }
   }
+
+  void _openMap() => Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => SpaceMapScreen(api: widget.api)));
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +109,12 @@ class _HousekeepingScreenState extends State<HousekeepingScreen> {
                   if (results && t.totalItems > 0) ...[
                     SizedBox(height: wide ? 28 : 32),
                     CategoryGrid(controller: t, onReview: _review),
+                  ],
+                  // After the categories when there are some (they are what you came for), else
+                  // right under the headline.
+                  if (t.phase != TidyPhase.loading) ...[
+                    SizedBox(height: wide ? 28 : 24),
+                    StaggerIn(index: 1, child: SpaceMapCard(onOpen: _openMap)),
                   ],
                   if (results && summary != null && summary.files > 0) ...[
                     SizedBox(height: wide ? 36 : 32),

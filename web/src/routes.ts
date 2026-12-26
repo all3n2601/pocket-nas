@@ -8,6 +8,7 @@ export type Route =
   | "/trash"
   | "/search"
   | "/housekeeping"
+  | "/space"
   | "/favorites"
   | "/connect"
   | "/assistant"
@@ -23,6 +24,7 @@ const ROUTES: readonly Route[] = [
   "/trash",
   "/search",
   "/housekeeping",
+  "/space",
   "/favorites",
   "/connect",
   "/assistant",

@@ -170,6 +170,7 @@ Click **Home**. Free space, number of disks and shares, and the published shares
 5. **Junk**: `.DS_Store`, `Thumbs.db`, lock files, unfinished downloads, empty files and folders.
 6. Tick a few duplicates and junk items and move them to the trash.
 7. Open **Trash** (sidebar). Restore one item. Say: "30 days before anything is removed for good."
+8. Optional: click **Space map** in the sidebar. Every folder is a bubble sized by the space it takes. Open a folder to look inside, and use the path at the top to go back. Ticked items wait in a tray until you move them to the trash.
 
 ### 7. Share link
 

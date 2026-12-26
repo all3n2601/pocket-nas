@@ -27,6 +27,21 @@ for (const name of Object.keys(instances)) {
     fs.mkdirSync(path.join(share, "docs"), { recursive: true });
     fs.writeFileSync(path.join(share, "docs", "~$draft.docx"), "lock");
   }
+  if (name === "space") {
+    // A small library with clearly different sizes: Videos is the biggest folder, 2019 sits inside Photos.
+    const put = (rel, kb) => {
+      const file = path.join(share, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, Buffer.alloc(kb * 1024, "x"));
+    };
+    put("Videos/holiday.mp4", 900);
+    put("Videos/birthday.mov", 500);
+    put("Photos/2019/beach.jpg", 300);
+    put("Photos/2019/dinner.jpg", 200);
+    put("Photos/cover.png", 150);
+    put("Backups/old-laptop.zip", 250);
+    put("notes.txt", 4);
+  }
   if (name === "search") {
     fs.mkdirSync(path.join(share, "Reports"), { recursive: true });
     fs.mkdirSync(path.join(share, "Notes"), { recursive: true });

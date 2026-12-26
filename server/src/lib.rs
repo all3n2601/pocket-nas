@@ -236,6 +236,7 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/trash/{id}/restore", post(trash::restore))
         .route("/api/v1/housekeeping/summary", get(housekeeping::summary))
         .route("/api/v1/housekeeping/junk", get(housekeeping::junk))
+        .route("/api/v1/housekeeping/space", get(housekeeping::space))
         .route("/api/v1/housekeeping/clean", post(housekeeping::clean))
         .route("/api/v1/housekeeping/duplicates", get(dupes::report))
         .route("/api/v1/housekeeping/duplicates/scan", post(dupes::start_scan))

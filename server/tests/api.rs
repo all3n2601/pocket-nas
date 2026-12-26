@@ -2582,6 +2582,449 @@ async fn housekeeping_reads_require_login() {
     }
 }
 
+// ---- Space map ----
+
+/// A library with known nested sizes, indexed. Sizes: Photos 560, Docs 150, big.mkv 5000, Empty 0.
+async fn space_server(read_only: bool) -> (tempfile::TempDir, Running) {
+    let dir = tempfile::tempdir().unwrap();
+    let share = dir.path().join("share");
+    std::fs::create_dir(&share).unwrap();
+    for (path, size) in [
+        ("big.mkv", 5000usize),
+        ("Photos/2019/Trip/a.jpg", 300),
+        ("Photos/2019/Trip/b.png", 200),
+        ("Photos/2019/c.jpg", 50),
+        ("Photos/2020/d.jpg", 10),
+        ("Docs/r.pdf", 40),
+        ("Docs/n.txt", 40),
+        ("Docs/Deep/x/y/z.zip", 70),
+        // Siblings whose names start like "Photos" must never leak into it.
+        ("Photos 2/leak.bin", 9),
+        ("Photos0/leak.bin", 9),
+        ("Photos-old/leak.bin", 9),
+    ] {
+        let full = share.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, vec![b'x'; size]).unwrap();
+    }
+    std::fs::create_dir_all(share.join("Empty")).unwrap();
+    let server = start(&dir.path().join("data")).await;
+    setup(&server, &share, read_only).await;
+    rescan(&server).await;
+    (dir, server)
+}
+
+async fn space_raw(server: &Running, query: &[(&str, &str)]) -> reqwest::Response {
+    server.client.get(format!("{}/api/v1/housekeeping/space", server.base)).query(query).send().await.unwrap()
+}
+
+async fn space_of(server: &Running, path: &str) -> serde_json::Value {
+    let response = space_raw(server, &[("share_id", "1"), ("path", path)]).await;
+    assert_eq!(response.status(), 200, "{path}");
+    response.json().await.unwrap()
+}
+
+fn space_rows(body: &serde_json::Value) -> Vec<(String, bool, u64, u64, String)> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["name"].as_str().unwrap().to_string(),
+                i["is_dir"].as_bool().unwrap(),
+                i["size"].as_u64().unwrap(),
+                i["files"].as_u64().unwrap(),
+                i["category"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn space_root_lists_children_biggest_first_with_recursive_sizes() {
+    let (_dir, server) = space_server(false).await;
+    let body = space_of(&server, "").await;
+    assert_eq!(body["share_id"], 1);
+    assert_eq!(body["share_name"], "Media");
+    assert_eq!(body["path"], "");
+    assert!(body["parent"].is_null());
+    assert_eq!(body["total_bytes"], 5000 + 560 + 150 + 27);
+    assert_eq!(body["total_files"], 1 + 4 + 3 + 3);
+    assert_eq!(body["truncated"], false);
+    assert_eq!(body["other"], serde_json::json!({ "items": 0, "bytes": 0, "files": 0 }));
+    assert_eq!(body["indexed"], true);
+    assert_eq!(body["online"], true);
+    assert_eq!(body["read_only"], false);
+    assert_eq!(
+        space_rows(&body),
+        vec![
+            ("big.mkv".to_string(), false, 5000, 1, "video".to_string()),
+            ("Photos".to_string(), true, 560, 4, "image".to_string()),
+            // Documents (80 bytes) outweigh the one archive (70) in Docs.
+            ("Docs".to_string(), true, 150, 3, "doc".to_string()),
+            ("Photos 2".to_string(), true, 9, 1, "other".to_string()),
+            ("Photos-old".to_string(), true, 9, 1, "other".to_string()),
+            ("Photos0".to_string(), true, 9, 1, "other".to_string()),
+            ("Empty".to_string(), true, 0, 0, "other".to_string()),
+        ]
+    );
+    let photos = &body["items"][1];
+    assert_eq!(photos["path"], "Photos");
+    assert!(photos["modified_at"].as_str().unwrap().ends_with('Z'));
+    assert!(body["items"][0]["modified_at"].as_str().unwrap().ends_with('Z'));
+}
+
+#[tokio::test]
+async fn space_drills_into_nested_folders() {
+    let (_dir, server) = space_server(false).await;
+    let body = space_of(&server, "Photos").await;
+    assert_eq!(body["path"], "Photos");
+    assert_eq!(body["parent"], "");
+    assert_eq!(body["total_bytes"], 560);
+    assert_eq!(body["total_files"], 4);
+    assert_eq!(
+        space_rows(&body),
+        vec![("2019".to_string(), true, 550, 3, "image".to_string()), ("2020".to_string(), true, 10, 1, "image".to_string())]
+    );
+    assert_eq!(body["items"][0]["path"], "Photos/2019");
+
+    let body = space_of(&server, "Photos/2019").await;
+    assert_eq!(body["parent"], "Photos");
+    assert_eq!(
+        space_rows(&body),
+        vec![("Trip".to_string(), true, 500, 2, "image".to_string()), ("c.jpg".to_string(), false, 50, 1, "image".to_string())]
+    );
+
+    let body = space_of(&server, "Photos/2019/Trip").await;
+    assert_eq!(body["parent"], "Photos/2019");
+    assert_eq!(body["items"][0]["path"], "Photos/2019/Trip/a.jpg");
+    assert_eq!(body["items"][0]["name"], "a.jpg");
+
+    // Deeper than one level: the folder's own total counts everything below it.
+    let body = space_of(&server, "Docs").await;
+    assert_eq!(body["total_bytes"], 150);
+    assert_eq!(space_rows(&body)[0], ("Deep".to_string(), true, 70, 1, "archive".to_string()));
+}
+
+#[tokio::test]
+async fn space_accepts_untidy_but_safe_paths() {
+    let (_dir, server) = space_server(false).await;
+    for (path, normal) in [("Photos/", "Photos"), ("./Photos", "Photos"), ("Photos//2019", "Photos/2019")] {
+        assert_eq!(space_of(&server, path).await["path"], normal, "{path}");
+    }
+    let body = space_of(&server, "Photos\\2019").await;
+    assert_eq!(body["path"], "Photos/2019");
+    // No path at all is the share root.
+    let response = space_raw(&server, &[("share_id", "1")]).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.json::<serde_json::Value>().await.unwrap()["path"], "");
+}
+
+#[tokio::test]
+async fn space_of_an_empty_folder_and_an_empty_share() {
+    let (_dir, server) = space_server(false).await;
+    let body = space_of(&server, "Empty").await;
+    assert_eq!(body["items"], serde_json::json!([]));
+    assert_eq!(body["total_bytes"], 0);
+    assert_eq!(body["total_files"], 0);
+    assert_eq!(body["indexed"], true);
+    assert_eq!(body["parent"], "");
+
+    let (_dir, server) = fresh_server().await;
+    rescan(&server).await;
+    let body = space_of(&server, "").await;
+    assert_eq!(body["items"], serde_json::json!([]));
+    assert_eq!(body["indexed"], true, "a finished scan of an empty share is still a scan");
+    assert_eq!(body["truncated"], false);
+}
+
+#[tokio::test]
+async fn space_says_when_nothing_was_indexed_yet() {
+    // Straight after setup the first scan may or may not have run. Either way the call
+    // succeeds, and while it says "not indexed" it never invents entries.
+    let (_dir, server) = fresh_server().await;
+    let body = space_of(&server, "").await;
+    if body["indexed"] == false {
+        assert_eq!(body["items"], serde_json::json!([]));
+        assert!(body["scanned_at"].is_null());
+    }
+    assert!(body["indexed"].is_boolean());
+}
+
+#[tokio::test]
+async fn space_caps_the_list_and_folds_the_tail_into_other() {
+    let (dir, server) = fresh_server().await;
+    let many = share_dir(&dir).join("many");
+    std::fs::create_dir(&many).unwrap();
+    for i in 1..=205usize {
+        std::fs::write(many.join(format!("f{i:03}.bin")), vec![b'x'; i * 10]).unwrap();
+    }
+    rescan(&server).await;
+    let body = space_of(&server, "many").await;
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 200);
+    assert_eq!(body["truncated"], true);
+    // The five smallest files (10..50 bytes) are the tail.
+    assert_eq!(body["other"], serde_json::json!({ "items": 5, "bytes": 150, "files": 5 }));
+    assert_eq!(items[0]["name"], "f205.bin");
+    assert_eq!(items[0]["size"], 2050);
+    assert_eq!(items[199]["size"], 60);
+    // The totals cover the whole folder, not only what is listed.
+    assert_eq!(body["total_files"], 205);
+    assert_eq!(body["total_bytes"], (1..=205u64).sum::<u64>() * 10);
+    let sizes: Vec<u64> = items.iter().map(|i| i["size"].as_u64().unwrap()).collect();
+    assert!(sizes.windows(2).all(|w| w[0] >= w[1]), "sorted biggest first");
+}
+
+#[tokio::test]
+async fn space_breaks_size_ties_by_name() {
+    let (dir, server) = fresh_server().await;
+    for name in ["b.txt", "A.txt", "c.txt"] {
+        std::fs::write(share_dir(&dir).join(name), b"same").unwrap();
+    }
+    rescan(&server).await;
+    let names: Vec<String> = space_rows(&space_of(&server, "").await).into_iter().map(|r| r.0).collect();
+    assert_eq!(names, vec!["A.txt", "b.txt", "c.txt"]);
+}
+
+#[tokio::test]
+async fn space_refuses_paths_that_leave_the_share() {
+    let (_dir, server) = space_server(false).await;
+    for path in ["..", "../x", "Photos/../..", "/etc", "/", "C:/Windows", "C:\\Windows", "a\\..\\..\\b", "Photos/%2e%2e", "\\\\host\\share"] {
+        let response = space_raw(&server, &[("share_id", "1"), ("path", path)]).await;
+        let status = response.status();
+        // A name that merely looks odd but stays inside is just "not found"; escaping is a 400.
+        if path == "Photos/%2e%2e" {
+            assert_eq!(status, 404, "{path}");
+        } else {
+            assert_eq!(status, 400, "{path}");
+        }
+    }
+    let nul = space_raw(&server, &[("share_id", "1"), ("path", "a\0b")]).await;
+    assert_eq!(nul.status(), 400);
+    let trash = space_raw(&server, &[("share_id", "1"), ("path", ".hearth-trash")]).await;
+    assert_eq!(trash.status(), 400, "the reserved trash folder is never shown");
+    let long = "a/".repeat(200);
+    assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", long.as_str())]).await.status(), 400);
+}
+
+#[tokio::test]
+async fn space_never_lists_the_trash_folder() {
+    let (_dir, server) = space_server(false).await;
+    clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "big.mkv" }])).await;
+    rescan(&server).await;
+    let body = space_of(&server, "").await;
+    assert!(space_rows(&body).iter().all(|r| r.0 != ".hearth-trash" && r.0 != "big.mkv"));
+    assert_eq!(body["total_bytes"], 560 + 150 + 27);
+}
+
+#[tokio::test]
+async fn space_unknown_things_are_404_and_a_file_is_not_a_folder() {
+    let (_dir, server) = space_server(false).await;
+    assert_eq!(space_raw(&server, &[("share_id", "99"), ("path", "")]).await.status(), 404);
+    assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", "Nope")]).await.status(), 404);
+    assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", "Photos/Nope/deeper")]).await.status(), 404);
+    let file = space_raw(&server, &[("share_id", "1"), ("path", "big.mkv")]).await;
+    assert_eq!(file.status(), 400);
+    assert_eq!(file.json::<serde_json::Value>().await.unwrap()["error"], "not a folder");
+    assert_eq!(space_raw(&server, &[("path", "Photos")]).await.status(), 400, "share_id is required");
+    assert_eq!(space_raw(&server, &[("share_id", "abc")]).await.status(), 400);
+}
+
+#[tokio::test]
+async fn space_requires_login() {
+    let (_dir, server) = space_server(false).await;
+    let anon = reqwest::Client::new();
+    let url = format!("{}/api/v1/housekeeping/space", server.base);
+    assert_eq!(anon.get(&url).query(&[("share_id", "1")]).send().await.unwrap().status(), 401);
+    assert_eq!(anon.get(&url).send().await.unwrap().status(), 401, "login is checked before the query");
+    assert_eq!(anon.get(&url).query(&[("share_id", "1"), ("path", "../x")]).send().await.unwrap().status(), 401);
+}
+
+#[tokio::test]
+async fn space_reads_a_read_only_share_and_says_so() {
+    let (_dir, server) = space_server(true).await;
+    let body = space_of(&server, "Photos").await;
+    assert_eq!(body["read_only"], true);
+    assert_eq!(body["total_bytes"], 560);
+    // Looking is allowed; moving things to the trash is not.
+    let cleaned = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "Photos" }])).await;
+    assert_eq!(cleaned["trashed"], 0);
+    assert_eq!(failed_paths(&cleaned), vec![("Photos".to_string(), "share is read-only".to_string())]);
+}
+
+#[tokio::test]
+async fn space_of_an_offline_share_uses_the_last_known_index() {
+    let (dir, server) = space_server(false).await;
+    let moved = dir.path().join("share-away");
+    std::fs::rename(share_dir(&dir), &moved).unwrap();
+    let body = space_of(&server, "Photos").await;
+    assert_eq!(body["online"], false);
+    assert_eq!(body["total_bytes"], 560);
+}
+
+#[tokio::test]
+async fn space_matches_what_clean_moves_to_the_trash() {
+    let (dir, server) = space_server(false).await;
+    // A whole folder with contents plus a single file, exactly what the Space map sends.
+    let body = clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "Photos/2019", "allow_non_empty": true }, { "share_id": 1, "path": "Docs/r.pdf" }]),
+    )
+    .await;
+    assert_eq!(body["trashed"], 2);
+    assert!(!share_dir(&dir).join("Photos/2019").exists());
+    assert!(share_dir(&dir).join("Photos/2020/d.jpg").exists());
+    assert_eq!(trash_names(&server).await, vec!["2019", "r.pdf"]);
+    rescan(&server).await;
+    let root = space_of(&server, "").await;
+    assert_eq!(root["total_bytes"], 5000 + 10 + 110 + 27);
+    let photos = space_of(&server, "Photos").await;
+    assert_eq!(space_rows(&photos), vec![("2020".to_string(), true, 10, 1, "image".to_string())]);
+    // A folder with contents still needs the explicit flag.
+    let refused = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "Docs" }])).await;
+    assert_eq!(failed_paths(&refused), vec![("Docs".to_string(), "folder is not empty".to_string())]);
+}
+
+/// Adds a second share, a folder with a recognisable absolute path, and rescans.
+async fn add_second_share(dir: &tempfile::TempDir, server: &Running) -> std::path::PathBuf {
+    let second = dir.path().join("second-share-secret-location");
+    std::fs::create_dir_all(second.join("Photos")).unwrap();
+    std::fs::write(second.join("Photos/only-in-second.jpg"), vec![b'x'; 777]).unwrap();
+    std::fs::write(second.join("Private.txt"), b"private").unwrap();
+    let created = server
+        .client
+        .post(format!("{}/api/v1/shares", server.base))
+        .json(&serde_json::json!({ "name": "Second", "path": second, "writable": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201, "{}", created.text().await.unwrap());
+    rescan(server).await;
+    second
+}
+
+#[tokio::test]
+async fn space_keeps_shares_apart_and_never_shows_a_disk_path() {
+    let (dir, server) = space_server(false).await;
+    let second = add_second_share(&dir, &server).await;
+
+    // Each share answers only for its own index rows, even where folder names are the same.
+    let first_photos = space_of(&server, "Photos").await;
+    assert_eq!(first_photos["total_bytes"], 560);
+    let other = space_raw(&server, &[("share_id", "2"), ("path", "Photos")]).await;
+    assert_eq!(other.status(), 200);
+    let other: serde_json::Value = other.json().await.unwrap();
+    assert_eq!(other["share_name"], "Second");
+    assert_eq!(other["total_bytes"], 777);
+    assert_eq!(space_rows(&other), vec![("only-in-second.jpg".to_string(), false, 777, 1, "image".to_string())]);
+
+    // A folder that exists in share 2 only is not found in share 1, and the reverse.
+    assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", "Photos/only-in-second.jpg")]).await.status(), 404);
+    assert_eq!(space_raw(&server, &[("share_id", "2"), ("path", "Docs")]).await.status(), 404);
+    let root = space_raw(&server, &[("share_id", "2")]).await.json::<serde_json::Value>().await.unwrap();
+    assert_eq!(root["total_bytes"], 777 + 7);
+    let first_root = space_of(&server, "").await;
+    assert!(space_rows(&first_root).iter().all(|r| r.0 != "Private.txt"));
+
+    // No answer, error or success, carries an absolute path of any share or of the data folder.
+    let mut bodies = vec![serde_json::to_string(&first_root).unwrap(), serde_json::to_string(&root).unwrap()];
+    for query in [
+        vec![("share_id", "1"), ("path", "Nope")],
+        vec![("share_id", "99")],
+        vec![("share_id", "1"), ("path", "big.mkv")],
+        vec![("share_id", "1"), ("path", "../second-share-secret-location")],
+    ] {
+        bodies.push(space_raw(&server, &query).await.text().await.unwrap());
+    }
+    let secrets = [second.to_string_lossy().to_string(), share_dir(&dir).to_string_lossy().to_string(), dir.path().to_string_lossy().to_string()];
+    for body in bodies {
+        for secret in &secrets {
+            assert!(!body.contains(secret.as_str()), "{body} leaks {secret}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn space_handles_names_with_multibyte_characters() {
+    let (dir, server) = fresh_server().await;
+    let folder = share_dir(&dir).join("Fotos é日本");
+    std::fs::create_dir_all(folder.join("Ünï")).unwrap();
+    std::fs::write(folder.join("Ünï/ß.jpg"), vec![b'x'; 30]).unwrap();
+    std::fs::write(folder.join("日本.txt"), vec![b'x'; 20]).unwrap();
+    rescan(&server).await;
+    let body = space_of(&server, "Fotos é日本").await;
+    assert_eq!(body["total_bytes"], 50);
+    assert_eq!(
+        space_rows(&body),
+        vec![("Ünï".to_string(), true, 30, 1, "image".to_string()), ("日本.txt".to_string(), false, 20, 1, "doc".to_string())]
+    );
+    assert_eq!(body["items"][0]["path"], "Fotos é日本/Ünï");
+    assert_eq!(space_of(&server, "Fotos é日本/Ünï").await["items"][0]["name"], "ß.jpg");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn space_does_not_follow_a_symlink_out_of_the_share() {
+    let (dir, server) = fresh_server().await;
+    let share = share_dir(&dir);
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(outside.join("deep")).unwrap();
+    std::fs::write(outside.join("secret.bin"), vec![b'x'; 4096]).unwrap();
+    std::fs::write(outside.join("deep/more.bin"), vec![b'x'; 4096]).unwrap();
+    std::fs::write(share.join("real.txt"), b"hello").unwrap();
+    std::fs::create_dir(share.join("inside")).unwrap();
+    std::fs::write(share.join("inside/f.txt"), b"abc").unwrap();
+    std::os::unix::fs::symlink(&outside, share.join("up")).unwrap();
+    std::os::unix::fs::symlink(outside.join("secret.bin"), share.join("link.bin")).unwrap();
+    // A link that stays inside the share is not followed either: its target is counted once, where it lives.
+    std::os::unix::fs::symlink(share.join("inside"), share.join("again")).unwrap();
+    rescan(&server).await;
+
+    let root = space_of(&server, "").await;
+    assert_eq!(root["total_bytes"], 5 + 3, "only real files are counted");
+    assert_eq!(root["total_files"], 2);
+    let names: Vec<String> = space_rows(&root).into_iter().map(|r| r.0).collect();
+    assert!(names.iter().all(|n| n != "up" && n != "link.bin" && n != "again"), "{names:?}");
+    // The links cannot be drilled into: they are not in the index, so they are plain "not found".
+    for path in ["up", "up/deep", "again", "again/f.txt"] {
+        assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", path)]).await.status(), 404, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn space_runs_side_by_side_without_stalling_the_server() {
+    // The sums run on the blocking pool, so a slow map must not stop quick calls from being answered.
+    let (dir, server) = fresh_server().await;
+    let many = share_dir(&dir).join("many");
+    std::fs::create_dir(&many).unwrap();
+    for i in 0..600usize {
+        std::fs::write(many.join(format!("f{i}.bin")), b"x").unwrap();
+    }
+    rescan(&server).await;
+    let slow = space_in_parallel(&server, 12).await;
+    assert!(slow.iter().all(|b| b["total_files"] == 600));
+    let health = server.client.get(format!("{}/healthz", server.base)).send().await.unwrap();
+    assert_eq!(health.status(), 200);
+}
+
+async fn space_in_parallel(server: &Running, copies: usize) -> Vec<serde_json::Value> {
+    let mut tasks = Vec::new();
+    for _ in 0..copies {
+        let client = server.client.clone();
+        let url = format!("{}/api/v1/housekeeping/space", server.base);
+        tasks.push(tokio::spawn(async move {
+            client.get(url).query(&[("share_id", "1"), ("path", "many")]).send().await.unwrap().json::<serde_json::Value>().await.unwrap()
+        }));
+    }
+    let mut out = Vec::new();
+    for task in tasks {
+        out.push(task.await.unwrap());
+    }
+    out
+}
+
 // ---- Duplicate finder ----
 
 fn pattern(len: usize, seed: u8) -> Vec<u8> {

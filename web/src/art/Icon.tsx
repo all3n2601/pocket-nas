@@ -2,7 +2,7 @@ export const ICON_NAMES = [
   "disk", "folder", "photo", "settings", "lock", "check", "more", "download", "rename",
   "trash", "upload", "sun", "moon", "plus", "home", "grid", "list", "search", "close",
   "chevron-right", "chevron-down", "logout", "warning", "cloud", "monitor", "phone", "undo", "star", "tag",
-  "sparkles", "link", "shield", "copy", "file-text",
+  "sparkles", "link", "shield", "copy", "file-text", "bubbles", "arrow-left", "refresh",
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];
@@ -95,6 +95,12 @@ function glyph(name: IconName) {
       return <path d="M12 3 4.5 6.2v5.6c0 4.6 3.2 8.7 7.5 9.9 4.3-1.2 7.5-5.3 7.5-9.9V6.2L12 3Z" />;
     case "copy":
       return (<><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H16" /></>);
+    case "bubbles":
+      return (<><circle cx="9" cy="14.5" r="5.5" /><circle cx="17.5" cy="8" r="3.5" /><circle cx="18" cy="17.5" r="2" /></>);
+    case "arrow-left":
+      return <path d="M19 12H5M11 6l-6 6 6 6" />;
+    case "refresh":
+      return <path d="M20 11a8 8 0 0 0-14.3-4.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4.5L20 15M20 20v-5h-5" />;
     case "file-text":
       return (<><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></>);
   }

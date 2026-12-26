@@ -18,6 +18,7 @@ import 'files_screen.dart';
 import 'home_screen.dart';
 import 'housekeeping_screen.dart';
 import 'search_screen.dart';
+import 'space/space_map_screen.dart';
 import 'settings_screen.dart';
 import 'share_links_screen.dart';
 import 'trash_screen.dart';
@@ -149,6 +150,11 @@ class _HomeShellState extends State<HomeShell> {
           label: 'Tidy up',
           icon: Icons.cleaning_services_outlined,
           onOpen: () => _push<void>(HousekeepingScreen(api: widget.api)),
+        ),
+        NavTool(
+          label: 'Space map',
+          icon: Icons.bubble_chart_outlined,
+          onOpen: () => _push<void>(SpaceMapScreen(api: widget.api)),
         ),
         NavTool(label: 'Trash', icon: Icons.delete_outline, onOpen: () => _push<void>(TrashScreen(api: widget.api))),
         NavTool(
