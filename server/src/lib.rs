@@ -120,9 +120,17 @@ pub(crate) fn new_state(data_dir: PathBuf) -> AppState {
 }
 
 fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState {
+    // A data folder this server creates is private to its user: it holds the account database,
+    // the assistant key file and unfinished uploads. An existing folder is left as the owner set it.
+    let fresh = !data_dir.exists();
     std::fs::create_dir_all(data_dir.join("uploads")).unwrap_or_else(|err| {
         panic!("create data directory {}: {err}", data_dir.display());
     });
+    #[cfg(unix)]
+    if fresh {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700));
+    }
     paths::protect_data_dir(&data_dir);
     let db_path = resolve_database_file(&data_dir);
     let conn = db::open(db_path).unwrap_or_else(|err| {

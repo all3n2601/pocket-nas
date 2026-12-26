@@ -676,3 +676,12 @@ async fn upload_chunks_over_the_limit_are_refused_while_reading() {
         .unwrap();
     assert_eq!(fine.status(), 200);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_new_data_folder_is_private_to_the_server_user() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, server) = fresh().await;
+    let mode = std::fs::metadata(&server.data).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+}
