@@ -232,6 +232,20 @@ export function downloadUrl(shareId: number, path: string): string {
   return `${API}/shares/${shareId}/download?${q}`;
 }
 
+/** Edge lengths the server builds thumbnails in. Any other `size` is rejected. */
+export const THUMB_SIZES = [128, 256, 512] as const;
+export type ThumbSize = (typeof THUMB_SIZES)[number];
+
+/**
+ * Small square thumbnail of an image. `version` (for example the file's modified time) is
+ * ignored by the server and only changes the URL, so a replaced file is not served from cache.
+ */
+export function thumbUrl(shareId: number, path: string, size: ThumbSize, version?: string): string {
+  const q = new URLSearchParams({ path, size: String(size) });
+  if (version) q.set("v", version);
+  return `${API}/shares/${shareId}/thumb?${q}`;
+}
+
 export function convertedStreamUrl(shareId: number, path: string): string {
   const q = new URLSearchParams({ path });
   return `${API}/shares/${shareId}/stream?${q}`;

@@ -27,6 +27,7 @@ mod ratelimit;
 mod search;
 mod sessions;
 mod sharing;
+mod thumbs;
 mod trash;
 mod transcode;
 mod tunnel;
@@ -241,6 +242,7 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/shares/{id}/files", get(files::list_files).delete(files::delete_files))
         .route("/api/v1/shares/{id}/download", get(files::download))
         .route("/api/v1/shares/{id}/stream", get(transcode::stream))
+        .route("/api/v1/shares/{id}/thumb", get(thumbs::get))
         .route("/api/v1/system/capabilities", get(transcode::capabilities))
         .route("/api/v1/system/tunnel", get(tunnel::status))
         .route("/api/v1/system/tunnel/start", post(tunnel::start))

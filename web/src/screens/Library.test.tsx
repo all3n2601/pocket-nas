@@ -74,7 +74,7 @@ describe("Library", () => {
       expect(el).not.toBeNull();
       return el as HTMLImageElement;
     });
-    expect(img.getAttribute("src")).toContain("/shares/7/download");
+    expect(img.getAttribute("src")).toContain("/shares/7/thumb");
     expect(decodeURIComponent(img.getAttribute("src")!)).toContain("Camera/Pixel/a.jpg");
   });
 

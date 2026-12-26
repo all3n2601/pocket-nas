@@ -151,25 +151,36 @@ class _FileThumbState extends State<FileThumb> {
   Uint8List? _bytes;
   bool _failed = false;
 
-  @override
-  void initState() {
-    super.initState();
-    if (!widget.entry.isDir && isImageName(widget.entry.name)) {
-      _load();
-    }
+  /// Thumbnail size the current [_bytes] (or the request in flight) is for.
+  int? _size;
+
+  /// Largest size, in logical pixels, a thumbnail is shown at when its box is unbounded.
+  static const _fallbackBox = 200.0;
+
+  bool get _isImage => !widget.entry.isDir && isImageName(widget.entry.name);
+
+  /// Starts the download when the wanted [size] changes. Called while building, so it
+  /// never calls `setState` before its first await.
+  void _ensure(int size) {
+    if (_failed || _size == size) return;
+    _size = size;
+    _load(size);
   }
 
-  Future<void> _load() async {
+  Future<void> _load(int size) async {
     try {
-      final bytes = await widget.api.fetchPreview(
+      final bytes = await widget.api.fetchThumb(
         shareId: widget.shareId,
         path: widget.entry.path,
+        size: size,
+        version: widget.entry.modifiedAt,
       );
-      if (mounted) {
+      if (mounted && _size == size) {
         setState(() => _bytes = bytes);
       }
     } catch (_) {
-      if (mounted) {
+      // HEIC, RAW, damaged files, an offline share: the type icon stands in.
+      if (mounted && _size == size) {
         setState(() => _failed = true);
       }
     }
@@ -186,7 +197,31 @@ class _FileThumbState extends State<FileThumb> {
   }
 
   @override
+  void didUpdateWidget(FileThumb old) {
+    super.didUpdateWidget(old);
+    if (old.entry.path != widget.entry.path ||
+        old.entry.modifiedAt != widget.entry.modifiedAt ||
+        old.shareId != widget.shareId) {
+      _bytes = null;
+      _failed = false;
+      _size = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (!_isImage) {
+      return _iconBox(PocketNasScope.of(context));
+    }
+    return LayoutBuilder(builder: (context, constraints) {
+      final box = constraints.biggest.longestSide.isFinite ? constraints.biggest.longestSide : _fallbackBox;
+      final ratio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+      _ensure(PocketNasApi.thumbSizeFor(box, ratio));
+      return _content(context);
+    });
+  }
+
+  Widget _content(BuildContext context) {
     final palette = PocketNasScope.of(context);
     if (_bytes != null) {
       return TweenAnimationBuilder<double>(

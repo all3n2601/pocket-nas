@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -249,6 +250,92 @@ class PocketNasApi {
 
   Future<Uint8List> _readFileBytes(String path) async {
     return File(path).readAsBytes();
+  }
+
+  /// Edge lengths the server builds thumbnails in. Any other `size` is rejected.
+  static const thumbSizes = [128, 256, 512];
+
+  /// Smallest thumbnail size that fills a square of [logicalPx] logical pixels on a
+  /// screen with [devicePixelRatio]; the largest size when none is big enough.
+  static int thumbSizeFor(double logicalPx, double devicePixelRatio) {
+    final ratio = devicePixelRatio.isFinite && devicePixelRatio > 1
+        ? devicePixelRatio
+        : 1.0;
+    final need = (logicalPx.isFinite ? logicalPx : 0) * ratio;
+    return thumbSizes.firstWhere((s) => s >= need,
+        orElse: () => thumbSizes.last);
+  }
+
+  /// Decoded thumbnails, least recently used first, capped by total bytes.
+  final LinkedHashMap<String, Uint8List> _thumbCache = LinkedHashMap();
+  int _thumbCacheBytes = 0;
+  static const _thumbCacheMaxBytes = 32 * 1024 * 1024;
+  final Map<String, Future<Uint8List>> _thumbInFlight = {};
+
+  /// Files the server said it cannot thumbnail (`413`, `415`, `422`), so they are asked for once.
+  final Set<String> _thumbRefused = {};
+
+  /// A small square thumbnail of an image, from `GET /shares/{id}/thumb`. Kept in
+  /// memory, and requests for the same picture at the same time share one download.
+  /// Throws [PocketNasApiException] when the server cannot make one (HEIC, RAW, damaged or
+  /// huge files); callers show the file-type icon then. [version] (such as the modified
+  /// time) is ignored by the server and only keeps a replaced file from reusing a stale entry.
+  Future<Uint8List> fetchThumb({
+    required int shareId,
+    required String path,
+    required int size,
+    String? version,
+  }) {
+    final file = '$shareId:$path:${version ?? ''}';
+    if (_thumbRefused.contains(file)) {
+      return Future.error(
+          PocketNasApiException('Cannot make a thumbnail', statusCode: 415));
+    }
+    final key = '$file:$size';
+    final cached = _thumbCache.remove(key);
+    if (cached != null) {
+      _thumbCache[key] = cached; // most recently used goes last
+      return Future.value(cached);
+    }
+    return _thumbInFlight[key] ??=
+        _downloadThumb(file, key, shareId, path, size, version)
+            .whenComplete(() {
+      // A block body: returning the removed future would make this wait for itself.
+      _thumbInFlight.remove(key);
+    });
+  }
+
+  Future<Uint8List> _downloadThumb(String file, String key, int shareId,
+      String path, int size, String? version) async {
+    try {
+      final response = await _dio.get<List<int>>(
+        '$baseUrl/api/v1/shares/$shareId/thumb',
+        queryParameters: {
+          'path': path,
+          'size': size,
+          if (version != null && version.isNotEmpty) 'v': version,
+        },
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = Uint8List.fromList(response.data ?? const []);
+      _rememberThumb(key, bytes);
+      return bytes;
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 413 || status == 415 || status == 422) {
+        _thumbRefused.add(file);
+      }
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  void _rememberThumb(String key, Uint8List bytes) {
+    _thumbCache[key] = bytes;
+    _thumbCacheBytes += bytes.length;
+    while (_thumbCacheBytes > _thumbCacheMaxBytes && _thumbCache.length > 1) {
+      final oldest = _thumbCache.keys.first;
+      _thumbCacheBytes -= _thumbCache.remove(oldest)!.length;
+    }
   }
 
   final Map<String, Uint8List> _previewCache = {};

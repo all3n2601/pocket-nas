@@ -216,6 +216,7 @@ pub async fn delete_share(
     if !removed {
         return Err(ApiError::not_found("share not found"));
     }
+    crate::thumbs::purge_share(&state.data_dir, id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
