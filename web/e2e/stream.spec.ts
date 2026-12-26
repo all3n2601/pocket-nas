@@ -59,7 +59,10 @@ test("the server answers the player with byte ranges", async () => {
 
 test("a video that cannot be decoded offers a download", async () => {
   await page.getByRole("button", { name: "broken.mp4", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("This video can't be played in your browser.");
-  const link = page.getByRole("link", { name: "Download instead" });
+  // With ffmpeg on the machine the player first tries a background conversion, which fails for a
+  // file that is not a video ("Could not convert this video"). Without it, the browser's own
+  // decode error shows. Either way the original is offered as a download.
+  await expect(page.getByRole("alert")).toContainText(/This video can't be played in your browser\.|Could not convert this video\./);
+  const link = page.getByRole("link", { name: /^Download (original )?instead$/ });
   await expect(link).toHaveAttribute("href", /\/api\/v1\/shares\/1\/download\?path=broken\.mp4/);
 });

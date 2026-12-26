@@ -75,7 +75,8 @@ pub async fn put_settings(
     headers: HeaderMap,
     AppJson(body): AppJson<BackupPut>,
 ) -> Result<Json<BackupSettingsOut>, ApiError> {
-    auth::require(&state, &headers)?;
+    let user = auth::require(&state, &headers)?;
+    crate::sharing::require_admin(&state, user.id)?;
     let folder = paths::normalize_folder(&body.folder)?;
     state.with_conn(|conn| {
         if db::get_share(conn, body.share_id)?.is_none() {

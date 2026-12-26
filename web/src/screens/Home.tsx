@@ -3,6 +3,7 @@ import { getDisks, getShares, postLogout } from "../api";
 import { Icon, type IconName } from "../art/Icon";
 import { StorageRing } from "../art/StorageRing";
 import { AppShell } from "../components/AppShell";
+import { NoSharesState } from "../components/NoSharesState";
 import { Skeleton } from "../ui/Skeleton";
 import type { Disk, Share } from "../types";
 import { formatBytes, navigate } from "../utils";
@@ -28,9 +29,15 @@ export function Home({ onLogout }: Props) {
   const [shares, setShares] = useState<Share[]>([]);
   const [disks, setDisks] = useState<Disk[] | null>(null);
   const [diskError, setDiskError] = useState(false);
+  const [sharesLoaded, setSharesLoaded] = useState(false);
 
   useEffect(() => {
-    getShares().then(setShares).catch(() => setShares([]));
+    getShares()
+      .then((list) => {
+        setShares(list);
+        setSharesLoaded(true);
+      })
+      .catch(() => setShares([]));
     getDisks()
       .then(setDisks)
       .catch(() => {
@@ -107,6 +114,8 @@ export function Home({ onLogout }: Props) {
           </div>
         </div>
       </section>
+
+      {sharesLoaded && shares.length === 0 && <NoSharesState />}
 
       <div className="home-tiles">
         {TILES.map((tile, i) => (

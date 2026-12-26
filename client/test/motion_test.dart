@@ -49,7 +49,7 @@ void main() {
   testWidgets('a preview that cannot be decoded falls back to the file icon', (tester) async {
     phoneSize(tester);
     reduceMotion(tester);
-    final h = Harness({'GET /api/v1/shares/1/download': (_) => const FakeResponse(200, 'definitely not a png')});
+    final h = Harness({'GET /api/v1/shares/1/thumb': (_) => const FakeResponse(200, 'definitely not a png')});
     const entry = FileEntry(name: 'broken.png', path: 'broken.png', isDir: false, size: 3, modifiedAt: '2026-03-05T10:00:00Z');
     await tester.pumpWidget(app(Scaffold(body: SizedBox(width: 150, height: 150, child: FileThumb(api: h.api, shareId: 1, entry: entry)))));
     for (var i = 0; i < 20; i++) {

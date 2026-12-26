@@ -134,6 +134,8 @@ class _ShareLinksScreenState extends State<ShareLinksScreen> {
                               kind: EmptyKind.folder,
                               message:
                                   'No share links yet. Open a file or folder’s actions and tap Share link.',
+                              hint:
+                                  'A link lets someone without an account download it. You choose when it expires, and you can switch it off here at any time.',
                             ),
                           ),
                         )

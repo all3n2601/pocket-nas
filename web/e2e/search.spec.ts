@@ -39,7 +39,8 @@ test.afterAll(async () => {
 });
 
 test("search finds names and text inside files and highlights the match", async () => {
-  await page.getByRole("button", { name: "Search" }).click();
+  // Exact: the desktop rail also has a "Quick search" button, which a plain "Search" substring matches.
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/\/search$/);
   await expect(page.getByText("Recent files")).toBeVisible();
   await page.getByRole("button", { name: "Rescan now" }).click();

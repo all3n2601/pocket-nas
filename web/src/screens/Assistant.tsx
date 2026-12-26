@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { ApiException, getAiSettings, getShares, postLogout, putAiSettings, sendAiChat } from "../api";
+import { ApiException, getAiSettings, getMe, getShares, postLogout, putAiSettings, sendAiChat } from "../api";
 import { Icon } from "../art/Icon";
 import { AssistantArt } from "../art/Illustrations";
 import { AppShell } from "../components/AppShell";
@@ -21,6 +21,8 @@ export function Assistant({ onLogout }: Props) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  // Only an owner or admin may change the provider, base URL or key; everyone else just chats.
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
@@ -33,8 +35,9 @@ export function Assistant({ onLogout }: Props) {
   ]);
 
   useEffect(() => {
-    Promise.all([getShares(), getAiSettings()])
-      .then(([s, ai]) => {
+    Promise.all([getShares(), getAiSettings(), getMe()])
+      .then(([s, ai, me]) => {
+        setIsAdmin(me.role === "owner" || me.role === "admin");
         setShares(s);
         setSettings(ai);
         setProvider(ai.provider);
@@ -49,6 +52,12 @@ export function Assistant({ onLogout }: Props) {
     e.preventDefault();
     setError("");
     setNotice("");
+    // The saved key is tied to the provider and base URL it was saved for.
+    const targetChanged = settings !== null && (provider !== settings.provider || (provider === "compatible" ? baseUrl.trim() : "") !== settings.base_url);
+    if (settings?.has_api_key && targetChanged && !apiKey.trim()) {
+      setError("You changed the provider or base URL. Enter a new API key, or remove the saved key, so the old one is never sent to a new place.");
+      return;
+    }
     setSaving(true);
     try {
       await putAiSettings({
@@ -183,6 +192,19 @@ export function Assistant({ onLogout }: Props) {
           </form>
         </section>
 
+        {!isAdmin && (
+          <section className="feat-card card">
+            <div className="feat-card-head">
+              <div>
+                <h2>Provider &amp; privacy</h2>
+                <p className="muted small">
+                  Provider: {settings?.provider ?? "…"}. Only an owner or admin can change the provider, API key or which shares the assistant may read.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+        {isAdmin && (
         <form className="feat-card card" onSubmit={(e) => void saveSettings(e)}>
           <div className="feat-card-head">
             <div>
@@ -238,6 +260,7 @@ export function Assistant({ onLogout }: Props) {
             </button>
           )}
         </form>
+        )}
       </div>
     </AppShell>
   );

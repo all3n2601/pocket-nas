@@ -117,7 +117,7 @@ fn walk_share(root: &Path) -> Option<Walk> {
                 continue;
             };
             // The share's own trash, and the trash of any share nested inside this one.
-            if item.name.eq_ignore_ascii_case(paths::TRASH_DIR) {
+            if item.name.eq_ignore_ascii_case(paths::TRASH_DIR) || paths::in_data_dir(&entry.path()) {
                 continue;
             }
             if item.is_dir {

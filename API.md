@@ -14,6 +14,34 @@ JSON uses `Content-Type: application/json`. Errors are:
 
 Timestamps are RFC3339 UTC (`2026-06-02T15:04:05Z`). Sizes and ids that are integers are JSON numbers. Paths inside a share are relative, use `/`, and have no leading slash. The share root is `""`.
 
+## Contents
+
+- [Auth](#auth) (including [cross-origin writes and security headers](#cross-origin-writes-and-security-headers))
+- [Data on disk](#data-on-disk)
+- [Objects](#objects)
+- [Setup and session](#setup-and-session)
+- [Assistant settings](#assistant-settings)
+- [Sessions and devices](#sessions-and-devices)
+- [Disks and shares](#disks-and-shares)
+- [Path jail](#path-jail)
+- [Remote access](#remote-access)
+- [Capabilities and video conversion](#capabilities-and-video-conversion)
+- [Files](#files)
+- [Resumable upload](#resumable-upload)
+- [Trash](#trash)
+- [Search and index](#search-and-index)
+- [Housekeeping](#housekeeping)
+- [Photo backup](#photo-backup)
+- [Static web UI](#static-web-ui)
+- [Server behavior](#server-behavior)
+- [Tests the server must include](#tests-the-server-must-include)
+- [Client notes](#client-notes)
+- [Database backup and restore (admin)](#database-backup-and-restore-admin)
+- [Image thumbnails](#image-thumbnails)
+- [Video conversion jobs](#video-conversion-jobs)
+- [Sample files](#sample-files)
+- [MCP (agent access)](#mcp-agent-access)
+
 ## Auth
 
 No accounts exist until setup succeeds.
@@ -36,6 +64,12 @@ Public routes (no session):
 Every other `/api/v1` route requires a session. Missing or dead session: `401` `{"error":"unauthorized"}`.
 
 Passwords: argon2 (`argon2` crate, default `Argon2` parameters). Never log passwords or tokens.
+
+### Cross-origin writes and security headers
+
+A `POST`, `PUT`, `PATCH` or `DELETE` that carries the session **cookie** and an `Origin` header is refused with `403` `{"error":"cross-origin request refused"}` unless the origin is this server's own. The `Origin` host (and port) must equal `Host`, or, behind a reverse proxy or tunnel that rewrites `Host`, an entry of `X-Forwarded-Host` (a comma separated list is accepted). A request whose `Sec-Fetch-Site` is `same-origin` is also accepted. Requests without a cookie (the phone and Mac app with a bearer token, scripts, `/mcp`) and all `GET`, `HEAD` and `OPTIONS` requests are not subject to this check. `/mcp` has its own `Origin` rule (see [MCP](#mcp-agent-access)) that follows the same host comparison.
+
+Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a restrictive `Permissions-Policy`, and `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` of `same-origin`. The web UI page also carries a `Content-Security-Policy` (own scripts only, no inline script; images and media from the server itself or `blob:`). API and `/mcp` answers carry `default-src 'none'; sandbox`, and their JSON is `Cache-Control: no-store`. See [docs/security-audit.md](docs/security-audit.md).
 
 ## Data on disk
 
@@ -231,8 +265,10 @@ Rules:
 `201` with the auth object, and set the cookie:
 
 ```json
-{ "token": "<64 hex chars>", "user": { "id": 1, "username": "ada" } }
+{ "token": "<64 hex chars>", "user": { "id": 1, "username": "ada", "role": "owner" } }
 ```
+
+`role` is `owner`, `admin` or `member`. The setup account is `owner`.
 
 ### `POST /api/v1/login`
 
@@ -252,7 +288,20 @@ Rules:
 
 ### `GET /api/v1/me`
 
-`200` `{ "id": 1, "username": "ada" }`.
+`200` `{ "id": 1, "username": "ada", "role": "owner" }`. Apps use `role` to hide controls that need an admin; the server enforces it regardless.
+
+## Assistant settings
+
+Opt-in AI assistant. Anyone signed in can `GET /api/v1/ai/settings` and use `POST /api/v1/ai/chat`, `POST /api/v1/ai/batches/apply` and `POST /api/v1/ai/batches/{id}/undo`. The saved API key is never returned: `GET` only reports `has_api_key`.
+
+### `PUT /api/v1/ai/settings`
+
+Owner or admin only (`403` `{"error":"admin role required"}` for a member). Body: `provider` (`openai`, `anthropic`, `gemini`, `compatible`), `model`, `base_url`, `api_key`, `allowed_share_ids`, `clear_key`.
+
+- `base_url` is used only by `compatible` and must be `http://` or `https://` without a username or password. Link-local (including cloud metadata `169.254.169.254`), unspecified and multicast addresses are refused with `400`. For the other providers it is ignored and saved empty. The server never follows redirects when it calls a provider.
+- The stored key is bound to the provider and base URL it was saved for. When either changes while a key is stored, the request must carry a new `api_key` or `clear_key: true`; otherwise `400` and nothing is saved.
+- `model`: up to 100 characters of letters, digits and `. _ : - / @`, no `..`.
+- `apply` takes at most 200 operations; a `rename` never replaces an existing file (`409`); `undo` works once per batch (`409` after that).
 
 ## Sessions and devices
 
@@ -328,21 +377,23 @@ Kind:
 { "name": "Media", "path": "/path/to/media", "writable": true }
 ```
 
-Same name and path rules as setup. `201` share object.
+Same name and path rules as setup. Owner or admin only (`403` `{"error":"admin role required"}` for a member): a share exposes a folder of the host to every account. The path may not contain, or sit inside, the server's data folder (`400`), except for the sample files folder `<data dir>/sample-files`, which only [Sample files](#sample-files) creates. `201` share object.
 
 ### `PATCH /api/v1/shares/:id`
 
-Any of `name`, `path`, `writable`. Omitted fields stay as they are. An empty object returns the current share. A new `path` must be an existing directory. Unknown id: `404`. `200` share object.
+Owner or admin only. Any of `name`, `path`, `writable`. Omitted fields stay as they are. An empty object returns the current share. A new `path` must be an existing directory. Unknown id: `404`. `200` share object.
 
 ### `DELETE /api/v1/shares/:id`
 
-`204`. Removes the row only. Does not delete files on the disk. Unknown id: `404`. Backup settings that still point at this id are left in place until the owner changes them. Backup upload then fails with `409` `{"error":"backup share is unavailable"}` when the share row is gone, or `503` when the directory is offline.
+Owner or admin only. `204`. Removes the row only. Does not delete files on the disk. Unknown id: `404`. Backup settings that still point at this id are left in place until the owner changes them. Backup upload then fails with `409` `{"error":"backup share is unavailable"}` when the share row is gone, or `503` when the directory is offline.
 
 ### `GET /api/v1/settings/backup`
 
 `200` backup settings object.
 
 ### `PUT /api/v1/settings/backup`
+
+Owner or admin only.
 
 ```json
 { "share_id": 1, "folder": "Camera" }
@@ -805,3 +856,278 @@ Use `tempfile` directories only. Bind tests to `127.0.0.1:0` if a real socket is
 Web login and setup rely on the cookie (`credentials: "include"`). The Flutter app stores `token` from the auth object in secure storage and sends the bearer header. The web app must not depend on the token body.
 
 `POST /setup` is the only way to create the owner. The setup screen collects the shares and the backup target, then calls this route once.
+
+## Database backup and restore (admin)
+
+This backs up Pocket NAS's own database (accounts, shares, tags, activity), not the files on the shares and not the phone photo backup in "Photo backup" above. The user guide is `docs/backup-and-restore.md`.
+
+### `GET /api/v1/system/backup`
+
+Owner or admin only (`401` signed out, `403` `{"error":"admin role required"}` for a member). Streams a consistent snapshot of the database as a SQLite file:
+
+- `200`, `Content-Type: application/vnd.sqlite3`, `Content-Disposition: attachment; filename="pocket-nas-backup-YYYYMMDD-HHMMSS.db"`, `Content-Length`, `Cache-Control: no-store`.
+- The snapshot is taken with `VACUUM INTO`, so it is consistent while the server is in use. It is **scrubbed**: the `sessions`, `mcp_tokens`, `uploads`, `file_index`, `file_fts` and `file_hash` tables are empty (sign-in tokens, agent access tokens, unfinished uploads and the search and duplicate caches, which the server rebuilds), `share_links` is empty (a link token is the whole credential for its download), and the stored assistant API key (`ai_api_key_enc`) is blanked. The key that decrypts that value lives in `<data dir>/.hearth-ai-key`, a separate file that is never part of a download.
+- It still contains password hashes and the activity log. Treat the file as a secret. Share links and agent tokens have to be created again after a restore from a download.
+- One download runs at a time and a new one is accepted at most every 30 seconds. Otherwise `429` with a `Retry-After` header and `retry_after_seconds`.
+- The temporary copy is written to `<data dir>/backups/.download-*.tmp` and removed when the response ends, is cancelled or fails. Leftovers from a crash are removed at start-up.
+- Each download is recorded in the activity log as `db_backup_download`.
+
+### `GET /api/v1/system/backup/status`
+
+Owner or admin only. `200`:
+
+```json
+{
+  "automatic_enabled": true,
+  "keep": 7,
+  "last_automatic_at": "2026-12-26T03:00:12Z",
+  "automatic_count": 3,
+  "directory": "/path/to/data/backups"
+}
+```
+
+- `automatic_enabled`: `false` when `POCKET_NAS_BACKUP_KEEP=0`.
+- `last_automatic_at`: the newest automatic backup, or `null` when there is none.
+
+### Automatic backups
+
+When enabled (`POCKET_NAS_BACKUP_KEEP` above `0`, default `7`), the server writes `<data dir>/backups/pocket-nas-backup-YYYYMMDDTHHMMSSZ.db` when the newest one is at least 24 hours old (checked 30 seconds after start and then hourly), and once more on a clean shutdown if the newest is older than 24 hours. Only the newest `keep` files named like that are kept; other files in the folder are never touched. These files keep the stored assistant key and the share links (they sit next to the key file) but, like downloads, hold no sessions and no agent tokens. Folder mode `0700`, files `0600` where the platform supports it.
+
+### Restore (command line, server stopped)
+
+`pocket-nas-server --restore-db <file>` replaces `<data dir>/hearth.db` and exits. It:
+
+1. copies the file next to the database and checks the copy: SQLite header, `PRAGMA integrity_check`, `user_version` not newer than this build knows, and the core tables present;
+2. takes the data folder's single-server lock (the one a running server holds, see `instance.rs`) and refuses (exit `1`, nothing changed, no browser is opened) while a server runs, and then refuses while any other process has the database open;
+3. empties `sessions`, `mcp_tokens` and `uploads` in the copy;
+4. moves the current database to `hearth.db.before-restore-<YYYYMMDDTHHMMSSZ>` (with its `-wal` and `-shm` files) and installs the copy.
+
+Exit codes: `0` restored, `1` refused or failed, `2` bad usage. There is no HTTP route for restore.
+
+### Schema version
+
+The database records its schema version in `PRAGMA user_version`. The server applies the numbered migrations it knows about at start-up, each in a transaction. A database with a newer version than the server knows is refused at start-up with an error and is not modified.
+
+### Abandoned uploads
+
+Resumable uploads (`POST /api/v1/uploads`) that see no data for `POCKET_NAS_UPLOAD_TTL_HOURS` (default `24`) are deleted at start-up and then hourly: the row and its partial file. A client that comes back later gets `404` `upload not found` on `PATCH` or `complete` and must start the upload again. An upload that is receiving a chunk is never removed.
+
+## Image thumbnails
+
+### `GET /api/v1/shares/:id/thumb?path=&size=`
+
+A small picture of an image file, for grids and lists. The web UI and the app use it instead of downloading the original. The lightbox and preview still load the original through `download`.
+
+Login, share, path-jail, reserved-name and directory/missing rules are the same as `download` (`401`, `404` for an unknown share or missing file, `503` for an offline share, `400` for `path is required`, `not a file`, `path escapes share` and the reserved trash name). A symlink that leaves the share is rejected like any other escape. The route never serves a file by its cache path.
+
+Query:
+
+- `path` (required): the image inside the share.
+- `size` (optional, default `256`): one of `128`, `256` or `512`. Any other value is `400` `{"error":"size must be 128, 256 or 512"}`.
+- `v` (optional): ignored by the server. Clients may pass the file's modified time so a replaced file does not reuse a cached URL.
+
+Supported sources are JPEG, PNG, GIF (first frame), WebP and BMP, by file extension `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp` and `.bmp`. EXIF orientation is applied. The result is a square, centre-cropped to the middle of the picture and never enlarged, so it can be smaller than `size` for a small source.
+
+`200` returns the thumbnail: `Content-Type: image/jpeg`, or `image/webp` (lossless) when the picture has transparency, with `Content-Length`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=3600`, an `ETag` and a `Last-Modified`. The `ETag` and `Last-Modified` come from the source file's modified time and size (plus the path and `size` for the `ETag`), so they change when the file changes. A request with a matching `If-None-Match`, or an `If-Modified-Since` at or after the file's modified time, answers `304` with no body and the same validators. Conditional requests still need a login and a valid path.
+
+Errors never use `500` for a file that cannot be thumbnailed. Clients show the file-type icon for any of these:
+
+- `415` `{"error":"unsupported image type"}` for formats it does not decode (HEIC, RAW, SVG, TIFF and others), files whose content is not a supported image, and extensions it does not handle.
+- `422` `{"error":"could not decode image"}` for a damaged file.
+- `413` `{"error":"image too large"}` for a source file over 64 MiB, a picture wider or taller than 20,000 pixels, or one that would need more than 384 MiB to decode.
+
+Generated thumbnails are cached under `{data_dir}/thumbs/{share id}/{key}.jpg` or `.webp`, where `key` is a SHA-256 of the share, relative path, source modified time, source size and `size`. The cache is capped at 512 MiB; least-recently-used thumbnails are evicted, and stale partial files are removed. Removing a share (`DELETE /api/v1/shares/:id`) deletes its cached thumbnails. Decoding runs off the request threads, at most two pictures at a time.
+
+## Video conversion jobs
+
+`GET /shares/:id/stream` (see [Capabilities and video conversion](#capabilities-and-video-conversion)) still converts a video the first time it is asked for, and holds the request open until the MP4 is ready. These routes let a client start that conversion without waiting, show how far it has got, and cancel it. They are what the web UI and the app use. A client that ignores them keeps working exactly as before.
+
+All three routes need a session and use the same share, path-jail, reserved-name and directory/missing rules as `stream` (`401`, `400`, `404`). `path` is required.
+
+### Job status
+
+Every route below answers with the same object:
+
+```json
+{ "state": "converting", "percent": 42, "eta_seconds": 70, "error": null }
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `idle`: nothing is running and the file is not converted. `queued`: waiting for a free conversion slot. `converting`: ffmpeg is running. `ready`: the converted MP4 exists and `stream` serves it at once. `failed`: the last attempt failed. `unsupported`: this file can never be converted here. |
+| `percent` | Whole number from `0` to `100`, or `null` when it is not known (`idle`, `failed`, `unsupported`, or a video whose length ffmpeg cannot read, which clients show as an indeterminate bar). It stays at `99` or below until the file is in place, and is `100` only with `ready`. It never goes down during one job. |
+| `eta_seconds` | Estimated seconds left, or `null` while there is no estimate. `0` when `ready`. |
+| `error` | A short message for `failed` (`"could not convert video"`, `"video conversion took too long"`, `"video conversion stopped making progress"`) and `unsupported` (`"video conversion is not available"` when `ffmpeg` is missing, `"not a video file"` for a file whose name does not end in a known video extension). Otherwise `null`. |
+
+### `GET /api/v1/shares/:id/convert-status?path=`
+
+`200` with the status. Never starts anything. Asking also tells the server that somebody still cares about a running conversion (see "Who keeps a job alive").
+
+A failed job is reported for 10 minutes, then forgotten (`idle`).
+
+### `POST /api/v1/shares/:id/convert?path=`
+
+Starts converting in the background, or joins the conversion already running for the same file (one ffmpeg process per source file, however many clients ask). Answers at once:
+
+- `202` with the status (`queued` or `converting`).
+- `200` when there is nothing to wait for: `ready` (already converted) or `unsupported`.
+- `429` `{"error":"too many conversions waiting"}` when 32 conversions are already queued.
+
+A previously failed job is started again. A file whose size or modified time changed is a new job.
+
+### `DELETE /api/v1/shares/:id/convert?path=`
+
+Stops the conversion, kills its ffmpeg process and removes the partial output. `200` with the status afterwards, normally `idle`. It is safe to call when nothing is running, and it never removes a finished conversion (the status is then `ready`). It also clears a remembered failure.
+
+If an open `stream` request is still waiting for this file, the conversion carries on and the status is returned unchanged (`converting`), because cancelling would break that request. If the server is shutting down, a `stream` request that was waiting on the job answers `409` `{"error":"video conversion was cancelled"}`.
+
+### Rules
+
+- **Never a half-written file.** ffmpeg writes to `{data_dir}/transcode/{hash}.{job}.part`. Only when it exits successfully is the file renamed to `{hash}.mp4`. `stream` and `ready` only ever look at `.mp4`. Leftover `.part` files are removed when the server first starts a conversion.
+- **Slots.** At most two ffmpeg processes run at once (including the quick codec probe); other jobs are `queued` and start in turn.
+- **Progress.** The server runs ffmpeg with `-progress pipe:1 -nostats` and reads the length of the video from ffmpeg's own banner, so no `ffprobe` is needed.
+- **Who keeps a job alive.** A job is cancelled when no `stream` request is waiting on it and nobody has called `POST convert` or `GET convert-status` for 120 seconds, so closing a player (or a crashed client) does not leave ffmpeg running. A client that polls every second or two is safe. It is also cancelled by `DELETE`, and when the server shuts down.
+- **Limits.** A conversion that runs longer than 6 hours, or prints no progress for 10 minutes, is killed and reported as `failed`.
+- **Same safety as `stream`.** ffmpeg only reads the one local file, through the container demuxers listed under `stream`; the file name is never part of an option; converted files stay in the data folder, never in a share, and the cache cap and least-recently-used eviction are unchanged.
+
+A client that wants to play a video that needs conversion calls `POST convert`, polls `GET convert-status` about once a second, and loads `GET stream` when the state is `ready`. On `failed` or `unsupported` it offers the original file through `download`.
+
+## Sample files
+
+Optional, opt-in, and never created on their own. A fresh install has no shares and no files; these routes only run when an admin asks. The files are made from code at the moment of the request: no download, no personal data, a few dozen small files well under 2 MB.
+
+The sample folder is always `{data_dir}/sample-files`, never anywhere else. It is registered as a share named `Sample files` and is writable, so uploads, trash and Tidy up can be tried.
+
+What it holds: a `Welcome to Pocket NAS.md`, `Photos`, `Documents` and `Projects` folders, 12 small SVG pictures, markdown, text and CSV notes, files dated across the past two years (so Recent and the old files list look real), two groups of exact duplicates, and a few junk items for Tidy up to find (`.DS_Store`, `Thumbs.db`, an empty file and an empty folder).
+
+### `GET /api/v1/sample`
+
+Any signed-in user. `200`:
+
+```json
+{ "installed": true, "share_id": 3, "can_manage": true }
+```
+
+`installed` is true when a share points at the sample folder. `share_id` is `null` when it is not installed. `can_manage` says whether this user may add or remove it (owner or admin role).
+
+### `POST /api/v1/sample`
+
+Admin only (`403` `{"error":"admin role required"}` otherwise). No body.
+
+Creates the sample folder, writes the files that are missing (a file that already exists is never overwritten), registers the `Sample files` share through the same name and path checks as `POST /shares`, and scans the index before answering, so Search, Recent and Tidy up work at once.
+
+- `201` when the share was just added.
+- `200` when the share was already there. Nothing on the disk is touched in that case, so files an owner trashed or edited stay as they are.
+
+```json
+{
+  "share": { "id": 3, "name": "Sample files", "path": "/path/to/data/sample-files", "writable": true, "online": true },
+  "created_files": 41,
+  "already_installed": false
+}
+```
+
+`409` `{"error":"sample folder is not a plain folder created by Pocket NAS"}` when `{data_dir}/sample-files` (or a folder inside it) is a symlink or a file.
+
+### `DELETE /api/v1/sample`
+
+Admin only. Takes the `Sample files` share off the list and removes what was generated:
+
+- Only a file whose path, size and SHA-256 are exactly what the server generates is deleted. A file the owner edited or added is kept, and listed in `kept_files` when it was a generated file that changed.
+- Generated files the owner already deleted into the share's trash are cleared from it the same way, and their trash rows are forgotten. Anything else in that trash stays.
+- Folders are removed only when empty (never recursively). The sample folder itself goes only when nothing of the owner's is left in it.
+- Symlinks are never followed. If `{data_dir}/sample-files` is a symlink, or does not resolve to exactly `{data_dir}/sample-files`, nothing is deleted and the answer is `409` (same message as above), and the share is left alone.
+- Other shares, and any path outside `{data_dir}/sample-files`, are never touched.
+
+Because these are made-up files that can be regenerated, this is the one removal that does not go through the trash. Files that are not exactly the generated ones never are removed.
+
+`200`:
+
+```json
+{ "share_removed": true, "removed_files": 41, "kept_files": ["Documents/Meeting notes.md"], "folder_removed": false }
+```
+
+`404` `{"error":"sample files are not installed"}` when there is neither a share nor a folder.
+
+### First-run setup
+
+`POST /api/v1/setup` accepts one more optional field, `"sample_files": true`. It adds the sample folder as one more share (writable) in the same step, so `shares` may then be empty. `backup.share_path` may also be an empty string to use the sample folder as the backup share. Without the field, behaviour is exactly as described above and nothing is created. Once setup has finished, the field is refused with the usual `403`.
+
+## MCP (agent access)
+
+An opt-in endpoint that lets AI agents use the Model Context Protocol to search, read and organise files. It is off until an owner or admin switches it on. The user guide is [docs/mcp.md](docs/mcp.md). Agent tokens are separate from sign-in tokens: they work only on `/mcp`, and sign-in tokens do not work there.
+
+### Admin routes
+
+These use the normal sign-in (cookie or bearer) and need the **owner** or **admin** role. Anyone else gets `403 {"error":"admin role required"}`.
+
+`GET /api/v1/mcp/settings` returns `{ "enabled": false, "path": "/mcp" }`.
+
+`PUT /api/v1/mcp/settings` with `{ "enabled": true }` turns the endpoint on or off and returns the same shape. It is logged in the activity log.
+
+`GET /api/v1/mcp/tokens` returns `{ "tokens": [Token] }`, newest first. A token never includes its secret.
+
+```json
+{
+  "id": "0a1c418b85e02239",
+  "name": "Claude Code",
+  "access": "read",
+  "shares": [{ "id": 1, "name": "Media" }],
+  "created_by": "ada",
+  "created_at": "2026-12-26T07:40:19Z",
+  "expires_at": "2027-01-25T07:40:19Z",
+  "expired": false,
+  "last_used_at": null,
+  "last_used_ip": null
+}
+```
+
+`POST /api/v1/mcp/tokens` creates a token and returns `201` with the Token above plus `"token": "pnmcp_..."`. **This is the only time the secret is returned.** Only its SHA-256 hash is stored.
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `name` | string | required | 1 to 64 characters, no control characters, unique ignoring case (`409 name already used`) |
+| `share_ids` | number[] | `[]` | Shares the token may use. Unknown ids return `400 unknown share` |
+| `access` | `"read"` or `"read-write"` | `"read"` | `400` for anything else |
+| `expires_in_days` | number | none | 1 to 3650. Omit for no expiry |
+
+At most 50 tokens exist at once (`409 too many tokens`).
+
+`DELETE /api/v1/mcp/tokens/{id}` revokes a token and returns `204`, or `404` for an unknown id. A deleted share is removed from every token's list.
+
+### `POST /mcp`
+
+MCP over Streamable HTTP with JSON responses. Send `Authorization: Bearer pnmcp_...` and one JSON-RPC 2.0 message per request.
+
+| Status | Meaning |
+|---|---|
+| `200` | A JSON-RPC response (including JSON-RPC errors such as `-32601` and tool results with `isError`) |
+| `202` | A notification or a client response was accepted. No body |
+| `400` | Not JSON (`-32700`), not a single object (`-32600`), unsupported version (`-32022`), header and body disagree (`-32020`) or missing `_meta` fields (`-32602`) in the `2026-07-28` revision |
+| `401` | Missing, unknown, expired or revoked token. `WWW-Authenticate: Bearer` |
+| `403` | An `Origin` header that is not this server's own host (`Host`, or `X-Forwarded-Host` behind a proxy or tunnel) |
+| `404` | Agent access is off (every method), or an unknown method in the `2026-07-28` revision |
+| `405` | Not `POST`. `Allow: POST` |
+| `413` | Body over 1 MiB |
+| `429` | More than 120 requests a minute for the token, or too many bad tokens from one address. `Retry-After` |
+
+Methods: `initialize`, `ping`, `server/discover`, `tools/list`, `tools/call`. Notifications are accepted and ignored. Revisions `2025-03-26`, `2025-06-18`, `2025-11-25` and `2026-07-28` are supported, with no sessions.
+
+Tools (`tools/list` shows write tools only to `read-write` tokens). `share` is a share name or id the token may use. `path` is relative to the share root. Every path goes through the same normalisation and jail as `/api/v1/shares/{id}/files`.
+
+| Tool | Arguments | Result (JSON in one text block) |
+|---|---|---|
+| `list_shares` | none | `{ shares: [{ id, name, access, online }] }` |
+| `list_files` | `share`, `path?`, `limit?` (1 to 200, default 100), `cursor?` | `{ share, path, entries: [{ name, path, is_dir, size, modified_at }], total, next_cursor? }` |
+| `get_file_info` | `share`, `path` | `{ share, path, name, is_dir, size, modified_at, kind, content_type }` |
+| `search_files` | `query?`, `share?`, `type?`, `limit?` (1 to 50, default 20), `offset?` | `{ results: [{ share, path, name, is_dir, size, modified_at, kind, snippet }], has_more }` |
+| `read_text_file` | `share`, `path`, `offset?`, `max_bytes?` (4 to 262144) | `{ share, path, size, offset, truncated, next_offset?, untrusted_content_notice, content }` |
+| `storage_summary` | `share?` | `{ shares: [{ share, files, bytes, by_kind, trash_items, trash_bytes }], total_files, total_bytes, note }` |
+| `create_folder` | `share`, `path` | `{ share, path, created }` |
+| `write_text_file` | `share`, `path`, `content` (max 262144 bytes), `overwrite?` | `{ share, path, size, created, previous_version_id? }` |
+| `move_file` | `share`, `from`, `to` | `{ share, from, to }` |
+| `trash_file` | `share`, `path` | `{ share, path, trashed }` |
+
+A failed tool call returns `isError: true` and one short message, for example `share not found`, `path escapes share`, `this token is read-only`, `share is read-only`, `file exists, set overwrite to replace it`, `destination exists` or `not a UTF-8 text file`. Messages never contain file system paths.
+
+Write tools log `mkdir`, `write`, `move`, `trash` (and `snapshot` for an overwrite) in `GET /api/v1/activity` with the actor `mcp:<token name>`.

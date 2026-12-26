@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { ApiException, deleteShare, patchShare, postShare } from "../../api";
 import { Icon } from "../../art/Icon";
 import { FolderPickerModal } from "../../components/FolderPickerModal";
+import { SampleFilesControl } from "../../components/SampleFilesControl";
 import { Switch } from "../../ui/Switch";
 import type { Share } from "../../types";
 import { navigate } from "../../utils";
@@ -260,6 +261,7 @@ export function FoldersPanel({ shares, listReady = true, onChanged, onNotice, on
           ))}
         </ul>
       )}
+      <SampleFilesControl offerAdd={listReady && shares.length === 0} onChanged={onChanged} onNotice={onNotice} onError={onError} />
       {picking && (
         <FolderPickerModal
           title="Choose folder to share"

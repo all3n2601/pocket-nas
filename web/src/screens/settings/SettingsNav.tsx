@@ -2,19 +2,19 @@ import type { KeyboardEvent } from "react";
 import { Icon } from "../../art/Icon";
 import { SECTIONS, type SectionId } from "./sections";
 
-type Props = { active: SectionId; onChange: (id: SectionId) => void };
+type Props = { active: SectionId; onChange: (id: SectionId) => void; sections?: typeof SECTIONS };
 
-export function SettingsNav({ active, onChange }: Props) {
+export function SettingsNav({ active, onChange, sections = SECTIONS }: Props) {
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const index = SECTIONS.findIndex((section) => section.id === active);
+    const index = sections.findIndex((section) => section.id === active);
     let next = index;
-    if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (index + 1) % SECTIONS.length;
-    else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (index - 1 + SECTIONS.length) % SECTIONS.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (index + 1) % sections.length;
+    else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (index - 1 + sections.length) % sections.length;
     else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = SECTIONS.length - 1;
+    else if (event.key === "End") next = sections.length - 1;
     else return;
     event.preventDefault();
-    const target = SECTIONS[next];
+    const target = sections[next];
     if (!target) return;
     onChange(target.id);
     document.getElementById(`st-tab-${target.id}`)?.focus();
@@ -22,7 +22,7 @@ export function SettingsNav({ active, onChange }: Props) {
 
   return (
     <div className="st-nav" role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={onKeyDown}>
-      {SECTIONS.map((section) => (
+      {sections.map((section) => (
         <button
           key={section.id}
           type="button"

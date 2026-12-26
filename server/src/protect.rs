@@ -179,27 +179,39 @@ pub async fn create_version(
         return Err(ApiError::offline());
     }
     let resolved = paths::resolve_existing_file(&root, &body.path)?;
+    snapshot_file(&state, &share, &resolved, &body.note, &user.username).map(Json)
+}
+
+/// Copies an existing file (already resolved inside `share`) into the versions folder,
+/// records it, logs it under `actor` and prunes the oldest copies beyond the cap.
+pub(crate) fn snapshot_file(
+    state: &AppState,
+    share: &db::ShareRecord,
+    resolved: &paths::Resolved,
+    note: &str,
+    actor: &str,
+) -> Result<Value, ApiError> {
     let versions_dir = state.data_dir.join("versions");
     fs::create_dir_all(&versions_dir)?;
     let id = auth::random_hex(10);
     let stored = versions_dir.join(&id);
     let size = fs::copy(&resolved.absolute, &stored)? as i64;
     let now = db::now_rfc3339();
-    let note = body.note.trim().to_string();
+    let note = note.trim().to_string();
     state.with_conn(|conn| {
         conn.execute(
             "INSERT INTO file_versions (id, share_id, path, size, stored_path, note, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![id, body.share_id, resolved.relative, size, stored.to_string_lossy().to_string(), note, now],
+            params![id, share.id, resolved.relative, size, stored.to_string_lossy().to_string(), note, now],
         )
         .map_err(db_err)?;
-        db::log_activity(conn, &user.username, "snapshot", &format!("{}/{}", share.name, resolved.relative), &note);
+        db::log_activity(conn, actor, "snapshot", &format!("{}/{}", share.name, resolved.relative), &note);
         // Prune oldest snapshots beyond retention cap
         let mut stmt = conn
             .prepare("SELECT id, stored_path FROM file_versions WHERE share_id = ?1 AND path = ?2 ORDER BY created_at DESC, rowid DESC")
             .map_err(db_err)?;
         let all: Vec<(String, String)> = stmt
-            .query_map(params![body.share_id, resolved.relative], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_map(params![share.id, resolved.relative], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(db_err)?
             .collect::<Result<_, _>>()
             .map_err(db_err)?;
@@ -209,14 +221,14 @@ pub async fn create_version(
         }
         Ok(())
     })?;
-    Ok(Json(json!({
+    Ok(json!({
         "id": id,
-        "share_id": body.share_id,
+        "share_id": share.id,
         "path": resolved.relative,
         "size": size,
         "note": note,
         "created_at": now,
-    })))
+    }))
 }
 
 pub async fn restore_version(
