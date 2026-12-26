@@ -101,10 +101,12 @@ fn same_volume(a: &Found, b: &Found, platform: Platform) -> bool {
         Platform::Windows => false,
         Platform::MacOs => {
             let (x, y) = (a.disk.path.as_str(), b.disk.path.as_str());
-            let firmlinked = (x == "/" && y == MACOS_DATA_MOUNT) || (y == "/" && x == MACOS_DATA_MOUNT);
+            let firmlinked =
+                (x == "/" && y == MACOS_DATA_MOUNT) || (y == "/" && x == MACOS_DATA_MOUNT);
             // Other APFS volumes of the same container (VM, Preboot, Update) are system plumbing
             // that share the container's free space with `/`.
-            let helper = (x == "/" && y.starts_with("/System/Volumes/")) || (y == "/" && x.starts_with("/System/Volumes/"));
+            let helper = (x == "/" && y.starts_with("/System/Volumes/"))
+                || (y == "/" && x.starts_with("/System/Volumes/"));
             let same_figures = a.disk.total_bytes > 0
                 && a.device == b.device
                 && a.disk.total_bytes == b.disk.total_bytes
@@ -124,7 +126,10 @@ fn dedupe_volumes(found: Vec<Found>, platform: Platform) -> Vec<DiskOut> {
     by_preference.sort_by_key(|&i| (found[i].disk.path.len(), i));
     let mut kept: Vec<usize> = Vec::new();
     for i in by_preference {
-        if kept.iter().any(|&k| same_volume(&found[k], &found[i], platform)) {
+        if kept
+            .iter()
+            .any(|&k| same_volume(&found[k], &found[i], platform))
+        {
             continue;
         }
         kept.push(i);
@@ -201,11 +206,14 @@ fn drive_root(mount: &Path) -> Option<String> {
 
 #[cfg(windows)]
 fn drive_type(root: &str) -> u32 {
-    use std::os::windows::ffi::OsStrExt;
     use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::GetDriveTypeW;
-    let wide: Vec<u16> = OsStr::new(root).encode_wide().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = OsStr::new(root)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     unsafe { GetDriveTypeW(PCWSTR(wide.as_ptr())) }
 }
 
@@ -218,11 +226,11 @@ fn bus_kind(root: &str) -> Option<&'static str> {
     use windows::Win32::Storage::FileSystem::{
         CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
-    use windows::Win32::System::IO::DeviceIoControl;
     use windows::Win32::System::Ioctl::{
-        IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR,
-        STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
+        PropertyStandardQuery, StorageDeviceProperty, IOCTL_STORAGE_QUERY_PROPERTY,
+        STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY,
     };
+    use windows::Win32::System::IO::DeviceIoControl;
 
     let letter = root.chars().next()?;
     let device = format!(r"\\.\{letter}:");
@@ -270,7 +278,8 @@ fn bus_kind(root: &str) -> Option<&'static str> {
     if (returned as usize) < need {
         return None;
     }
-    let desc = unsafe { std::ptr::read_unaligned(out.as_ptr() as *const STORAGE_DEVICE_DESCRIPTOR) };
+    let desc =
+        unsafe { std::ptr::read_unaligned(out.as_ptr() as *const STORAGE_DEVICE_DESCRIPTOR) };
     Some(kind_from_bus(desc.BusType.0))
 }
 
@@ -323,7 +332,13 @@ mod tests {
     fn macos_root_and_data_volume_are_one_disk() {
         // As `sysinfo` reports an APFS boot volume group: same label, same container figures.
         let list = vec![
-            found("Macintosh HD", "Macintosh HD", "/System/Volumes/Data", 994, 256),
+            found(
+                "Macintosh HD",
+                "Macintosh HD",
+                "/System/Volumes/Data",
+                994,
+                256,
+            ),
             found("Macintosh HD", "Macintosh HD", "/", 994, 256),
         ];
         let out = dedupe_volumes(list, Platform::MacOs);
@@ -333,15 +348,30 @@ mod tests {
 
     #[test]
     fn macos_data_volume_is_kept_when_root_is_not_listed() {
-        let list = vec![found("Macintosh HD - Data", "Macintosh HD - Data", "/System/Volumes/Data", 994, 256)];
-        assert_eq!(paths(&dedupe_volumes(list, Platform::MacOs)), ["/System/Volumes/Data"]);
+        let list = vec![found(
+            "Macintosh HD - Data",
+            "Macintosh HD - Data",
+            "/System/Volumes/Data",
+            994,
+            256,
+        )];
+        assert_eq!(
+            paths(&dedupe_volumes(list, Platform::MacOs)),
+            ["/System/Volumes/Data"]
+        );
     }
 
     #[test]
     fn macos_data_volume_with_a_different_label_is_still_the_root_volume() {
         let list = vec![
             found("Macintosh HD", "Macintosh HD", "/", 994, 256),
-            found("Macintosh HD - Data", "Macintosh HD - Data", "/System/Volumes/Data", 994, 255),
+            found(
+                "Macintosh HD - Data",
+                "Macintosh HD - Data",
+                "/System/Volumes/Data",
+                994,
+                255,
+            ),
         ];
         assert_eq!(paths(&dedupe_volumes(list, Platform::MacOs)), ["/"]);
     }
@@ -350,10 +380,19 @@ mod tests {
     fn macos_keeps_a_separate_external_disk() {
         let list = vec![
             found("Macintosh HD", "Macintosh HD", "/", 994, 256),
-            found("Macintosh HD", "Macintosh HD", "/System/Volumes/Data", 994, 256),
+            found(
+                "Macintosh HD",
+                "Macintosh HD",
+                "/System/Volumes/Data",
+                994,
+                256,
+            ),
             found("Backup", "Backup", "/Volumes/Backup", 2000, 1500),
         ];
-        assert_eq!(paths(&dedupe_volumes(list, Platform::MacOs)), ["/", "/Volumes/Backup"]);
+        assert_eq!(
+            paths(&dedupe_volumes(list, Platform::MacOs)),
+            ["/", "/Volumes/Backup"]
+        );
     }
 
     #[test]
@@ -372,7 +411,10 @@ mod tests {
             found("Photos", "Photos", "/Volumes/Photos", 500, 100),
             found("Photos", "Photos", "/Volumes/Photos 1", 500, 100),
         ];
-        assert_eq!(paths(&dedupe_volumes(list, Platform::MacOs)), ["/Volumes/Photos"]);
+        assert_eq!(
+            paths(&dedupe_volumes(list, Platform::MacOs)),
+            ["/Volumes/Photos"]
+        );
     }
 
     #[test]
@@ -391,7 +433,10 @@ mod tests {
             found("/dev/sda1", "/dev/sda1", "/", 100, 40),
             found("/dev/sdb1", "/dev/sdb1", "/mnt/media", 200, 20),
         ];
-        assert_eq!(paths(&dedupe_volumes(list, Platform::Other)), ["/", "/mnt/media"]);
+        assert_eq!(
+            paths(&dedupe_volumes(list, Platform::Other)),
+            ["/", "/mnt/media"]
+        );
     }
 
     #[test]
@@ -406,7 +451,10 @@ mod tests {
     #[test]
     fn the_same_mount_listed_twice_is_one_disk_everywhere() {
         for platform in [Platform::Windows, Platform::MacOs, Platform::Other] {
-            let list = vec![found("a", "a", "/mnt/x", 1, 1), found("b", "b", "/MNT/X", 1, 1)];
+            let list = vec![
+                found("a", "a", "/mnt/x", 1, 1),
+                found("b", "b", "/MNT/X", 1, 1),
+            ];
             assert_eq!(dedupe_volumes(list, platform).len(), 1, "{platform:?}");
         }
     }
@@ -425,7 +473,10 @@ mod tests {
 
     #[test]
     fn windows_still_drops_a_repeated_drive_letter_ignoring_case() {
-        let list = vec![found("Data", "Data", "C:\\", 500, 100), found("Data", "Data", "c:\\", 500, 100)];
+        let list = vec![
+            found("Data", "Data", "C:\\", 500, 100),
+            found("Data", "Data", "c:\\", 500, 100),
+        ];
         assert_eq!(dedupe_volumes(list, Platform::Windows).len(), 1);
     }
 
@@ -436,6 +487,9 @@ mod tests {
             found("/dev/sda1", "/dev/sda1", "/", 1, 1),
             found("/dev/sdc1", "/dev/sdc1", "/mnt/c", 1, 1),
         ];
-        assert_eq!(paths(&dedupe_volumes(list, Platform::Other)), ["/mnt/b", "/", "/mnt/c"]);
+        assert_eq!(
+            paths(&dedupe_volumes(list, Platform::Other)),
+            ["/mnt/b", "/", "/mnt/c"]
+        );
     }
 }

@@ -42,14 +42,21 @@ fn main() {
             std::process::exit(1);
         }
         Err(LockError::Io(err)) => {
-            eprintln!("warning: could not lock {}: {err}. Starting without the one-server check.", data_dir.display());
+            eprintln!(
+                "warning: could not lock {}: {err}. Starting without the one-server check.",
+                data_dir.display()
+            );
             None
         }
     };
 
     // With a console of its own and no terminal to read it, logs go to a file instead.
     let release_console = want_tray && tray::console_owned_alone();
-    init_logging(release_console.then(|| data_dir.join(tray::LOG_FILE)).as_deref());
+    init_logging(
+        release_console
+            .then(|| data_dir.join(tray::LOG_FILE))
+            .as_deref(),
+    );
 
     let bind = ["POCKET_NAS_BIND", "HEARTH_BIND", "NAS_BIND"]
         .into_iter()
@@ -112,21 +119,30 @@ fn main() {
     runtime.block_on(serve(listener, app, shutdown_signal()));
 }
 
-async fn serve(listener: tokio::net::TcpListener, app: axum::Router, stop: impl Future<Output = ()> + Send + 'static) {
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(async move {
-            stop.await;
-            tracing::info!("shutting down gracefully");
-        })
-        .await
-        .unwrap_or_else(|err| panic!("server stopped: {err}"));
+async fn serve(
+    listener: tokio::net::TcpListener,
+    app: axum::Router,
+    stop: impl Future<Output = ()> + Send + 'static,
+) {
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        stop.await;
+        tracing::info!("shutting down gracefully");
+    })
+    .await
+    .unwrap_or_else(|err| panic!("server stopped: {err}"));
     // The server has stopped cleanly: take a last database backup if the newest is over a day old.
     pocket_nas_server::backup_on_shutdown();
 }
 
 /// True when `--restore-db` is on the command line.
 fn restore_requested() -> bool {
-    std::env::args().skip(1).any(|arg| arg == "--restore-db" || arg.starts_with("--restore-db="))
+    std::env::args()
+        .skip(1)
+        .any(|arg| arg == "--restore-db" || arg.starts_with("--restore-db="))
 }
 
 /// `--restore-db <file>`: replaces the database from a backup file, then exits instead of serving.
@@ -145,16 +161,18 @@ fn restore_command() -> Option<i32> {
             eprintln!("usage: pocket-nas-server --restore-db <backup file>");
             return Some(2);
         };
-        return Some(match pocket_nas_server::restore_cli(std::path::Path::new(&file)) {
-            Ok(text) => {
-                print!("{text}");
-                0
-            }
-            Err(err) => {
-                eprintln!("Restore failed: {err}\nNothing was changed.");
-                1
-            }
-        });
+        return Some(
+            match pocket_nas_server::restore_cli(std::path::Path::new(&file)) {
+                Ok(text) => {
+                    print!("{text}");
+                    0
+                }
+                Err(err) => {
+                    eprintln!("Restore failed: {err}\nNothing was changed.");
+                    1
+                }
+            },
+        );
     }
     None
 }
@@ -184,7 +202,11 @@ fn open_log_file(path: &Path) -> Option<std::fs::File> {
     if std::fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_BYTES) {
         let _ = std::fs::rename(path, path.with_extension("log.old"));
     }
-    std::fs::OpenOptions::new().create(true).append(true).open(path).ok()
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .ok()
 }
 
 /// Ctrl-C, or SIGTERM from a service manager. On Windows also the console being closed and the
@@ -206,7 +228,12 @@ async fn shutdown_signal() {
     #[cfg(windows)]
     let terminate = async {
         use tokio::signal::windows;
-        match (windows::ctrl_close(), windows::ctrl_shutdown(), windows::ctrl_logoff(), windows::ctrl_break()) {
+        match (
+            windows::ctrl_close(),
+            windows::ctrl_shutdown(),
+            windows::ctrl_logoff(),
+            windows::ctrl_break(),
+        ) {
             (Ok(mut close), Ok(mut shutdown), Ok(mut logoff), Ok(mut brk)) => {
                 tokio::select! {
                     _ = close.recv() => {}

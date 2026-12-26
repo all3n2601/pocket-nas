@@ -42,7 +42,11 @@ pub fn move_to_trash(
     std::fs::create_dir_all(&trash_dir)?;
     let meta = std::fs::symlink_metadata(lexical)?;
     let is_dir = meta.is_dir() && !meta.file_type().is_symlink();
-    let size = if is_dir { dir_size(lexical) } else { meta.len() };
+    let size = if is_dir {
+        dir_size(lexical)
+    } else {
+        meta.len()
+    };
     let id = auth::random_hex(8);
     let stored = trash_dir.join(&id);
     std::fs::rename(lexical, &stored)?;
@@ -66,7 +70,10 @@ pub const RETENTION_DAYS: i64 = 30;
 
 fn expires_at(deleted_at: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(deleted_at)
-        .map(|t| (t + chrono::Duration::days(RETENTION_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .map(|t| {
+            (t + chrono::Duration::days(RETENTION_DAYS))
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        })
         .unwrap_or_default()
 }
 
@@ -87,9 +94,13 @@ fn find_item(state: &AppState, id: &str) -> Result<db::TrashRecord, ApiError> {
         .ok_or_else(|| ApiError::not_found("not found"))
 }
 
-pub async fn list(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
+pub async fn list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
     auth::require(&state, &headers)?;
-    let (items, shares) = state.with_conn(|conn| Ok((db::list_trash(conn)?, db::list_shares(conn)?)))?;
+    let (items, shares) =
+        state.with_conn(|conn| Ok((db::list_trash(conn)?, db::list_shares(conn)?)))?;
     let items: Vec<_> = items
         .into_iter()
         .filter_map(|item| {
@@ -107,7 +118,9 @@ pub async fn list(State(state): State<AppState>, headers: HeaderMap) -> Result<J
             }))
         })
         .collect();
-    Ok(Json(json!({ "retention_days": RETENTION_DAYS, "items": items })))
+    Ok(Json(
+        json!({ "retention_days": RETENTION_DAYS, "items": items }),
+    ))
 }
 
 pub async fn restore(
@@ -133,7 +146,9 @@ pub async fn restore(
     let parent_rel = parts.join("/");
     let parent = match paths::resolve_in_share(root, &parent_rel, false) {
         Ok(parent) => parent,
-        Err(err) if err.message == "not a directory" => return Err(ApiError::conflict("parent is not a folder")),
+        Err(err) if err.message == "not a directory" => {
+            return Err(ApiError::conflict("parent is not a folder"))
+        }
         Err(err) => return Err(err),
     };
     if parent.absolute.exists() && !parent.absolute.is_dir() {
@@ -157,7 +172,9 @@ pub async fn restore(
     };
     std::fs::rename(&stored, &dest)?;
     state.with_conn(|conn| db::delete_trash(conn, &item.id))?;
-    Ok(Json(json!({ "path": paths::join_rel(&parent.relative, &final_name) })))
+    Ok(Json(
+        json!({ "path": paths::join_rel(&parent.relative, &final_name) }),
+    ))
 }
 
 pub async fn delete_one(
@@ -175,7 +192,10 @@ pub async fn delete_one(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn empty(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
+pub async fn empty(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
     auth::require(&state, &headers)?;
     let items = state.with_conn(|conn| db::list_trash(conn))?;
     let mut deleted = 0;
@@ -195,7 +215,11 @@ pub async fn empty(State(state): State<AppState>, headers: HeaderMap) -> Result<
 }
 
 /// Deletes the stored item (if still there) and its row.
-fn remove_item(state: &AppState, share: &db::ShareRecord, item: &db::TrashRecord) -> Result<(), ApiError> {
+fn remove_item(
+    state: &AppState,
+    share: &db::ShareRecord,
+    item: &db::TrashRecord,
+) -> Result<(), ApiError> {
     let stored = stored_path(share, &item.id);
     if std::fs::symlink_metadata(&stored).is_ok() {
         paths::remove_path(&stored)?;
@@ -207,13 +231,17 @@ fn remove_item(state: &AppState, share: &db::ShareRecord, item: &db::TrashRecord
 /// Permanently removes items older than [`RETENTION_DAYS`] at `now`. Items on shares that are
 /// offline are left for later. Rows pointing at nothing are dropped. Returns how many were removed.
 pub fn purge_expired(state: &AppState, now: chrono::DateTime<chrono::Utc>) -> usize {
-    let cutoff = (now - chrono::Duration::days(RETENTION_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let cutoff = (now - chrono::Duration::days(RETENTION_DAYS))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let Ok(items) = state.with_conn(|conn| db::list_trash_before(conn, &cutoff)) else {
         return 0;
     };
     let mut removed = 0;
     for item in items {
-        let share = state.with_conn(|conn| db::get_share(conn, item.share_id)).ok().flatten();
+        let share = state
+            .with_conn(|conn| db::get_share(conn, item.share_id))
+            .ok()
+            .flatten();
         let Some(share) = share else {
             // The share was removed from Pocket NAS; the row has nothing left to manage.
             let _ = state.with_conn(|conn| db::delete_trash(conn, &item.id));
@@ -235,12 +263,12 @@ pub fn spawn_retention_task(state: AppState) {
     tokio::spawn(async move {
         loop {
             let worker = state.clone();
-            let _ = tokio::task::spawn_blocking(move || purge_expired(&worker, chrono::Utc::now())).await;
+            let _ = tokio::task::spawn_blocking(move || purge_expired(&worker, chrono::Utc::now()))
+                .await;
             tokio::time::sleep(std::time::Duration::from_secs(6 * 60 * 60)).await;
         }
     });
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -248,20 +276,37 @@ mod tests {
     use chrono::{Duration, Utc};
 
     /// A state with one writable share and `count` trashed items, `ages` days old each.
-    fn state_with_items(ages_days: &[i64], online: bool) -> (tempfile::TempDir, AppState, Vec<String>) {
+    fn state_with_items(
+        ages_days: &[i64],
+        online: bool,
+    ) -> (tempfile::TempDir, AppState, Vec<String>) {
         state_with_share(ages_days, online, true)
     }
 
-    fn state_with_share(ages_days: &[i64], online: bool, writable: bool) -> (tempfile::TempDir, AppState, Vec<String>) {
+    fn state_with_share(
+        ages_days: &[i64],
+        online: bool,
+        writable: bool,
+    ) -> (tempfile::TempDir, AppState, Vec<String>) {
         let dir = tempfile::tempdir().unwrap();
         let share_root = dir.path().join("share");
         std::fs::create_dir_all(share_root.join(paths::TRASH_DIR)).unwrap();
         let state = crate::new_state(dir.path().join("data"));
-        let path = if online { share_root.clone() } else { dir.path().join("missing-share") };
+        let path = if online {
+            share_root.clone()
+        } else {
+            dir.path().join("missing-share")
+        };
         let mut ids = Vec::new();
         state
             .with_conn(|conn| {
-                db::insert_share(conn, "Media", &path.to_string_lossy(), writable, &db::now_rfc3339())?;
+                db::insert_share(
+                    conn,
+                    "Media",
+                    &path.to_string_lossy(),
+                    writable,
+                    &db::now_rfc3339(),
+                )?;
                 for (i, age) in ages_days.iter().enumerate() {
                     let id = format!("{:016x}", i + 1);
                     std::fs::write(share_root.join(paths::TRASH_DIR).join(&id), b"x").unwrap();
@@ -274,7 +319,8 @@ mod tests {
                             name: format!("f{i}.txt"),
                             is_dir: false,
                             size: 1,
-                            deleted_at: (Utc::now() - Duration::days(*age)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                            deleted_at: (Utc::now() - Duration::days(*age))
+                                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                         },
                     )?;
                     ids.push(id);
@@ -286,7 +332,12 @@ mod tests {
     }
 
     fn remaining(state: &AppState) -> Vec<String> {
-        state.with_conn(|c| db::list_trash(c)).unwrap().into_iter().map(|t| t.id).collect()
+        state
+            .with_conn(|c| db::list_trash(c))
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect()
     }
 
     #[test]
@@ -303,7 +354,11 @@ mod tests {
     fn purge_expired_skips_offline_shares() {
         let (_dir, state, ids) = state_with_items(&[60], false);
         assert_eq!(purge_expired(&state, Utc::now()), 0);
-        assert_eq!(remaining(&state), ids, "the row must wait for the disk to come back");
+        assert_eq!(
+            remaining(&state),
+            ids,
+            "the row must wait for the disk to come back"
+        );
     }
 
     #[test]
@@ -311,7 +366,12 @@ mod tests {
         let (dir, state, ids) = state_with_share(&[60], true, false);
         assert_eq!(purge_expired(&state, Utc::now()), 0);
         assert_eq!(remaining(&state), ids);
-        assert!(dir.path().join("share").join(paths::TRASH_DIR).join(&ids[0]).exists());
+        assert!(dir
+            .path()
+            .join("share")
+            .join(paths::TRASH_DIR)
+            .join(&ids[0])
+            .exists());
     }
 
     #[test]
@@ -327,7 +387,13 @@ mod tests {
     #[test]
     fn purge_expired_drops_rows_whose_file_is_missing() {
         let (dir, state, ids) = state_with_items(&[60], true);
-        std::fs::remove_file(dir.path().join("share").join(paths::TRASH_DIR).join(&ids[0])).unwrap();
+        std::fs::remove_file(
+            dir.path()
+                .join("share")
+                .join(paths::TRASH_DIR)
+                .join(&ids[0]),
+        )
+        .unwrap();
         assert_eq!(purge_expired(&state, Utc::now()), 1);
         assert!(remaining(&state).is_empty());
     }

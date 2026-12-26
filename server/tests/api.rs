@@ -288,7 +288,12 @@ async fn backup_skips_duplicates_and_stays_inside_share() {
         .await
         .unwrap();
     assert_eq!(uploaded.status(), 201, "{}", uploaded.text().await.unwrap());
-    let stored = share.join("Camera").join("escape").join("2026").join("05").join("IMG.jpg");
+    let stored = share
+        .join("Camera")
+        .join("escape")
+        .join("2026")
+        .join("05")
+        .join("IMG.jpg");
     assert!(stored.is_file(), "{}", stored.display());
     assert!(!dir.path().join("escape").exists());
 
@@ -411,7 +416,10 @@ async fn fresh_server() -> (tempfile::TempDir, Running) {
 async fn login_locks_after_five_failures() {
     let (_dir, server) = fresh_server().await;
     for _ in 0..5 {
-        assert_eq!(login_as(&server, "ada", "wrong-password").await.status(), 401);
+        assert_eq!(
+            login_as(&server, "ada", "wrong-password").await.status(),
+            401
+        );
     }
     let locked = login_as(&server, "ada", "correct horse").await;
     assert_eq!(locked.status(), 429);
@@ -433,11 +441,20 @@ async fn login_locks_after_five_failures() {
 async fn successful_login_resets_username_counter() {
     let (_dir, server) = fresh_server().await;
     for _ in 0..4 {
-        assert_eq!(login_as(&server, "ada", "wrong-password").await.status(), 401);
+        assert_eq!(
+            login_as(&server, "ada", "wrong-password").await.status(),
+            401
+        );
     }
-    assert_eq!(login_as(&server, "ada", "correct horse").await.status(), 200);
+    assert_eq!(
+        login_as(&server, "ada", "correct horse").await.status(),
+        200
+    );
     for _ in 0..4 {
-        assert_eq!(login_as(&server, "ada", "wrong-password").await.status(), 401);
+        assert_eq!(
+            login_as(&server, "ada", "wrong-password").await.status(),
+            401
+        );
     }
 }
 
@@ -447,25 +464,44 @@ async fn lockout_is_per_username() {
     for _ in 0..5 {
         login_as(&server, "ada", "wrong-password").await;
     }
-    assert_eq!(login_as(&server, "bob", "whatever-pass").await.status(), 401);
+    assert_eq!(
+        login_as(&server, "bob", "whatever-pass").await.status(),
+        401
+    );
 }
 
 #[tokio::test]
 async fn unknown_username_failures_lock_too() {
     let (_dir, server) = fresh_server().await;
     for _ in 0..5 {
-        assert_eq!(login_as(&server, "ghost", "whatever-pass").await.status(), 401);
+        assert_eq!(
+            login_as(&server, "ghost", "whatever-pass").await.status(),
+            401
+        );
     }
-    assert_eq!(login_as(&server, "ghost", "whatever-pass").await.status(), 429);
+    assert_eq!(
+        login_as(&server, "ghost", "whatever-pass").await.status(),
+        429
+    );
 }
 
 #[tokio::test]
 async fn ip_cap_blocks_new_usernames() {
     let (_dir, server) = fresh_server().await;
     for i in 0..20 {
-        assert_eq!(login_as(&server, &format!("user{i}"), "whatever-pass").await.status(), 401);
+        assert_eq!(
+            login_as(&server, &format!("user{i}"), "whatever-pass")
+                .await
+                .status(),
+            401
+        );
     }
-    assert_eq!(login_as(&server, "brand-new", "whatever-pass").await.status(), 429);
+    assert_eq!(
+        login_as(&server, "brand-new", "whatever-pass")
+            .await
+            .status(),
+        429
+    );
 }
 
 #[tokio::test]
@@ -473,7 +509,13 @@ async fn existing_login_still_works() {
     let (_dir, server) = fresh_server().await;
     let ok = login_as(&server, "ada", "correct horse").await;
     assert_eq!(ok.status(), 200);
-    assert!(ok.json::<serde_json::Value>().await.unwrap()["token"].as_str().unwrap().len() == 64);
+    assert!(
+        ok.json::<serde_json::Value>().await.unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .len()
+            == 64
+    );
 }
 
 #[tokio::test]
@@ -484,7 +526,10 @@ async fn parallel_wrong_logins_cannot_beat_the_lock() {
     for _ in 0..30 {
         let server = server.clone();
         tasks.push(tokio::spawn(async move {
-            login_as(&server, "ada", "wrong-password").await.status().as_u16()
+            login_as(&server, "ada", "wrong-password")
+                .await
+                .status()
+                .as_u16()
         }));
     }
     let mut unauthorized = 0;
@@ -522,17 +567,33 @@ async fn sign_in(server: &Running, client: &reqwest::Client, device_name: Option
         .await
         .unwrap();
     assert_eq!(response.status(), 200);
-    response.json::<serde_json::Value>().await.unwrap()["token"].as_str().unwrap().to_string()
+    response.json::<serde_json::Value>().await.unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_string()
 }
 
 async fn sessions_of(server: &Running, client: &reqwest::Client) -> Vec<serde_json::Value> {
-    let response = client.get(format!("{}/api/v1/sessions", server.base)).send().await.unwrap();
+    let response = client
+        .get(format!("{}/api/v1/sessions", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), 200);
-    response.json::<serde_json::Value>().await.unwrap()["sessions"].as_array().unwrap().clone()
+    response.json::<serde_json::Value>().await.unwrap()["sessions"]
+        .as_array()
+        .unwrap()
+        .clone()
 }
 
 async fn status_of_me(server: &Running, client: &reqwest::Client) -> u16 {
-    client.get(format!("{}/api/v1/me", server.base)).send().await.unwrap().status().as_u16()
+    client
+        .get(format!("{}/api/v1/me", server.base))
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
 }
 
 #[tokio::test]
@@ -571,7 +632,10 @@ async fn revoke_other_session_signs_it_out() {
     let b = client_with_agent(None);
     sign_in(&server, &b, Some("B")).await;
     let list = sessions_of(&server, &server.client).await;
-    let b_id = list.iter().find(|s| s["device_name"] == "B").unwrap()["id"].as_str().unwrap().to_string();
+    let b_id = list.iter().find(|s| s["device_name"] == "B").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let response = server
         .client
         .delete(format!("{}/api/v1/sessions/{b_id}", server.base))
@@ -615,7 +679,9 @@ async fn revoke_current_session_clears_cookie_and_signs_out() {
         .map(|v| v.to_str().unwrap().to_string())
         .collect();
     assert!(
-        cookies.iter().any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Max-Age=0")),
+        cookies
+            .iter()
+            .any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Max-Age=0")),
         "{cookies:?}"
     );
     assert_eq!(status_of_me(&server, &server.client).await, 401);
@@ -635,7 +701,10 @@ async fn revoke_others_keeps_current() {
         .await
         .unwrap();
     assert_eq!(response.status(), 200);
-    assert_eq!(response.json::<serde_json::Value>().await.unwrap()["revoked"], 2);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["revoked"],
+        2
+    );
     assert_eq!(status_of_me(&server, &server.client).await, 200);
     assert_eq!(status_of_me(&server, &b).await, 401);
     assert_eq!(status_of_me(&server, &c).await, 401);
@@ -659,9 +728,17 @@ async fn session_id_cannot_authenticate() {
 async fn sessions_require_login() {
     let (_dir, server) = fresh_server().await;
     let anon = reqwest::Client::new();
-    for (method, path) in [("GET", "sessions"), ("DELETE", "sessions/0123456789abcdef"), ("POST", "sessions/revoke-others"), ("GET", "backup/devices")] {
+    for (method, path) in [
+        ("GET", "sessions"),
+        ("DELETE", "sessions/0123456789abcdef"),
+        ("POST", "sessions/revoke-others"),
+        ("GET", "backup/devices"),
+    ] {
         let response = anon
-            .request(method.parse().unwrap(), format!("{}/api/v1/{path}", server.base))
+            .request(
+                method.parse().unwrap(),
+                format!("{}/api/v1/{path}", server.base),
+            )
             .send()
             .await
             .unwrap();
@@ -683,7 +760,10 @@ async fn backup_devices_aggregates_assets() {
             .text("device_name", name)
             .text("filename", format!("{asset}.jpg"))
             .text("taken_at", taken)
-            .part("file", reqwest::multipart::Part::bytes(vec![7u8; 10]).file_name(format!("{asset}.jpg")));
+            .part(
+                "file",
+                reqwest::multipart::Part::bytes(vec![7u8; 10]).file_name(format!("{asset}.jpg")),
+            );
         let response = server
             .client
             .post(format!("{}/api/v1/backup/upload", server.base))
@@ -693,30 +773,60 @@ async fn backup_devices_aggregates_assets() {
             .unwrap();
         assert_eq!(response.status(), 201, "{}", response.text().await.unwrap());
     }
-    let response = server.client.get(format!("{}/api/v1/backup/devices", server.base)).send().await.unwrap();
+    let response = server
+        .client
+        .get(format!("{}/api/v1/backup/devices", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), 200);
-    let devices = response.json::<serde_json::Value>().await.unwrap()["devices"].as_array().unwrap().clone();
+    let devices = response.json::<serde_json::Value>().await.unwrap()["devices"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert_eq!(devices.len(), 2);
-    let phone = devices.iter().find(|d| d["device_id"] == "phone-1").unwrap();
+    let phone = devices
+        .iter()
+        .find(|d| d["device_id"] == "phone-1")
+        .unwrap();
     assert_eq!(phone["device_name"], "Pixel");
     assert_eq!(phone["photos"], 2);
     assert_eq!(phone["bytes"], 20);
     assert!(phone["last_backup_at"].as_str().unwrap().ends_with('Z'));
-    let tablet = devices.iter().find(|d| d["device_id"] == "tablet-1").unwrap();
+    let tablet = devices
+        .iter()
+        .find(|d| d["device_id"] == "tablet-1")
+        .unwrap();
     assert_eq!(tablet["photos"], 1);
 }
 
 #[tokio::test]
 async fn backup_devices_is_empty_before_any_backup() {
     let (_dir, server) = fresh_server().await;
-    let response = server.client.get(format!("{}/api/v1/backup/devices", server.base)).send().await.unwrap();
-    assert_eq!(response.json::<serde_json::Value>().await.unwrap()["devices"].as_array().unwrap().len(), 0);
+    let response = server
+        .client
+        .get(format!("{}/api/v1/backup/devices", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["devices"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
 }
 
 #[tokio::test]
 async fn logout_clears_the_session_cookie() {
     let (_dir, server) = fresh_server().await;
-    let response = server.client.post(format!("{}/api/v1/logout", server.base)).send().await.unwrap();
+    let response = server
+        .client
+        .post(format!("{}/api/v1/logout", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), 204);
     let cookies: Vec<_> = response
         .headers()
@@ -724,9 +834,20 @@ async fn logout_clears_the_session_cookie() {
         .iter()
         .map(|v| v.to_str().unwrap().to_string())
         .collect();
-    assert!(cookies.iter().any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Max-Age=0")), "{cookies:?}");
-    assert!(cookies.iter().any(|c| c.starts_with("hearth_session=;")), "{cookies:?}");
-    assert!(cookies.iter().any(|c| c.starts_with("nas_session=;")), "{cookies:?}");
+    assert!(
+        cookies
+            .iter()
+            .any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Max-Age=0")),
+        "{cookies:?}"
+    );
+    assert!(
+        cookies.iter().any(|c| c.starts_with("hearth_session=;")),
+        "{cookies:?}"
+    );
+    assert!(
+        cookies.iter().any(|c| c.starts_with("nas_session=;")),
+        "{cookies:?}"
+    );
     assert_eq!(status_of_me(&server, &server.client).await, 401);
 }
 
@@ -775,7 +896,9 @@ async fn delete_moves_file_to_trash_instead_of_removing() {
     std::fs::write(share.join("a.txt"), b"hello").unwrap();
     assert_eq!(delete_path(&server, "a.txt").await.status(), 204);
     assert!(!share.join("a.txt").exists());
-    assert!(!listing_names(&server, "").await.contains(&"a.txt".to_string()));
+    assert!(!listing_names(&server, "")
+        .await
+        .contains(&"a.txt".to_string()));
     let kept = trash_entries(&share);
     assert_eq!(kept.len(), 1);
     let name = kept[0].file_name().unwrap().to_string_lossy().into_owned();
@@ -804,7 +927,10 @@ async fn trash_folder_is_hidden_from_root_listing() {
     std::fs::write(share.join("a.txt"), b"hello").unwrap();
     delete_path(&server, "a.txt").await;
     assert!(share.join(".hearth-trash").is_dir());
-    assert!(!listing_names(&server, "").await.iter().any(|n| n.starts_with(".hearth-trash")));
+    assert!(!listing_names(&server, "")
+        .await
+        .iter()
+        .any(|n| n.starts_with(".hearth-trash")));
 }
 
 #[tokio::test]
@@ -815,23 +941,55 @@ async fn reserved_name_rejected_by_every_operation() {
     let c = &server.client;
     let reserved = ".hearth-trash";
     let results = vec![
-        ("list", c.get(format!("{base}/files")).query(&[("path", reserved)]).send().await.unwrap()),
-        ("download", c.get(format!("{base}/download")).query(&[("path", format!("{reserved}/x"))]).send().await.unwrap()),
-        ("mkdir", c.post(format!("{base}/mkdir")).json(&serde_json::json!({ "path": reserved })).send().await.unwrap()),
+        (
+            "list",
+            c.get(format!("{base}/files"))
+                .query(&[("path", reserved)])
+                .send()
+                .await
+                .unwrap(),
+        ),
+        (
+            "download",
+            c.get(format!("{base}/download"))
+                .query(&[("path", format!("{reserved}/x"))])
+                .send()
+                .await
+                .unwrap(),
+        ),
+        (
+            "mkdir",
+            c.post(format!("{base}/mkdir"))
+                .json(&serde_json::json!({ "path": reserved }))
+                .send()
+                .await
+                .unwrap(),
+        ),
         (
             "rename from",
-            c.post(format!("{base}/rename")).json(&serde_json::json!({ "from": reserved, "to": "x" })).send().await.unwrap(),
+            c.post(format!("{base}/rename"))
+                .json(&serde_json::json!({ "from": reserved, "to": "x" }))
+                .send()
+                .await
+                .unwrap(),
         ),
         (
             "rename to",
-            c.post(format!("{base}/rename")).json(&serde_json::json!({ "from": "a.txt", "to": format!("{reserved}/a.txt") })).send().await.unwrap(),
+            c.post(format!("{base}/rename"))
+                .json(&serde_json::json!({ "from": "a.txt", "to": format!("{reserved}/a.txt") }))
+                .send()
+                .await
+                .unwrap(),
         ),
         ("delete", delete_path(&server, reserved).await),
         (
             "upload",
             c.post(format!("{base}/upload"))
                 .query(&[("path", reserved)])
-                .multipart(reqwest::multipart::Form::new().part("file", reqwest::multipart::Part::bytes(vec![1]).file_name("x.txt")))
+                .multipart(reqwest::multipart::Form::new().part(
+                    "file",
+                    reqwest::multipart::Part::bytes(vec![1]).file_name("x.txt"),
+                ))
                 .send()
                 .await
                 .unwrap(),
@@ -876,7 +1034,12 @@ async fn delete_share_root_is_still_rejected() {
 }
 
 async fn get_trash(server: &Running) -> serde_json::Value {
-    let response = server.client.get(format!("{}/api/v1/trash", server.base)).send().await.unwrap();
+    let response = server
+        .client
+        .get(format!("{}/api/v1/trash", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), 200);
     response.json().await.unwrap()
 }
@@ -927,8 +1090,10 @@ async fn trash_lists_deleted_items_newest_first() {
     assert_eq!(items[1]["size"], 5);
     assert_eq!(items[1]["share_id"], 1);
     assert_eq!(items[1]["share_name"], "Media");
-    let deleted = chrono::DateTime::parse_from_rfc3339(items[1]["deleted_at"].as_str().unwrap()).unwrap();
-    let expires = chrono::DateTime::parse_from_rfc3339(items[1]["expires_at"].as_str().unwrap()).unwrap();
+    let deleted =
+        chrono::DateTime::parse_from_rfc3339(items[1]["deleted_at"].as_str().unwrap()).unwrap();
+    let expires =
+        chrono::DateTime::parse_from_rfc3339(items[1]["expires_at"].as_str().unwrap()).unwrap();
     assert_eq!(expires - deleted, chrono::Duration::days(30));
 }
 
@@ -941,9 +1106,15 @@ async fn restore_puts_file_back_at_original_path() {
     let id = first_trash_id(&get_trash(&server).await);
     let response = restore(&server, &id).await;
     assert_eq!(response.status(), 200);
-    assert_eq!(response.json::<serde_json::Value>().await.unwrap()["path"], "a.txt");
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["path"],
+        "a.txt"
+    );
     assert_eq!(std::fs::read(share.join("a.txt")).unwrap(), b"hello");
-    assert_eq!(get_trash(&server).await["items"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        get_trash(&server).await["items"].as_array().unwrap().len(),
+        0
+    );
     assert!(trash_entries(&share).is_empty());
 }
 
@@ -966,13 +1137,24 @@ async fn restore_same_name_twice_uses_keep_both_rule() {
     for id in &ids {
         let response = restore(&server, id).await;
         assert_eq!(response.status(), 200);
-        paths.push(response.json::<serde_json::Value>().await.unwrap()["path"].as_str().unwrap().to_string());
+        paths.push(
+            response.json::<serde_json::Value>().await.unwrap()["path"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        );
     }
     paths.sort();
     assert_eq!(paths, ["a (2).txt", "a.txt"]);
     let contents: std::collections::BTreeSet<Vec<u8>> =
-        [share.join("a.txt"), share.join("a (2).txt")].iter().map(|p| std::fs::read(p).unwrap()).collect();
-    assert_eq!(contents, [b"one".to_vec(), b"two".to_vec()].into_iter().collect());
+        [share.join("a.txt"), share.join("a (2).txt")]
+            .iter()
+            .map(|p| std::fs::read(p).unwrap())
+            .collect();
+    assert_eq!(
+        contents,
+        [b"one".to_vec(), b"two".to_vec()].into_iter().collect()
+    );
 }
 
 #[tokio::test]
@@ -983,11 +1165,17 @@ async fn restore_recreates_missing_parent() {
     std::fs::write(share.join("d/a.txt"), b"x").unwrap();
     delete_path(&server, "d/a.txt").await;
     delete_path(&server, "d").await;
-    let items = get_trash(&server).await["items"].as_array().unwrap().clone();
+    let items = get_trash(&server).await["items"]
+        .as_array()
+        .unwrap()
+        .clone();
     let file = items.iter().find(|i| i["name"] == "a.txt").unwrap();
     let response = restore(&server, file["id"].as_str().unwrap()).await;
     assert_eq!(response.status(), 200);
-    assert_eq!(response.json::<serde_json::Value>().await.unwrap()["path"], "d/a.txt");
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["path"],
+        "d/a.txt"
+    );
     assert_eq!(std::fs::read(share.join("d/a.txt")).unwrap(), b"x");
 }
 
@@ -1000,10 +1188,22 @@ async fn restore_conflicts_when_parent_became_a_file() {
     delete_path(&server, "d/a.txt").await;
     delete_path(&server, "d").await;
     std::fs::write(share.join("d"), b"now a file").unwrap();
-    let items = get_trash(&server).await["items"].as_array().unwrap().clone();
+    let items = get_trash(&server).await["items"]
+        .as_array()
+        .unwrap()
+        .clone();
     let file = items.iter().find(|i| i["name"] == "a.txt").unwrap();
-    assert_eq!(restore(&server, file["id"].as_str().unwrap()).await.status(), 409);
-    assert_eq!(get_trash(&server).await["items"].as_array().unwrap().len(), 2, "nothing was lost");
+    assert_eq!(
+        restore(&server, file["id"].as_str().unwrap())
+            .await
+            .status(),
+        409
+    );
+    assert_eq!(
+        get_trash(&server).await["items"].as_array().unwrap().len(),
+        2,
+        "nothing was lost"
+    );
 }
 
 #[tokio::test]
@@ -1020,7 +1220,10 @@ async fn restore_on_read_only_share_is_403() {
     set_writable(&server, false).await;
     let id = first_trash_id(&get_trash(&server).await);
     assert_eq!(restore(&server, &id).await.status(), 403);
-    assert_eq!(get_trash(&server).await["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        get_trash(&server).await["items"].as_array().unwrap().len(),
+        1
+    );
     assert_eq!(trash_entries(&share_dir(&dir)).len(), 1);
 }
 
@@ -1032,7 +1235,11 @@ async fn restore_on_offline_share_is_503() {
     let id = first_trash_id(&get_trash(&server).await);
     std::fs::rename(share_dir(&dir), dir.path().join("moved-away")).unwrap();
     assert_eq!(restore(&server, &id).await.status(), 503);
-    assert_eq!(get_trash(&server).await["items"].as_array().unwrap().len(), 1, "listing still works offline");
+    assert_eq!(
+        get_trash(&server).await["items"].as_array().unwrap().len(),
+        1,
+        "listing still works offline"
+    );
 }
 
 #[tokio::test]
@@ -1043,10 +1250,19 @@ async fn permanent_delete_removes_file_and_row() {
     delete_path(&server, "a.txt").await;
     let id = first_trash_id(&get_trash(&server).await);
     let url = format!("{}/api/v1/trash/{id}", server.base);
-    assert_eq!(server.client.delete(&url).send().await.unwrap().status(), 204);
+    assert_eq!(
+        server.client.delete(&url).send().await.unwrap().status(),
+        204
+    );
     assert!(trash_entries(&share).is_empty());
-    assert_eq!(get_trash(&server).await["items"].as_array().unwrap().len(), 0);
-    assert_eq!(server.client.delete(&url).send().await.unwrap().status(), 404);
+    assert_eq!(
+        get_trash(&server).await["items"].as_array().unwrap().len(),
+        0
+    );
+    assert_eq!(
+        server.client.delete(&url).send().await.unwrap().status(),
+        404
+    );
 }
 
 #[tokio::test]
@@ -1056,7 +1272,12 @@ async fn permanent_delete_on_read_only_share_is_403() {
     delete_path(&server, "a.txt").await;
     set_writable(&server, false).await;
     let id = first_trash_id(&get_trash(&server).await);
-    let response = server.client.delete(format!("{}/api/v1/trash/{id}", server.base)).send().await.unwrap();
+    let response = server
+        .client
+        .delete(format!("{}/api/v1/trash/{id}", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), 403);
     assert_eq!(trash_entries(&share_dir(&dir)).len(), 1);
 }
@@ -1069,20 +1290,39 @@ async fn empty_trash_returns_count_and_clears_disk() {
         std::fs::write(share.join(name), b"x").unwrap();
         delete_path(&server, name).await;
     }
-    let response = server.client.delete(format!("{}/api/v1/trash", server.base)).send().await.unwrap();
+    let response = server
+        .client
+        .delete(format!("{}/api/v1/trash", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), 200);
-    assert_eq!(response.json::<serde_json::Value>().await.unwrap()["deleted"], 3);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["deleted"],
+        3
+    );
     assert!(trash_entries(&share).is_empty());
-    assert_eq!(get_trash(&server).await["items"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        get_trash(&server).await["items"].as_array().unwrap().len(),
+        0
+    );
 }
 
 #[tokio::test]
 async fn trash_requires_login() {
     let (_dir, server) = fresh_server().await;
     let anon = reqwest::Client::new();
-    for (method, path) in [("GET", "trash"), ("POST", "trash/0123456789abcdef/restore"), ("DELETE", "trash/0123456789abcdef"), ("DELETE", "trash")] {
+    for (method, path) in [
+        ("GET", "trash"),
+        ("POST", "trash/0123456789abcdef/restore"),
+        ("DELETE", "trash/0123456789abcdef"),
+        ("DELETE", "trash"),
+    ] {
         let response = anon
-            .request(method.parse().unwrap(), format!("{}/api/v1/{path}", server.base))
+            .request(
+                method.parse().unwrap(),
+                format!("{}/api/v1/{path}", server.base),
+            )
             .send()
             .await
             .unwrap();
@@ -1097,16 +1337,40 @@ async fn a_symlink_cannot_reach_the_trash_by_another_name() {
     let share = share_dir(&dir);
     std::fs::write(share.join("a.txt"), b"secret").unwrap();
     delete_path(&server, "a.txt").await;
-    let id = trash_entries(&share)[0].file_name().unwrap().to_string_lossy().into_owned();
+    let id = trash_entries(&share)[0]
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
     std::os::unix::fs::symlink(&share, share.join("link")).unwrap();
     let base = format!("{}/api/v1/shares/1", server.base);
     let via = format!("link/.hearth-trash/{id}");
-    let listed = server.client.get(format!("{base}/files")).query(&[("path", "link/.hearth-trash")]).send().await.unwrap();
+    let listed = server
+        .client
+        .get(format!("{base}/files"))
+        .query(&[("path", "link/.hearth-trash")])
+        .send()
+        .await
+        .unwrap();
     assert_eq!(listed.status(), 400, "listing the trash through a link");
-    let download = server.client.get(format!("{base}/download")).query(&[("path", via.as_str())]).send().await.unwrap();
+    let download = server
+        .client
+        .get(format!("{base}/download"))
+        .query(&[("path", via.as_str())])
+        .send()
+        .await
+        .unwrap();
     assert_eq!(download.status(), 400, "downloading through a link");
-    assert_eq!(delete_path(&server, &via).await.status(), 400, "deleting through a link");
-    assert_eq!(trash_entries(&share).len(), 1, "the trashed file is untouched");
+    assert_eq!(
+        delete_path(&server, &via).await.status(),
+        400,
+        "deleting through a link"
+    );
+    assert_eq!(
+        trash_entries(&share).len(),
+        1,
+        "the trashed file is untouched"
+    );
 }
 
 #[tokio::test]
@@ -1120,11 +1384,24 @@ async fn restore_and_delete_keep_the_row_when_the_trash_folder_is_gone() {
     let hidden = dir.path().join("trash-parked");
     std::fs::rename(share.join(".hearth-trash"), &hidden).unwrap();
     assert_eq!(restore(&server, &id).await.status(), 503);
-    let delete = server.client.delete(format!("{}/api/v1/trash/{id}", server.base)).send().await.unwrap();
+    let delete = server
+        .client
+        .delete(format!("{}/api/v1/trash/{id}", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(delete.status(), 503);
-    assert_eq!(get_trash(&server).await["items"].as_array().unwrap().len(), 1, "the row survives");
+    assert_eq!(
+        get_trash(&server).await["items"].as_array().unwrap().len(),
+        1,
+        "the row survives"
+    );
     std::fs::rename(&hidden, share.join(".hearth-trash")).unwrap();
-    assert_eq!(restore(&server, &id).await.status(), 200, "and works once the disk is back");
+    assert_eq!(
+        restore(&server, &id).await.status(),
+        200,
+        "and works once the disk is back"
+    );
     assert_eq!(std::fs::read(share.join("a.txt")).unwrap(), b"x");
 }
 
@@ -1147,7 +1424,9 @@ async fn concurrent_restores_of_the_same_name_never_overwrite_each_other() {
     let mut tasks = Vec::new();
     for id in ids {
         let server = server.clone();
-        tasks.push(tokio::spawn(async move { restore(&server, &id).await.status().as_u16() }));
+        tasks.push(tokio::spawn(async move {
+            restore(&server, &id).await.status().as_u16()
+        }));
     }
     for task in tasks {
         assert_eq!(task.await.unwrap(), 200);
@@ -1177,7 +1456,12 @@ async fn clip_server() -> (tempfile::TempDir, Running) {
     (dir, server)
 }
 
-async fn get_clip(server: &Running, range: Option<&str>, extra: &[(&str, &str)], query_path: &str) -> reqwest::Response {
+async fn get_clip(
+    server: &Running,
+    range: Option<&str>,
+    extra: &[(&str, &str)],
+    query_path: &str,
+) -> reqwest::Response {
     let mut request = server
         .client
         .get(format!("{}/api/v1/shares/1/download", server.base))
@@ -1192,7 +1476,11 @@ async fn get_clip(server: &Running, range: Option<&str>, extra: &[(&str, &str)],
 }
 
 fn header(response: &reqwest::Response, name: &str) -> String {
-    response.headers().get(name).map(|v| v.to_str().unwrap().to_string()).unwrap_or_default()
+    response
+        .headers()
+        .get(name)
+        .map(|v| v.to_str().unwrap().to_string())
+        .unwrap_or_default()
 }
 
 #[tokio::test]
@@ -1210,10 +1498,16 @@ async fn range_returns_partial_content() {
     let (_dir, server) = clip_server().await;
     let response = get_clip(&server, Some("bytes=100-199"), &[], "clip.mp4").await;
     assert_eq!(response.status(), 206);
-    assert_eq!(header(&response, "content-range"), format!("bytes 100-199/{CLIP_LEN}"));
+    assert_eq!(
+        header(&response, "content-range"),
+        format!("bytes 100-199/{CLIP_LEN}")
+    );
     assert_eq!(header(&response, "content-length"), "100");
     assert_eq!(header(&response, "accept-ranges"), "bytes");
-    assert_eq!(response.bytes().await.unwrap().to_vec(), clip_bytes()[100..=199].to_vec());
+    assert_eq!(
+        response.bytes().await.unwrap().to_vec(),
+        clip_bytes()[100..=199].to_vec()
+    );
 }
 
 #[tokio::test]
@@ -1221,11 +1515,20 @@ async fn open_ended_and_suffix_ranges() {
     let (_dir, server) = clip_server().await;
     let tail = get_clip(&server, Some("bytes=2097000-"), &[], "clip.mp4").await;
     assert_eq!(tail.status(), 206);
-    assert_eq!(tail.bytes().await.unwrap().to_vec(), clip_bytes()[2_097_000..].to_vec());
+    assert_eq!(
+        tail.bytes().await.unwrap().to_vec(),
+        clip_bytes()[2_097_000..].to_vec()
+    );
     let last = get_clip(&server, Some("bytes=-10"), &[], "clip.mp4").await;
     assert_eq!(last.status(), 206);
-    assert_eq!(header(&last, "content-range"), format!("bytes {}-{}/{CLIP_LEN}", CLIP_LEN - 10, CLIP_LEN - 1));
-    assert_eq!(last.bytes().await.unwrap().to_vec(), clip_bytes()[CLIP_LEN - 10..].to_vec());
+    assert_eq!(
+        header(&last, "content-range"),
+        format!("bytes {}-{}/{CLIP_LEN}", CLIP_LEN - 10, CLIP_LEN - 1)
+    );
+    assert_eq!(
+        last.bytes().await.unwrap().to_vec(),
+        clip_bytes()[CLIP_LEN - 10..].to_vec()
+    );
 }
 
 #[tokio::test]
@@ -1233,7 +1536,10 @@ async fn probe_range_returns_two_bytes() {
     let (_dir, server) = clip_server().await;
     let response = get_clip(&server, Some("bytes=0-1"), &[], "clip.mp4").await;
     assert_eq!(response.status(), 206);
-    assert_eq!(header(&response, "content-range"), format!("bytes 0-1/{CLIP_LEN}"));
+    assert_eq!(
+        header(&response, "content-range"),
+        format!("bytes 0-1/{CLIP_LEN}")
+    );
     assert_eq!(response.bytes().await.unwrap().len(), 2);
 }
 
@@ -1242,7 +1548,10 @@ async fn range_end_is_clamped() {
     let (_dir, server) = clip_server().await;
     let response = get_clip(&server, Some("bytes=2097100-9999999"), &[], "clip.mp4").await;
     assert_eq!(response.status(), 206);
-    assert_eq!(header(&response, "content-range"), format!("bytes 2097100-{}/{CLIP_LEN}", CLIP_LEN - 1));
+    assert_eq!(
+        header(&response, "content-range"),
+        format!("bytes 2097100-{}/{CLIP_LEN}", CLIP_LEN - 1)
+    );
     assert_eq!(response.bytes().await.unwrap().len(), CLIP_LEN - 2_097_100);
 }
 
@@ -1251,7 +1560,10 @@ async fn range_past_end_is_416() {
     let (_dir, server) = clip_server().await;
     let response = get_clip(&server, Some("bytes=3000000-"), &[], "clip.mp4").await;
     assert_eq!(response.status(), 416);
-    assert_eq!(header(&response, "content-range"), format!("bytes */{CLIP_LEN}"));
+    assert_eq!(
+        header(&response, "content-range"),
+        format!("bytes */{CLIP_LEN}")
+    );
     let body: serde_json::Value = response.json().await.unwrap();
     assert!(body["error"].is_string());
 }
@@ -1262,14 +1574,24 @@ async fn malformed_and_multi_range_fall_back_to_full() {
     for range in ["bytes=9-5", "bytes=0-1,5-6", "items=0-1"] {
         let response = get_clip(&server, Some(range), &[], "clip.mp4").await;
         assert_eq!(response.status(), 200, "{range}");
-        assert_eq!(header(&response, "content-length"), CLIP_LEN.to_string(), "{range}");
+        assert_eq!(
+            header(&response, "content-length"),
+            CLIP_LEN.to_string(),
+            "{range}"
+        );
     }
 }
 
 #[tokio::test]
 async fn if_range_falls_back_to_full() {
     let (_dir, server) = clip_server().await;
-    let response = get_clip(&server, Some("bytes=0-9"), &[("If-Range", "\"x\"")], "clip.mp4").await;
+    let response = get_clip(
+        &server,
+        Some("bytes=0-9"),
+        &[("If-Range", "\"x\"")],
+        "clip.mp4",
+    )
+    .await;
     assert_eq!(response.status(), 200);
     assert_eq!(header(&response, "content-length"), CLIP_LEN.to_string());
 }
@@ -1329,8 +1651,17 @@ async fn webm_and_m4v_have_video_types() {
     let (dir, server) = fresh_server().await;
     std::fs::write(share_dir(&dir).join("a.webm"), b"x").unwrap();
     std::fs::write(share_dir(&dir).join("b.m4v"), b"x").unwrap();
-    assert_eq!(header(&get_clip(&server, None, &[], "a.webm").await, "content-type"), "video/webm");
-    assert_eq!(header(&get_clip(&server, None, &[], "b.m4v").await, "content-type"), "video/x-m4v");
+    assert_eq!(
+        header(
+            &get_clip(&server, None, &[], "a.webm").await,
+            "content-type"
+        ),
+        "video/webm"
+    );
+    assert_eq!(
+        header(&get_clip(&server, None, &[], "b.m4v").await, "content-type"),
+        "video/x-m4v"
+    );
 }
 
 // ---- Video conversion (optional ffmpeg) ----
@@ -1475,7 +1806,10 @@ async fn missing_ffmpeg_keeps_downloads_and_reports_stream_unavailable() {
         .await
         .unwrap();
     assert_eq!(download.status(), 200);
-    assert_eq!(header(&download, "content-type"), "application/octet-stream");
+    assert_eq!(
+        header(&download, "content-type"),
+        "application/octet-stream"
+    );
     assert!(header(&download, "content-disposition").starts_with("attachment"));
     assert_eq!(download.bytes().await.unwrap().as_ref(), raw);
 
@@ -1569,7 +1903,10 @@ async fn ffmpeg_refuses_playlists_disguised_as_video_files() {
     std::fs::write(&secret, "do not leak").unwrap();
     std::fs::write(
         share.join("evil.mkv"),
-        format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nfile:{}\n#EXT-X-ENDLIST\n", secret.display()),
+        format!(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nfile:{}\n#EXT-X-ENDLIST\n",
+            secret.display()
+        ),
     )
     .unwrap();
     let response = server
@@ -1595,7 +1932,14 @@ async fn ffmpeg_remuxes_mkv_and_transcodes_avi_in_cached_mp4() {
         &ffmpeg,
         &share.join("clip.mkv"),
         &[
-            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
         ],
     );
     make_clip(
@@ -1604,10 +1948,7 @@ async fn ffmpeg_remuxes_mkv_and_transcodes_avi_in_cached_mp4() {
         &["-c:v", "mpeg4", "-q:v", "5", "-c:a", "pcm_s16le"],
     );
     let before = share_names(&share);
-    assert_eq!(
-        before,
-        vec!["clip.avi".to_string(), "clip.mkv".to_string()]
-    );
+    assert_eq!(before, vec!["clip.avi".to_string(), "clip.mkv".to_string()]);
 
     let caps: serde_json::Value = server
         .client
@@ -1655,10 +1996,7 @@ async fn ffmpeg_remuxes_mkv_and_transcodes_avi_in_cached_mp4() {
         .await
         .unwrap();
     assert_eq!(ranged.status(), 206);
-    assert_eq!(
-        header(&ranged, "content-range"),
-        format!("bytes 0-9/{len}")
-    );
+    assert_eq!(header(&ranged, "content-range"), format!("bytes 0-9/{len}"));
     assert_eq!(header(&ranged, "content-length"), "10");
     assert_eq!(header(&ranged, "content-type"), "video/mp4");
     assert!(header(&ranged, "content-disposition").starts_with("inline"));
@@ -1824,14 +2162,23 @@ async fn convert_routes_require_login_and_enforce_the_path_jail() {
         (reqwest::Method::DELETE, "convert"),
     ] {
         let response = anon
-            .request(method.clone(), format!("{}/api/v1/shares/1/{route}", server.base))
+            .request(
+                method.clone(),
+                format!("{}/api/v1/shares/1/{route}", server.base),
+            )
             .query(&[("path", "ok.mkv")])
             .send()
             .await
             .unwrap();
         assert_eq!(response.status(), 401, "{method} {route}");
 
-        for path in ["../outside.mkv", "folder/../../outside.mkv", ".hearth-trash/x.mkv", "", "folder"] {
+        for path in [
+            "../outside.mkv",
+            "folder/../../outside.mkv",
+            ".hearth-trash/x.mkv",
+            "",
+            "folder",
+        ] {
             let response = convert_call(&server, method.clone(), route, path).await;
             assert_eq!(response.status(), 400, "{method} {route} {path:?}");
         }
@@ -1839,14 +2186,20 @@ async fn convert_routes_require_login_and_enforce_the_path_jail() {
         assert_eq!(missing.status(), 404, "{method} {route}");
         let no_path = server
             .client
-            .request(method.clone(), format!("{}/api/v1/shares/1/{route}", server.base))
+            .request(
+                method.clone(),
+                format!("{}/api/v1/shares/1/{route}", server.base),
+            )
             .send()
             .await
             .unwrap();
         assert_eq!(no_path.status(), 400, "{method} {route}");
         let unknown_share = server
             .client
-            .request(method.clone(), format!("{}/api/v1/shares/99/{route}", server.base))
+            .request(
+                method.clone(),
+                format!("{}/api/v1/shares/99/{route}", server.base),
+            )
             .query(&[("path", "ok.mkv")])
             .send()
             .await
@@ -1912,12 +2265,18 @@ async fn conversion_runs_in_the_background_and_is_served_only_when_complete() {
     let cache = dir.path().join("data").join("transcode");
 
     let idle = convert_status_of(&server, "clip.mkv").await;
-    assert_eq!(idle, serde_json::json!({"state":"idle","percent":null,"eta_seconds":null,"error":null}));
+    assert_eq!(
+        idle,
+        serde_json::json!({"state":"idle","percent":null,"eta_seconds":null,"error":null})
+    );
 
     let started = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
     assert_eq!(started.status(), 202);
     let body: serde_json::Value = started.json().await.unwrap();
-    assert!(["queued", "converting"].contains(&body["state"].as_str().unwrap()), "{body}");
+    assert!(
+        ["queued", "converting"].contains(&body["state"].as_str().unwrap()),
+        "{body}"
+    );
 
     // Starting again joins the same job.
     let again = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
@@ -1927,11 +2286,13 @@ async fn conversion_runs_in_the_background_and_is_served_only_when_complete() {
     let percents: Vec<u64> = seen.iter().filter_map(|s| s["percent"].as_u64()).collect();
     assert!(percents.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
     assert!(
-        seen.iter().any(|s| s["state"] == "converting" && s["percent"].as_u64().is_some_and(|p| p > 0 && p < 100)),
+        seen.iter().any(|s| s["state"] == "converting"
+            && s["percent"].as_u64().is_some_and(|p| p > 0 && p < 100)),
         "never saw real progress: {seen:?}"
     );
     assert!(
-        seen.iter().any(|s| s["state"] == "converting" && s["eta_seconds"].is_u64()),
+        seen.iter()
+            .any(|s| s["state"] == "converting" && s["eta_seconds"].is_u64()),
         "never saw an estimate: {seen:?}"
     );
     for status in &seen {
@@ -1979,12 +2340,22 @@ async fn conversion_runs_in_the_background_and_is_served_only_when_complete() {
     // Asking to convert something already converted answers at once.
     let done = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
     assert_eq!(done.status(), 200);
-    assert_eq!(done.json::<serde_json::Value>().await.unwrap()["state"], "ready");
+    assert_eq!(
+        done.json::<serde_json::Value>().await.unwrap()["state"],
+        "ready"
+    );
     // And there is nothing to cancel.
     let cancel = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
     assert_eq!(cancel.status(), 200);
-    assert_eq!(cancel.json::<serde_json::Value>().await.unwrap()["state"], "ready");
-    assert_eq!(mp4_files(&cache).len(), 1, "cancelling never removes a finished conversion");
+    assert_eq!(
+        cancel.json::<serde_json::Value>().await.unwrap()["state"],
+        "ready"
+    );
+    assert_eq!(
+        mp4_files(&cache).len(),
+        1,
+        "cancelling never removes a finished conversion"
+    );
 }
 
 #[cfg(unix)]
@@ -1997,20 +2368,30 @@ async fn a_conversion_can_be_cancelled_and_started_again() {
     let cache = dir.path().join("data").join("transcode");
     let parts = || -> usize {
         std::fs::read_dir(&cache)
-            .map(|rd| rd.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".part")).count())
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
+                    .count()
+            })
             .unwrap_or(0)
     };
 
     let started = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
     assert_eq!(started.status(), 202);
-    poll_status(&server, "clip.mkv", |s| s["state"] == "converting" && s["percent"].as_u64().is_some_and(|p| p > 0)).await;
+    poll_status(&server, "clip.mkv", |s| {
+        s["state"] == "converting" && s["percent"].as_u64().is_some_and(|p| p > 0)
+    })
+    .await;
     assert_eq!(parts(), 1);
 
     let cancel = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
     assert_eq!(cancel.status(), 200);
     let body: serde_json::Value = cancel.json().await.unwrap();
     assert_eq!(body["state"], "idle");
-    assert_eq!(convert_status_of(&server, "clip.mkv").await["state"], "idle");
+    assert_eq!(
+        convert_status_of(&server, "clip.mkv").await["state"],
+        "idle"
+    );
     for _ in 0..100 {
         if parts() == 0 {
             break;
@@ -2022,7 +2403,10 @@ async fn a_conversion_can_be_cancelled_and_started_again() {
 
     // Cancelling again is fine, and the file can be converted again afterwards.
     let again = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
-    assert_eq!(again.json::<serde_json::Value>().await.unwrap()["state"], "idle");
+    assert_eq!(
+        again.json::<serde_json::Value>().await.unwrap()["state"],
+        "idle"
+    );
     let restarted = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
     assert_eq!(restarted.status(), 202);
     convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
@@ -2041,7 +2425,12 @@ async fn a_stream_request_still_waits_for_the_conversion_and_blocks_cancel() {
         let client = server.client.clone();
         let url = format!("{}/api/v1/shares/1/stream", server.base);
         tokio::spawn(async move {
-            client.get(url).query(&[("path", "clip.mkv")]).send().await.unwrap()
+            client
+                .get(url)
+                .query(&[("path", "clip.mkv")])
+                .send()
+                .await
+                .unwrap()
         })
     };
     poll_status(&server, "clip.mkv", |s| s["state"] == "converting").await;
@@ -2049,7 +2438,10 @@ async fn a_stream_request_still_waits_for_the_conversion_and_blocks_cancel() {
     // Somebody is waiting for the bytes, so a cancel from elsewhere does not pull the rug.
     let cancel = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
     assert_eq!(cancel.status(), 200);
-    assert_eq!(cancel.json::<serde_json::Value>().await.unwrap()["state"], "converting");
+    assert_eq!(
+        cancel.json::<serde_json::Value>().await.unwrap()["state"],
+        "converting"
+    );
 
     let response = waiting.await.unwrap();
     assert_eq!(response.status(), 200);
@@ -2071,7 +2463,10 @@ async fn a_failed_conversion_is_visible_and_can_be_retried() {
     let failed = seen.last().unwrap();
     assert_eq!(failed["error"], "could not convert video");
     assert!(failed["percent"].is_null());
-    assert!(std::fs::read_dir(&cache).unwrap().next().is_none(), "no partial or cached output is left");
+    assert!(
+        std::fs::read_dir(&cache).unwrap().next().is_none(),
+        "no partial or cached output is left"
+    );
 
     // The old blocking route reports the same failure the way it always has.
     let stream = server
@@ -2082,7 +2477,10 @@ async fn a_failed_conversion_is_visible_and_can_be_retried() {
         .await
         .unwrap();
     assert_eq!(stream.status(), 422);
-    assert_eq!(stream.json::<serde_json::Value>().await.unwrap()["error"], "could not convert video");
+    assert_eq!(
+        stream.json::<serde_json::Value>().await.unwrap()["error"],
+        "could not convert video"
+    );
 
     // Starting again is a retry, not a stuck failure.
     let retry = convert_call(&server, reqwest::Method::POST, "convert", "clip.mkv").await;
@@ -2090,7 +2488,10 @@ async fn a_failed_conversion_is_visible_and_can_be_retried() {
     // Cancelling a failed job just clears the message.
     poll_status(&server, "clip.mkv", |s| s["state"] == "failed").await;
     let cleared = convert_call(&server, reqwest::Method::DELETE, "convert", "clip.mkv").await;
-    assert_eq!(cleared.json::<serde_json::Value>().await.unwrap()["state"], "idle");
+    assert_eq!(
+        cleared.json::<serde_json::Value>().await.unwrap()["state"],
+        "idle"
+    );
 }
 
 #[tokio::test]
@@ -2130,13 +2531,24 @@ async fn real_ffmpeg_background_conversion_end_to_end() {
 // ---- Search and index ----
 
 async fn rescan(server: &Running) -> serde_json::Value {
-    let response = server.client.post(format!("{}/api/v1/index/rescan", server.base)).send().await.unwrap();
+    let response = server
+        .client
+        .post(format!("{}/api/v1/index/rescan", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), 200);
     response.json().await.unwrap()
 }
 
 async fn search_raw(server: &Running, params: &[(&str, &str)]) -> reqwest::Response {
-    server.client.get(format!("{}/api/v1/search", server.base)).query(params).send().await.unwrap()
+    server
+        .client
+        .get(format!("{}/api/v1/search", server.base))
+        .query(params)
+        .send()
+        .await
+        .unwrap()
 }
 
 async fn search(server: &Running, params: &[(&str, &str)]) -> serde_json::Value {
@@ -2146,12 +2558,18 @@ async fn search(server: &Running, params: &[(&str, &str)]) -> serde_json::Value 
 }
 
 fn names(body: &serde_json::Value) -> Vec<String> {
-    body["results"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap().to_string()).collect()
+    body["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap().to_string())
+        .collect()
 }
 
 fn set_mtime(path: &std::path::Path, secs_since_epoch: u64) {
     let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
-    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs_since_epoch)).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs_since_epoch))
+        .unwrap();
 }
 
 /// A share with a few known files, already indexed.
@@ -2160,8 +2578,16 @@ async fn indexed_server() -> (tempfile::TempDir, Running) {
     let share = share_dir(&dir);
     std::fs::create_dir_all(share.join("Reports")).unwrap();
     std::fs::create_dir_all(share.join("Notes")).unwrap();
-    std::fs::write(share.join("Reports/budget-2023.csv"), "item,cost\nrent,1200\n").unwrap();
-    std::fs::write(share.join("Notes/ideas.md"), "the quarterly budget review is on friday").unwrap();
+    std::fs::write(
+        share.join("Reports/budget-2023.csv"),
+        "item,cost\nrent,1200\n",
+    )
+    .unwrap();
+    std::fs::write(
+        share.join("Notes/ideas.md"),
+        "the quarterly budget review is on friday",
+    )
+    .unwrap();
     std::fs::write(share.join("photo.png"), b"not really a png").unwrap();
     rescan(&server).await;
     (dir, server)
@@ -2172,8 +2598,16 @@ async fn search_finds_by_name_prefix() {
     let (_dir, server) = indexed_server().await;
     let body = search(&server, &[("q", "budg")]).await;
     let found = names(&body);
-    assert!(found.contains(&"budget-2023.csv".to_string()) && found.contains(&"ideas.md".to_string()), "{found:?}");
-    let hit = body["results"].as_array().unwrap().iter().find(|r| r["name"] == "budget-2023.csv").unwrap();
+    assert!(
+        found.contains(&"budget-2023.csv".to_string()) && found.contains(&"ideas.md".to_string()),
+        "{found:?}"
+    );
+    let hit = body["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "budget-2023.csv")
+        .unwrap();
     assert_eq!(hit["path"], "Reports/budget-2023.csv");
     assert_eq!(hit["share_id"], 1);
     assert_eq!(hit["share_name"], "Media");
@@ -2204,16 +2638,26 @@ async fn a_name_only_match_has_no_snippet() {
 async fn name_match_outranks_content_match() {
     let (dir, server) = fresh_server().await;
     let share = share_dir(&dir);
-    std::fs::write(share.join("notes.txt"), "budget budget budget budget budget").unwrap();
+    std::fs::write(
+        share.join("notes.txt"),
+        "budget budget budget budget budget",
+    )
+    .unwrap();
     std::fs::write(share.join("budget.txt"), "x").unwrap();
     rescan(&server).await;
-    assert_eq!(names(&search(&server, &[("q", "budget")]).await), vec!["budget.txt", "notes.txt"]);
+    assert_eq!(
+        names(&search(&server, &[("q", "budget")]).await),
+        vec!["budget.txt", "notes.txt"]
+    );
 }
 
 #[tokio::test]
 async fn type_filter() {
     let (_dir, server) = indexed_server().await;
-    assert_eq!(names(&search(&server, &[("q", "photo"), ("type", "image")]).await), vec!["photo.png"]);
+    assert_eq!(
+        names(&search(&server, &[("q", "photo"), ("type", "image")]).await),
+        vec!["photo.png"]
+    );
     assert!(names(&search(&server, &[("q", "photo"), ("type", "doc")]).await).is_empty());
     let folders = names(&search(&server, &[("type", "folder")]).await);
     assert!(folders.contains(&"Reports".to_string()) && folders.contains(&"Notes".to_string()));
@@ -2235,10 +2679,16 @@ async fn share_filter() {
         .unwrap();
     assert_eq!(created.status(), 201, "{}", created.text().await.unwrap());
     rescan(&server).await;
-    assert_eq!(names(&search(&server, &[("q", "budget-second")]).await), vec!["budget-second.txt"]);
+    assert_eq!(
+        names(&search(&server, &[("q", "budget-second")]).await),
+        vec!["budget-second.txt"]
+    );
     let only_first = names(&search(&server, &[("q", "budg"), ("share_id", "1")]).await);
     assert!(!only_first.contains(&"budget-second.txt".to_string()));
-    assert_eq!(names(&search(&server, &[("q", "budg"), ("share_id", "2")]).await), vec!["budget-second.txt"]);
+    assert_eq!(
+        names(&search(&server, &[("q", "budg"), ("share_id", "2")]).await),
+        vec!["budget-second.txt"]
+    );
 }
 
 #[tokio::test]
@@ -2249,17 +2699,47 @@ async fn date_filters() {
     std::fs::write(share.join("new.txt"), "x").unwrap();
     set_mtime(&share.join("old.txt"), 1_578_657_600); // 2020-01-10T12:00:00Z
     rescan(&server).await;
-    assert_eq!(names(&search(&server, &[("after", "2025-01-01")]).await), vec!["new.txt"]);
-    assert_eq!(names(&search(&server, &[("before", "2025-01-01")]).await), vec!["old.txt"]);
-    assert_eq!(names(&search(&server, &[("after", "2020-01-10"), ("before", "2020-01-11")]).await), vec!["old.txt"]);
+    assert_eq!(
+        names(&search(&server, &[("after", "2025-01-01")]).await),
+        vec!["new.txt"]
+    );
+    assert_eq!(
+        names(&search(&server, &[("before", "2025-01-01")]).await),
+        vec!["old.txt"]
+    );
+    assert_eq!(
+        names(
+            &search(
+                &server,
+                &[("after", "2020-01-10"), ("before", "2020-01-11")]
+            )
+            .await
+        ),
+        vec!["old.txt"]
+    );
     assert!(names(&search(&server, &[("before", "2020-01-10")]).await).is_empty());
-    assert!(names(&search(&server, &[("after", "2020-01-11"), ("before", "2025-01-01")]).await).is_empty());
+    assert!(names(
+        &search(
+            &server,
+            &[("after", "2020-01-11"), ("before", "2025-01-01")]
+        )
+        .await
+    )
+    .is_empty());
     for bad in ["yesterday", "2020-13-01", "2020/01/01", ""] {
         if bad.is_empty() {
             continue;
         }
-        assert_eq!(search_raw(&server, &[("after", bad)]).await.status(), 400, "{bad}");
-        assert_eq!(search_raw(&server, &[("before", bad)]).await.status(), 400, "{bad}");
+        assert_eq!(
+            search_raw(&server, &[("after", bad)]).await.status(),
+            400,
+            "{bad}"
+        );
+        assert_eq!(
+            search_raw(&server, &[("before", bad)]).await.status(),
+            400,
+            "{bad}"
+        );
     }
 }
 
@@ -2268,13 +2748,23 @@ async fn empty_query_is_recent_files_only_newest_first() {
     let (dir, server) = fresh_server().await;
     let share = share_dir(&dir);
     std::fs::create_dir_all(share.join("folder")).unwrap();
-    for (name, secs) in [("a.txt", 1_600_000_000u64), ("b.txt", 1_700_000_000), ("c.txt", 1_650_000_000)] {
+    for (name, secs) in [
+        ("a.txt", 1_600_000_000u64),
+        ("b.txt", 1_700_000_000),
+        ("c.txt", 1_650_000_000),
+    ] {
         std::fs::write(share.join(name), "x").unwrap();
         set_mtime(&share.join(name), secs);
     }
     rescan(&server).await;
-    assert_eq!(names(&search(&server, &[]).await), vec!["b.txt", "c.txt", "a.txt"]);
-    assert_eq!(names(&search(&server, &[("q", "   ")]).await), vec!["b.txt", "c.txt", "a.txt"]);
+    assert_eq!(
+        names(&search(&server, &[]).await),
+        vec!["b.txt", "c.txt", "a.txt"]
+    );
+    assert_eq!(
+        names(&search(&server, &[("q", "   ")]).await),
+        vec!["b.txt", "c.txt", "a.txt"]
+    );
 }
 
 #[tokio::test]
@@ -2286,11 +2776,29 @@ async fn pagination_has_more_is_exact() {
     }
     rescan(&server).await;
     let full = search(&server, &[("limit", "5")]).await;
-    assert_eq!((full["results"].as_array().unwrap().len(), full["has_more"].as_bool().unwrap()), (5, false));
+    assert_eq!(
+        (
+            full["results"].as_array().unwrap().len(),
+            full["has_more"].as_bool().unwrap()
+        ),
+        (5, false)
+    );
     let part = search(&server, &[("limit", "4")]).await;
-    assert_eq!((part["results"].as_array().unwrap().len(), part["has_more"].as_bool().unwrap()), (4, true));
+    assert_eq!(
+        (
+            part["results"].as_array().unwrap().len(),
+            part["has_more"].as_bool().unwrap()
+        ),
+        (4, true)
+    );
     let rest = search(&server, &[("limit", "4"), ("offset", "4")]).await;
-    assert_eq!((rest["results"].as_array().unwrap().len(), rest["has_more"].as_bool().unwrap()), (1, false));
+    assert_eq!(
+        (
+            rest["results"].as_array().unwrap().len(),
+            rest["has_more"].as_bool().unwrap()
+        ),
+        (1, false)
+    );
 }
 
 #[tokio::test]
@@ -2310,21 +2818,58 @@ async fn limit_is_capped_at_200() {
 async fn hostile_queries_are_safe() {
     let (_dir, server) = indexed_server().await;
     let long = "a".repeat(5000);
-    for q in ["\"", "*", "NEAR(", ")", "a OR", "\"unterminated", "😀", long.as_str(), "budget AND", "col:budget", "- budget", "^budget"] {
+    for q in [
+        "\"",
+        "*",
+        "NEAR(",
+        ")",
+        "a OR",
+        "\"unterminated",
+        "😀",
+        long.as_str(),
+        "budget AND",
+        "col:budget",
+        "- budget",
+        "^budget",
+    ] {
         let response = search_raw(&server, &[("q", q)]).await;
         assert_eq!(response.status(), 200, "{q:?}");
     }
     // An operator-looking word is just a word.
-    assert_eq!(names(&search(&server, &[("q", "budget OR zzzz")]).await), Vec::<String>::new());
+    assert_eq!(
+        names(&search(&server, &[("q", "budget OR zzzz")]).await),
+        Vec::<String>::new()
+    );
 }
 
 #[tokio::test]
 async fn search_requires_login() {
     let (_dir, server) = indexed_server().await;
     let anon = reqwest::Client::new();
-    assert_eq!(anon.get(format!("{}/api/v1/search", server.base)).send().await.unwrap().status(), 401);
-    assert_eq!(anon.get(format!("{}/api/v1/index/status", server.base)).send().await.unwrap().status(), 401);
-    assert_eq!(anon.post(format!("{}/api/v1/index/rescan", server.base)).send().await.unwrap().status(), 401);
+    assert_eq!(
+        anon.get(format!("{}/api/v1/search", server.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        anon.get(format!("{}/api/v1/index/status", server.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        anon.post(format!("{}/api/v1/index/rescan", server.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
 }
 
 #[tokio::test]
@@ -2338,7 +2883,15 @@ async fn deleted_file_disappears_after_rescan() {
 #[tokio::test]
 async fn status_and_rescan() {
     let (dir, server) = fresh_server().await;
-    let before: serde_json::Value = server.client.get(format!("{}/api/v1/index/status", server.base)).send().await.unwrap().json().await.unwrap();
+    let before: serde_json::Value = server
+        .client
+        .get(format!("{}/api/v1/index/status", server.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(before["files"], 0);
     assert!(before["scanned_at"].is_null());
     assert_eq!(before["scanning"], false);
@@ -2353,9 +2906,15 @@ async fn status_and_rescan() {
 async fn rescan_picks_up_outside_changes() {
     let (dir, server) = indexed_server().await;
     std::fs::write(share_dir(&dir).join("brand-new.txt"), "hello").unwrap();
-    assert!(names(&search(&server, &[("q", "brand")]).await).is_empty(), "not indexed until a scan runs");
+    assert!(
+        names(&search(&server, &[("q", "brand")]).await).is_empty(),
+        "not indexed until a scan runs"
+    );
     rescan(&server).await;
-    assert_eq!(names(&search(&server, &[("q", "brand")]).await), vec!["brand-new.txt"]);
+    assert_eq!(
+        names(&search(&server, &[("q", "brand")]).await),
+        vec!["brand-new.txt"]
+    );
 }
 
 #[tokio::test]
@@ -2364,14 +2923,22 @@ async fn index_survives_missing_share_root() {
     let away = dir.path().join("share-away");
     std::fs::rename(share_dir(&dir), &away).unwrap();
     rescan(&server).await;
-    assert!(names(&search(&server, &[("q", "budg")]).await).contains(&"budget-2023.csv".to_string()));
+    assert!(
+        names(&search(&server, &[("q", "budg")]).await).contains(&"budget-2023.csv".to_string())
+    );
 }
 
 #[tokio::test]
 async fn search_after_api_changes_matches_disk() {
     let (_dir, server) = indexed_server().await;
     let base = format!("{}/api/v1/shares/1", server.base);
-    let made = server.client.post(format!("{base}/mkdir")).json(&serde_json::json!({ "path": "Archive" })).send().await.unwrap();
+    let made = server
+        .client
+        .post(format!("{base}/mkdir"))
+        .json(&serde_json::json!({ "path": "Archive" }))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(made.status(), 201);
     let renamed = server
         .client
@@ -2386,7 +2953,10 @@ async fn search_after_api_changes_matches_disk() {
     let moved = search(&server, &[("q", "holiday")]).await;
     assert_eq!(names(&moved), vec!["holiday.png"]);
     assert_eq!(moved["results"][0]["path"], "Archive/holiday.png");
-    assert_eq!(names(&search(&server, &[("q", "archive"), ("type", "folder")]).await), vec!["Archive"]);
+    assert_eq!(
+        names(&search(&server, &[("q", "archive"), ("type", "folder")]).await),
+        vec!["Archive"]
+    );
 }
 
 #[tokio::test]
@@ -2404,8 +2974,16 @@ async fn deleting_a_share_removes_it_from_search_at_once() {
         .unwrap();
     assert_eq!(created.status(), 201);
     rescan(&server).await;
-    assert_eq!(names(&search(&server, &[("q", "only-in-second")]).await), vec!["only-in-second.txt"]);
-    let deleted = server.client.delete(format!("{}/api/v1/shares/2", server.base)).send().await.unwrap();
+    assert_eq!(
+        names(&search(&server, &[("q", "only-in-second")]).await),
+        vec!["only-in-second.txt"]
+    );
+    let deleted = server
+        .client
+        .delete(format!("{}/api/v1/shares/2", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(deleted.status(), 204);
     // No rescan: a new share that reuses id 2 must not inherit the old rows.
     assert!(names(&search(&server, &[("q", "only-in-second")]).await).is_empty());
@@ -2438,7 +3016,12 @@ async fn tidy_server() -> (tempfile::TempDir, Running) {
 }
 
 async fn get_json(server: &Running, path: &str) -> serde_json::Value {
-    let response = server.client.get(format!("{}{path}", server.base)).send().await.unwrap();
+    let response = server
+        .client
+        .get(format!("{}{path}", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), 200, "{path}");
     response.json().await.unwrap()
 }
@@ -2453,7 +3036,13 @@ async fn summary_totals_and_kinds() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|k| (k["kind"].as_str().unwrap().to_string(), k["files"].as_u64().unwrap(), k["bytes"].as_u64().unwrap()))
+        .map(|k| {
+            (
+                k["kind"].as_str().unwrap().to_string(),
+                k["files"].as_u64().unwrap(),
+                k["bytes"].as_u64().unwrap(),
+            )
+        })
         .collect();
     assert_eq!(
         kinds,
@@ -2480,9 +3069,18 @@ async fn summary_top_folders() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|f| (f["name"].as_str().unwrap().to_string(), f["files"].as_u64().unwrap(), f["bytes"].as_u64().unwrap()))
+        .map(|f| {
+            (
+                f["name"].as_str().unwrap().to_string(),
+                f["files"].as_u64().unwrap(),
+                f["bytes"].as_u64().unwrap(),
+            )
+        })
         .collect();
-    assert_eq!(folders, vec![("Photos".to_string(), 1, 300), ("Docs".to_string(), 3, 34)]);
+    assert_eq!(
+        folders,
+        vec![("Photos".to_string(), 1, 300), ("Docs".to_string(), 3, 34)]
+    );
 }
 
 #[tokio::test]
@@ -2504,12 +3102,26 @@ async fn junk_groups() {
     assert_eq!(items("temp"), vec!["Docs/~$c.docx"]);
     assert_eq!(items("empty-files"), vec!["zero.txt"]);
     assert_eq!(items("empty-folders"), vec!["Docs/Nested", "EmptyDir"]);
-    let totals: Vec<u64> = groups.iter().map(|g| g["total_bytes"].as_u64().unwrap()).collect();
+    let totals: Vec<u64> = groups
+        .iter()
+        .map(|g| g["total_bytes"].as_u64().unwrap())
+        .collect();
     assert_eq!(totals, vec![7, 4, 0, 0]);
     assert!(groups.iter().all(|g| g["truncated"] == false));
     let first = &groups[0]["items"][0];
-    assert_eq!((first["share_id"].as_i64(), first["share_name"].as_str(), first["is_dir"].as_bool(), first["size"].as_u64()), (Some(1), Some("Media"), Some(false), Some(7)));
-    assert!(groups[0]["label"].as_str().unwrap().len() > 2 && groups[0]["description"].as_str().unwrap().len() > 2);
+    assert_eq!(
+        (
+            first["share_id"].as_i64(),
+            first["share_name"].as_str(),
+            first["is_dir"].as_bool(),
+            first["size"].as_u64()
+        ),
+        (Some(1), Some("Media"), Some(false), Some(7))
+    );
+    assert!(
+        groups[0]["label"].as_str().unwrap().len() > 2
+            && groups[0]["description"].as_str().unwrap().len() > 2
+    );
 }
 
 #[tokio::test]
@@ -2518,7 +3130,12 @@ async fn groups_without_items_are_omitted() {
     std::fs::write(share_dir(&dir).join("a.tmp"), "xyz").unwrap();
     rescan(&server).await;
     let body = get_json(&server, "/api/v1/housekeeping/junk").await;
-    let ids: Vec<&str> = body["groups"].as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> = body["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, vec!["temp"]);
 }
 
@@ -2541,36 +3158,73 @@ async fn junk_truncates_at_500() {
 async fn search_sort_size() {
     let (_dir, server) = tidy_server().await;
     let found = names(&search(&server, &[("sort", "size")]).await);
-    assert_eq!(found, vec!["b.mp4", "e.png", "a.jpg", "d.csv", "c.txt", ".DS_Store", "~$c.docx", "zero.txt"]);
+    assert_eq!(
+        found,
+        vec![
+            "b.mp4",
+            "e.png",
+            "a.jpg",
+            "d.csv",
+            "c.txt",
+            ".DS_Store",
+            "~$c.docx",
+            "zero.txt"
+        ]
+    );
 }
 
 #[tokio::test]
 async fn search_sort_oldest() {
     let (dir, server) = fresh_server().await;
     let share = share_dir(&dir);
-    for (name, secs) in [("mid.txt", 1_650_000_000u64), ("old.txt", 1_600_000_000), ("new.txt", 1_700_000_000)] {
+    for (name, secs) in [
+        ("mid.txt", 1_650_000_000u64),
+        ("old.txt", 1_600_000_000),
+        ("new.txt", 1_700_000_000),
+    ] {
         std::fs::write(share.join(name), "x").unwrap();
         set_mtime(&share.join(name), secs);
     }
     rescan(&server).await;
-    assert_eq!(names(&search(&server, &[("sort", "oldest")]).await), vec!["old.txt", "mid.txt", "new.txt"]);
-    assert_eq!(names(&search(&server, &[("sort", "modified")]).await), vec!["new.txt", "mid.txt", "old.txt"]);
+    assert_eq!(
+        names(&search(&server, &[("sort", "oldest")]).await),
+        vec!["old.txt", "mid.txt", "new.txt"]
+    );
+    assert_eq!(
+        names(&search(&server, &[("sort", "modified")]).await),
+        vec!["new.txt", "mid.txt", "old.txt"]
+    );
 }
 
 #[tokio::test]
 async fn search_min_size() {
     let (_dir, server) = tidy_server().await;
-    assert_eq!(names(&search(&server, &[("min_size", "1000")]).await), vec!["b.mp4"]);
-    assert_eq!(names(&search(&server, &[("min_size", "300"), ("sort", "size")]).await), vec!["b.mp4", "e.png"]);
+    assert_eq!(
+        names(&search(&server, &[("min_size", "1000")]).await),
+        vec!["b.mp4"]
+    );
+    assert_eq!(
+        names(&search(&server, &[("min_size", "300"), ("sort", "size")]).await),
+        vec!["b.mp4", "e.png"]
+    );
     assert!(names(&search(&server, &[("min_size", "999999")]).await).is_empty());
 }
 
 #[tokio::test]
 async fn search_bad_sort_and_min_size_are_400() {
     let (_dir, server) = tidy_server().await;
-    assert_eq!(search_raw(&server, &[("sort", "random")]).await.status(), 400);
-    assert_eq!(search_raw(&server, &[("min_size", "big")]).await.status(), 400);
-    assert_eq!(search_raw(&server, &[("min_size", "-5")]).await.status(), 400);
+    assert_eq!(
+        search_raw(&server, &[("sort", "random")]).await.status(),
+        400
+    );
+    assert_eq!(
+        search_raw(&server, &[("min_size", "big")]).await.status(),
+        400
+    );
+    assert_eq!(
+        search_raw(&server, &[("min_size", "-5")]).await.status(),
+        400
+    );
 }
 
 #[tokio::test]
@@ -2578,7 +3232,15 @@ async fn housekeeping_reads_require_login() {
     let (_dir, server) = tidy_server().await;
     let anon = reqwest::Client::new();
     for path in ["/api/v1/housekeeping/summary", "/api/v1/housekeeping/junk"] {
-        assert_eq!(anon.get(format!("{}{path}", server.base)).send().await.unwrap().status(), 401, "{path}");
+        assert_eq!(
+            anon.get(format!("{}{path}", server.base))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            401,
+            "{path}"
+        );
     }
 }
 
@@ -2615,7 +3277,13 @@ async fn space_server(read_only: bool) -> (tempfile::TempDir, Running) {
 }
 
 async fn space_raw(server: &Running, query: &[(&str, &str)]) -> reqwest::Response {
-    server.client.get(format!("{}/api/v1/housekeeping/space", server.base)).query(query).send().await.unwrap()
+    server
+        .client
+        .get(format!("{}/api/v1/housekeeping/space", server.base))
+        .query(query)
+        .send()
+        .await
+        .unwrap()
 }
 
 async fn space_of(server: &Running, path: &str) -> serde_json::Value {
@@ -2652,7 +3320,10 @@ async fn space_root_lists_children_biggest_first_with_recursive_sizes() {
     assert_eq!(body["total_bytes"], 5000 + 560 + 150 + 27);
     assert_eq!(body["total_files"], 1 + 4 + 3 + 3);
     assert_eq!(body["truncated"], false);
-    assert_eq!(body["other"], serde_json::json!({ "items": 0, "bytes": 0, "files": 0 }));
+    assert_eq!(
+        body["other"],
+        serde_json::json!({ "items": 0, "bytes": 0, "files": 0 })
+    );
     assert_eq!(body["indexed"], true);
     assert_eq!(body["online"], true);
     assert_eq!(body["read_only"], false);
@@ -2672,7 +3343,10 @@ async fn space_root_lists_children_biggest_first_with_recursive_sizes() {
     let photos = &body["items"][1];
     assert_eq!(photos["path"], "Photos");
     assert!(photos["modified_at"].as_str().unwrap().ends_with('Z'));
-    assert!(body["items"][0]["modified_at"].as_str().unwrap().ends_with('Z'));
+    assert!(body["items"][0]["modified_at"]
+        .as_str()
+        .unwrap()
+        .ends_with('Z'));
 }
 
 #[tokio::test]
@@ -2685,7 +3359,10 @@ async fn space_drills_into_nested_folders() {
     assert_eq!(body["total_files"], 4);
     assert_eq!(
         space_rows(&body),
-        vec![("2019".to_string(), true, 550, 3, "image".to_string()), ("2020".to_string(), true, 10, 1, "image".to_string())]
+        vec![
+            ("2019".to_string(), true, 550, 3, "image".to_string()),
+            ("2020".to_string(), true, 10, 1, "image".to_string())
+        ]
     );
     assert_eq!(body["items"][0]["path"], "Photos/2019");
 
@@ -2693,7 +3370,10 @@ async fn space_drills_into_nested_folders() {
     assert_eq!(body["parent"], "Photos");
     assert_eq!(
         space_rows(&body),
-        vec![("Trip".to_string(), true, 500, 2, "image".to_string()), ("c.jpg".to_string(), false, 50, 1, "image".to_string())]
+        vec![
+            ("Trip".to_string(), true, 500, 2, "image".to_string()),
+            ("c.jpg".to_string(), false, 50, 1, "image".to_string())
+        ]
     );
 
     let body = space_of(&server, "Photos/2019/Trip").await;
@@ -2704,13 +3384,20 @@ async fn space_drills_into_nested_folders() {
     // Deeper than one level: the folder's own total counts everything below it.
     let body = space_of(&server, "Docs").await;
     assert_eq!(body["total_bytes"], 150);
-    assert_eq!(space_rows(&body)[0], ("Deep".to_string(), true, 70, 1, "archive".to_string()));
+    assert_eq!(
+        space_rows(&body)[0],
+        ("Deep".to_string(), true, 70, 1, "archive".to_string())
+    );
 }
 
 #[tokio::test]
 async fn space_accepts_untidy_but_safe_paths() {
     let (_dir, server) = space_server(false).await;
-    for (path, normal) in [("Photos/", "Photos"), ("./Photos", "Photos"), ("Photos//2019", "Photos/2019")] {
+    for (path, normal) in [
+        ("Photos/", "Photos"),
+        ("./Photos", "Photos"),
+        ("Photos//2019", "Photos/2019"),
+    ] {
         assert_eq!(space_of(&server, path).await["path"], normal, "{path}");
     }
     let body = space_of(&server, "Photos\\2019").await;
@@ -2718,7 +3405,10 @@ async fn space_accepts_untidy_but_safe_paths() {
     // No path at all is the share root.
     let response = space_raw(&server, &[("share_id", "1")]).await;
     assert_eq!(response.status(), 200);
-    assert_eq!(response.json::<serde_json::Value>().await.unwrap()["path"], "");
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["path"],
+        ""
+    );
 }
 
 #[tokio::test]
@@ -2735,7 +3425,10 @@ async fn space_of_an_empty_folder_and_an_empty_share() {
     rescan(&server).await;
     let body = space_of(&server, "").await;
     assert_eq!(body["items"], serde_json::json!([]));
-    assert_eq!(body["indexed"], true, "a finished scan of an empty share is still a scan");
+    assert_eq!(
+        body["indexed"], true,
+        "a finished scan of an empty share is still a scan"
+    );
     assert_eq!(body["truncated"], false);
 }
 
@@ -2766,7 +3459,10 @@ async fn space_caps_the_list_and_folds_the_tail_into_other() {
     assert_eq!(items.len(), 200);
     assert_eq!(body["truncated"], true);
     // The five smallest files (10..50 bytes) are the tail.
-    assert_eq!(body["other"], serde_json::json!({ "items": 5, "bytes": 150, "files": 5 }));
+    assert_eq!(
+        body["other"],
+        serde_json::json!({ "items": 5, "bytes": 150, "files": 5 })
+    );
     assert_eq!(items[0]["name"], "f205.bin");
     assert_eq!(items[0]["size"], 2050);
     assert_eq!(items[199]["size"], 60);
@@ -2774,7 +3470,10 @@ async fn space_caps_the_list_and_folds_the_tail_into_other() {
     assert_eq!(body["total_files"], 205);
     assert_eq!(body["total_bytes"], (1..=205u64).sum::<u64>() * 10);
     let sizes: Vec<u64> = items.iter().map(|i| i["size"].as_u64().unwrap()).collect();
-    assert!(sizes.windows(2).all(|w| w[0] >= w[1]), "sorted biggest first");
+    assert!(
+        sizes.windows(2).all(|w| w[0] >= w[1]),
+        "sorted biggest first"
+    );
 }
 
 #[tokio::test]
@@ -2784,14 +3483,28 @@ async fn space_breaks_size_ties_by_name() {
         std::fs::write(share_dir(&dir).join(name), b"same").unwrap();
     }
     rescan(&server).await;
-    let names: Vec<String> = space_rows(&space_of(&server, "").await).into_iter().map(|r| r.0).collect();
+    let names: Vec<String> = space_rows(&space_of(&server, "").await)
+        .into_iter()
+        .map(|r| r.0)
+        .collect();
     assert_eq!(names, vec!["A.txt", "b.txt", "c.txt"]);
 }
 
 #[tokio::test]
 async fn space_refuses_paths_that_leave_the_share() {
     let (_dir, server) = space_server(false).await;
-    for path in ["..", "../x", "Photos/../..", "/etc", "/", "C:/Windows", "C:\\Windows", "a\\..\\..\\b", "Photos/%2e%2e", "\\\\host\\share"] {
+    for path in [
+        "..",
+        "../x",
+        "Photos/../..",
+        "/etc",
+        "/",
+        "C:/Windows",
+        "C:\\Windows",
+        "a\\..\\..\\b",
+        "Photos/%2e%2e",
+        "\\\\host\\share",
+    ] {
         let response = space_raw(&server, &[("share_id", "1"), ("path", path)]).await;
         let status = response.status();
         // A name that merely looks odd but stays inside is just "not found"; escaping is a 400.
@@ -2804,32 +3517,75 @@ async fn space_refuses_paths_that_leave_the_share() {
     let nul = space_raw(&server, &[("share_id", "1"), ("path", "a\0b")]).await;
     assert_eq!(nul.status(), 400);
     let trash = space_raw(&server, &[("share_id", "1"), ("path", ".hearth-trash")]).await;
-    assert_eq!(trash.status(), 400, "the reserved trash folder is never shown");
+    assert_eq!(
+        trash.status(),
+        400,
+        "the reserved trash folder is never shown"
+    );
     let long = "a/".repeat(200);
-    assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", long.as_str())]).await.status(), 400);
+    assert_eq!(
+        space_raw(&server, &[("share_id", "1"), ("path", long.as_str())])
+            .await
+            .status(),
+        400
+    );
 }
 
 #[tokio::test]
 async fn space_never_lists_the_trash_folder() {
     let (_dir, server) = space_server(false).await;
-    clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "big.mkv" }])).await;
+    clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "big.mkv" }]),
+    )
+    .await;
     rescan(&server).await;
     let body = space_of(&server, "").await;
-    assert!(space_rows(&body).iter().all(|r| r.0 != ".hearth-trash" && r.0 != "big.mkv"));
+    assert!(space_rows(&body)
+        .iter()
+        .all(|r| r.0 != ".hearth-trash" && r.0 != "big.mkv"));
     assert_eq!(body["total_bytes"], 560 + 150 + 27);
 }
 
 #[tokio::test]
 async fn space_unknown_things_are_404_and_a_file_is_not_a_folder() {
     let (_dir, server) = space_server(false).await;
-    assert_eq!(space_raw(&server, &[("share_id", "99"), ("path", "")]).await.status(), 404);
-    assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", "Nope")]).await.status(), 404);
-    assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", "Photos/Nope/deeper")]).await.status(), 404);
+    assert_eq!(
+        space_raw(&server, &[("share_id", "99"), ("path", "")])
+            .await
+            .status(),
+        404
+    );
+    assert_eq!(
+        space_raw(&server, &[("share_id", "1"), ("path", "Nope")])
+            .await
+            .status(),
+        404
+    );
+    assert_eq!(
+        space_raw(
+            &server,
+            &[("share_id", "1"), ("path", "Photos/Nope/deeper")]
+        )
+        .await
+        .status(),
+        404
+    );
     let file = space_raw(&server, &[("share_id", "1"), ("path", "big.mkv")]).await;
     assert_eq!(file.status(), 400);
-    assert_eq!(file.json::<serde_json::Value>().await.unwrap()["error"], "not a folder");
-    assert_eq!(space_raw(&server, &[("path", "Photos")]).await.status(), 400, "share_id is required");
-    assert_eq!(space_raw(&server, &[("share_id", "abc")]).await.status(), 400);
+    assert_eq!(
+        file.json::<serde_json::Value>().await.unwrap()["error"],
+        "not a folder"
+    );
+    assert_eq!(
+        space_raw(&server, &[("path", "Photos")]).await.status(),
+        400,
+        "share_id is required"
+    );
+    assert_eq!(
+        space_raw(&server, &[("share_id", "abc")]).await.status(),
+        400
+    );
 }
 
 #[tokio::test]
@@ -2837,9 +3593,29 @@ async fn space_requires_login() {
     let (_dir, server) = space_server(false).await;
     let anon = reqwest::Client::new();
     let url = format!("{}/api/v1/housekeeping/space", server.base);
-    assert_eq!(anon.get(&url).query(&[("share_id", "1")]).send().await.unwrap().status(), 401);
-    assert_eq!(anon.get(&url).send().await.unwrap().status(), 401, "login is checked before the query");
-    assert_eq!(anon.get(&url).query(&[("share_id", "1"), ("path", "../x")]).send().await.unwrap().status(), 401);
+    assert_eq!(
+        anon.get(&url)
+            .query(&[("share_id", "1")])
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        anon.get(&url).send().await.unwrap().status(),
+        401,
+        "login is checked before the query"
+    );
+    assert_eq!(
+        anon.get(&url)
+            .query(&[("share_id", "1"), ("path", "../x")])
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
 }
 
 #[tokio::test]
@@ -2849,9 +3625,16 @@ async fn space_reads_a_read_only_share_and_says_so() {
     assert_eq!(body["read_only"], true);
     assert_eq!(body["total_bytes"], 560);
     // Looking is allowed; moving things to the trash is not.
-    let cleaned = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "Photos" }])).await;
+    let cleaned = clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "Photos" }]),
+    )
+    .await;
     assert_eq!(cleaned["trashed"], 0);
-    assert_eq!(failed_paths(&cleaned), vec![("Photos".to_string(), "share is read-only".to_string())]);
+    assert_eq!(
+        failed_paths(&cleaned),
+        vec![("Photos".to_string(), "share is read-only".to_string())]
+    );
 }
 
 #[tokio::test]
@@ -2881,10 +3664,20 @@ async fn space_matches_what_clean_moves_to_the_trash() {
     let root = space_of(&server, "").await;
     assert_eq!(root["total_bytes"], 5000 + 10 + 110 + 27);
     let photos = space_of(&server, "Photos").await;
-    assert_eq!(space_rows(&photos), vec![("2020".to_string(), true, 10, 1, "image".to_string())]);
+    assert_eq!(
+        space_rows(&photos),
+        vec![("2020".to_string(), true, 10, 1, "image".to_string())]
+    );
     // A folder with contents still needs the explicit flag.
-    let refused = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "Docs" }])).await;
-    assert_eq!(failed_paths(&refused), vec![("Docs".to_string(), "folder is not empty".to_string())]);
+    let refused = clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "Docs" }]),
+    )
+    .await;
+    assert_eq!(
+        failed_paths(&refused),
+        vec![("Docs".to_string(), "folder is not empty".to_string())]
+    );
 }
 
 /// Adds a second share, a folder with a recognisable absolute path, and rescans.
@@ -2918,27 +3711,63 @@ async fn space_keeps_shares_apart_and_never_shows_a_disk_path() {
     let other: serde_json::Value = other.json().await.unwrap();
     assert_eq!(other["share_name"], "Second");
     assert_eq!(other["total_bytes"], 777);
-    assert_eq!(space_rows(&other), vec![("only-in-second.jpg".to_string(), false, 777, 1, "image".to_string())]);
+    assert_eq!(
+        space_rows(&other),
+        vec![(
+            "only-in-second.jpg".to_string(),
+            false,
+            777,
+            1,
+            "image".to_string()
+        )]
+    );
 
     // A folder that exists in share 2 only is not found in share 1, and the reverse.
-    assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", "Photos/only-in-second.jpg")]).await.status(), 404);
-    assert_eq!(space_raw(&server, &[("share_id", "2"), ("path", "Docs")]).await.status(), 404);
-    let root = space_raw(&server, &[("share_id", "2")]).await.json::<serde_json::Value>().await.unwrap();
+    assert_eq!(
+        space_raw(
+            &server,
+            &[("share_id", "1"), ("path", "Photos/only-in-second.jpg")]
+        )
+        .await
+        .status(),
+        404
+    );
+    assert_eq!(
+        space_raw(&server, &[("share_id", "2"), ("path", "Docs")])
+            .await
+            .status(),
+        404
+    );
+    let root = space_raw(&server, &[("share_id", "2")])
+        .await
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
     assert_eq!(root["total_bytes"], 777 + 7);
     let first_root = space_of(&server, "").await;
     assert!(space_rows(&first_root).iter().all(|r| r.0 != "Private.txt"));
 
     // No answer, error or success, carries an absolute path of any share or of the data folder.
-    let mut bodies = vec![serde_json::to_string(&first_root).unwrap(), serde_json::to_string(&root).unwrap()];
+    let mut bodies = vec![
+        serde_json::to_string(&first_root).unwrap(),
+        serde_json::to_string(&root).unwrap(),
+    ];
     for query in [
         vec![("share_id", "1"), ("path", "Nope")],
         vec![("share_id", "99")],
         vec![("share_id", "1"), ("path", "big.mkv")],
-        vec![("share_id", "1"), ("path", "../second-share-secret-location")],
+        vec![
+            ("share_id", "1"),
+            ("path", "../second-share-secret-location"),
+        ],
     ] {
         bodies.push(space_raw(&server, &query).await.text().await.unwrap());
     }
-    let secrets = [second.to_string_lossy().to_string(), share_dir(&dir).to_string_lossy().to_string(), dir.path().to_string_lossy().to_string()];
+    let secrets = [
+        second.to_string_lossy().to_string(),
+        share_dir(&dir).to_string_lossy().to_string(),
+        dir.path().to_string_lossy().to_string(),
+    ];
     for body in bodies {
         for secret in &secrets {
             assert!(!body.contains(secret.as_str()), "{body} leaks {secret}");
@@ -2958,10 +3787,16 @@ async fn space_handles_names_with_multibyte_characters() {
     assert_eq!(body["total_bytes"], 50);
     assert_eq!(
         space_rows(&body),
-        vec![("Ünï".to_string(), true, 30, 1, "image".to_string()), ("日本.txt".to_string(), false, 20, 1, "doc".to_string())]
+        vec![
+            ("Ünï".to_string(), true, 30, 1, "image".to_string()),
+            ("日本.txt".to_string(), false, 20, 1, "doc".to_string())
+        ]
     );
     assert_eq!(body["items"][0]["path"], "Fotos é日本/Ünï");
-    assert_eq!(space_of(&server, "Fotos é日本/Ünï").await["items"][0]["name"], "ß.jpg");
+    assert_eq!(
+        space_of(&server, "Fotos é日本/Ünï").await["items"][0]["name"],
+        "ß.jpg"
+    );
 }
 
 #[cfg(unix)]
@@ -2986,10 +3821,21 @@ async fn space_does_not_follow_a_symlink_out_of_the_share() {
     assert_eq!(root["total_bytes"], 5 + 3, "only real files are counted");
     assert_eq!(root["total_files"], 2);
     let names: Vec<String> = space_rows(&root).into_iter().map(|r| r.0).collect();
-    assert!(names.iter().all(|n| n != "up" && n != "link.bin" && n != "again"), "{names:?}");
+    assert!(
+        names
+            .iter()
+            .all(|n| n != "up" && n != "link.bin" && n != "again"),
+        "{names:?}"
+    );
     // The links cannot be drilled into: they are not in the index, so they are plain "not found".
     for path in ["up", "up/deep", "again", "again/f.txt"] {
-        assert_eq!(space_raw(&server, &[("share_id", "1"), ("path", path)]).await.status(), 404, "{path}");
+        assert_eq!(
+            space_raw(&server, &[("share_id", "1"), ("path", path)])
+                .await
+                .status(),
+            404,
+            "{path}"
+        );
     }
 }
 
@@ -3005,7 +3851,12 @@ async fn space_runs_side_by_side_without_stalling_the_server() {
     rescan(&server).await;
     let slow = space_in_parallel(&server, 12).await;
     assert!(slow.iter().all(|b| b["total_files"] == 600));
-    let health = server.client.get(format!("{}/healthz", server.base)).send().await.unwrap();
+    let health = server
+        .client
+        .get(format!("{}/healthz", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(health.status(), 200);
 }
 
@@ -3015,7 +3866,15 @@ async fn space_in_parallel(server: &Running, copies: usize) -> Vec<serde_json::V
         let client = server.client.clone();
         let url = format!("{}/api/v1/housekeeping/space", server.base);
         tasks.push(tokio::spawn(async move {
-            client.get(url).query(&[("share_id", "1"), ("path", "many")]).send().await.unwrap().json::<serde_json::Value>().await.unwrap()
+            client
+                .get(url)
+                .query(&[("share_id", "1"), ("path", "many")])
+                .send()
+                .await
+                .unwrap()
+                .json::<serde_json::Value>()
+                .await
+                .unwrap()
         }));
     }
     let mut out = Vec::new();
@@ -3028,11 +3887,21 @@ async fn space_in_parallel(server: &Running, copies: usize) -> Vec<serde_json::V
 // ---- Duplicate finder ----
 
 fn pattern(len: usize, seed: u8) -> Vec<u8> {
-    (0..len).map(|i| ((i as u32 * 31 + seed as u32) % 251) as u8).collect()
+    (0..len)
+        .map(|i| ((i as u32 * 31 + seed as u32) % 251) as u8)
+        .collect()
 }
 
 async fn find_dupes(server: &Running) -> serde_json::Value {
-    let started = server.client.post(format!("{}/api/v1/housekeeping/duplicates/scan", server.base)).send().await.unwrap();
+    let started = server
+        .client
+        .post(format!(
+            "{}/api/v1/housekeeping/duplicates/scan",
+            server.base
+        ))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(started.status(), 202);
     for _ in 0..400 {
         let body = get_json(server, "/api/v1/housekeeping/duplicates").await;
@@ -3049,7 +3918,14 @@ fn group_paths(body: &serde_json::Value) -> Vec<Vec<String>> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|g| g["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap().to_string()).collect())
+        .map(|g| {
+            g["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f["path"].as_str().unwrap().to_string())
+                .collect()
+        })
         .collect()
 }
 
@@ -3081,7 +3957,14 @@ async fn finds_identical_files_newest_first() {
     assert_eq!(group["wasted"], 2048);
     assert_eq!(body["wasted_bytes"], 2048);
     let first = &group["files"][0];
-    assert_eq!((first["share_id"].as_i64(), first["share_name"].as_str(), first["name"].as_str()), (Some(1), Some("Media"), Some("new.bin")));
+    assert_eq!(
+        (
+            first["share_id"].as_i64(),
+            first["share_name"].as_str(),
+            first["name"].as_str()
+        ),
+        (Some(1), Some("Media"), Some("new.bin"))
+    );
     assert!(first["modified_at"].as_str().unwrap().ends_with('Z'));
     assert_eq!(body["scanning"], false);
     assert_eq!(body["done"], body["total"]);
@@ -3116,7 +3999,10 @@ async fn duplicates_across_shares_are_found() {
     assert_eq!(created.status(), 201);
     let body = find_dupes(&server).await;
     let files = body["groups"][0]["files"].as_array().unwrap();
-    let mut shares: Vec<i64> = files.iter().map(|f| f["share_id"].as_i64().unwrap()).collect();
+    let mut shares: Vec<i64> = files
+        .iter()
+        .map(|f| f["share_id"].as_i64().unwrap())
+        .collect();
     shares.sort();
     assert_eq!(shares, vec![1, 2]);
 }
@@ -3179,7 +4065,12 @@ async fn groups_are_sorted_by_wasted_space() {
         std::fs::write(share.join(name), pattern(8192, 2)).unwrap(); // wastes 8192
     }
     let body = find_dupes(&server).await;
-    let wasted: Vec<u64> = body["groups"].as_array().unwrap().iter().map(|g| g["wasted"].as_u64().unwrap()).collect();
+    let wasted: Vec<u64> = body["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["wasted"].as_u64().unwrap())
+        .collect();
     assert_eq!(wasted, vec![8192, 4096]);
     assert_eq!(body["wasted_bytes"], 12_288);
 }
@@ -3206,8 +4097,14 @@ async fn two_quick_scan_requests_are_both_accepted() {
     let url = format!("{}/api/v1/housekeeping/duplicates/scan", server.base);
     let first = server.client.post(&url).send().await.unwrap();
     let second = server.client.post(&url).send().await.unwrap();
-    assert_eq!((first.status().as_u16(), second.status().as_u16()), (202, 202));
-    assert_eq!(first.json::<serde_json::Value>().await.unwrap()["scanning"], true);
+    assert_eq!(
+        (first.status().as_u16(), second.status().as_u16()),
+        (202, 202)
+    );
+    assert_eq!(
+        first.json::<serde_json::Value>().await.unwrap()["scanning"],
+        true
+    );
     let body = find_dupes(&server).await;
     assert_eq!(body["groups"].as_array().unwrap().len(), 1);
 }
@@ -3216,14 +4113,37 @@ async fn two_quick_scan_requests_are_both_accepted() {
 async fn duplicate_endpoints_require_login() {
     let (_dir, server) = fresh_server().await;
     let anon = reqwest::Client::new();
-    assert_eq!(anon.get(format!("{}/api/v1/housekeeping/duplicates", server.base)).send().await.unwrap().status(), 401);
-    assert_eq!(anon.post(format!("{}/api/v1/housekeeping/duplicates/scan", server.base)).send().await.unwrap().status(), 401);
+    assert_eq!(
+        anon.get(format!("{}/api/v1/housekeeping/duplicates", server.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        anon.post(format!(
+            "{}/api/v1/housekeeping/duplicates/scan",
+            server.base
+        ))
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        401
+    );
 }
 
 // ---- Clean up ----
 
 async fn clean(server: &Running, items: serde_json::Value) -> reqwest::Response {
-    server.client.post(format!("{}/api/v1/housekeeping/clean", server.base)).json(&serde_json::json!({ "items": items })).send().await.unwrap()
+    server
+        .client
+        .post(format!("{}/api/v1/housekeeping/clean", server.base))
+        .json(&serde_json::json!({ "items": items }))
+        .send()
+        .await
+        .unwrap()
 }
 
 async fn clean_ok(server: &Running, items: serde_json::Value) -> serde_json::Value {
@@ -3233,12 +4153,27 @@ async fn clean_ok(server: &Running, items: serde_json::Value) -> serde_json::Val
 }
 
 fn failed_paths(body: &serde_json::Value) -> Vec<(String, String)> {
-    body["failed"].as_array().unwrap().iter().map(|f| (f["path"].as_str().unwrap().to_string(), f["error"].as_str().unwrap().to_string())).collect()
+    body["failed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap().to_string(),
+                f["error"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
 }
 
 async fn trash_names(server: &Running) -> Vec<String> {
     let body = get_json(server, "/api/v1/trash").await;
-    let mut names: Vec<String> = body["items"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
+    let mut names: Vec<String> = body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap().to_string())
+        .collect();
     names.sort();
     names
 }
@@ -3258,10 +4193,19 @@ async fn clean_moves_items_to_the_trash() {
 #[tokio::test]
 async fn cleaned_items_can_be_restored() {
     let (dir, server) = tidy_server().await;
-    clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "a.jpg" }])).await;
+    clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "a.jpg" }]),
+    )
+    .await;
     let trash = get_json(&server, "/api/v1/trash").await;
     let id = trash["items"][0]["id"].as_str().unwrap().to_string();
-    let restored = server.client.post(format!("{}/api/v1/trash/{id}/restore", server.base)).send().await.unwrap();
+    let restored = server
+        .client
+        .post(format!("{}/api/v1/trash/{id}/restore", server.base))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(restored.status(), 200);
     assert!(share_dir(&dir).join("a.jpg").exists());
 }
@@ -3270,13 +4214,23 @@ async fn cleaned_items_can_be_restored() {
 async fn clean_trashes_a_root_level_office_lock_file() {
     let (dir, server) = tidy_server().await;
     std::fs::write(share_dir(&dir).join("~$root.docx"), b"lock").unwrap();
-    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "~$root.docx" }])).await;
+    let body = clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "~$root.docx" }]),
+    )
+    .await;
     assert_eq!(body["trashed"], 1);
     assert!(body["failed"].as_array().unwrap().is_empty());
     assert!(!share_dir(&dir).join("~$root.docx").exists());
-    assert!(trash_names(&server).await.contains(&"~$root.docx".to_string()));
+    assert!(trash_names(&server)
+        .await
+        .contains(&"~$root.docx".to_string()));
     // Other escape shapes are still refused.
-    let refused = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "~/../a.jpg" }])).await;
+    let refused = clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "~/../a.jpg" }]),
+    )
+    .await;
     assert_eq!(refused["trashed"], 0);
     assert!(share_dir(&dir).join("a.jpg").exists());
 }
@@ -3297,11 +4251,19 @@ async fn clean_requires_login() {
 async fn empty_and_oversized_item_lists_are_400() {
     let (_dir, server) = tidy_server().await;
     assert_eq!(clean(&server, serde_json::json!([])).await.status(), 400);
-    let many: Vec<_> = (0..501).map(|i| serde_json::json!({ "share_id": 1, "path": format!("x{i}") })).collect();
+    let many: Vec<_> = (0..501)
+        .map(|i| serde_json::json!({ "share_id": 1, "path": format!("x{i}") }))
+        .collect();
     assert_eq!(clean(&server, serde_json::json!(many)).await.status(), 400);
-    let exactly: Vec<_> = (0..500).map(|i| serde_json::json!({ "share_id": 1, "path": format!("x{i}") })).collect();
+    let exactly: Vec<_> = (0..500)
+        .map(|i| serde_json::json!({ "share_id": 1, "path": format!("x{i}") }))
+        .collect();
     let body = clean_ok(&server, serde_json::json!(exactly)).await;
-    assert_eq!(body["failed"].as_array().unwrap().len(), 500, "500 is allowed; each missing file is reported");
+    assert_eq!(
+        body["failed"].as_array().unwrap().len(),
+        500,
+        "500 is allowed; each missing file is reported"
+    );
 }
 
 #[tokio::test]
@@ -3320,7 +4282,10 @@ async fn read_only_share_item_fails_but_others_succeed() {
     assert_eq!(created.status(), 201);
     let body = clean_ok(&server, serde_json::json!([{ "share_id": 2, "path": "keep.txt" }, { "share_id": 1, "path": "a.jpg" }])).await;
     assert_eq!(body["trashed"], 1);
-    assert_eq!(failed_paths(&body), vec![("keep.txt".to_string(), "share is read-only".to_string())]);
+    assert_eq!(
+        failed_paths(&body),
+        vec![("keep.txt".to_string(), "share is read-only".to_string())]
+    );
     assert!(second.join("keep.txt").exists());
 }
 
@@ -3379,7 +4344,11 @@ async fn partial_failure_still_trashes_the_rest() {
 #[tokio::test]
 async fn an_empty_folder_is_trashed() {
     let (dir, server) = tidy_server().await;
-    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "EmptyDir" }])).await;
+    let body = clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "EmptyDir" }]),
+    )
+    .await;
     assert_eq!(body["trashed"], 1);
     assert!(!share_dir(&dir).join("EmptyDir").exists());
     assert_eq!(trash_names(&server).await, vec!["EmptyDir"]);
@@ -3390,16 +4359,30 @@ async fn empty_folder_that_filled_up_is_refused() {
     let (dir, server) = tidy_server().await;
     // It was empty when the index last looked; now it holds a file.
     std::fs::write(share_dir(&dir).join("EmptyDir/new.txt"), "precious").unwrap();
-    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "EmptyDir" }])).await;
+    let body = clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "EmptyDir" }]),
+    )
+    .await;
     assert_eq!(body["trashed"], 0);
-    assert_eq!(failed_paths(&body), vec![("EmptyDir".to_string(), "folder is not empty".to_string())]);
-    assert_eq!(std::fs::read_to_string(share_dir(&dir).join("EmptyDir/new.txt")).unwrap(), "precious");
+    assert_eq!(
+        failed_paths(&body),
+        vec![("EmptyDir".to_string(), "folder is not empty".to_string())]
+    );
+    assert_eq!(
+        std::fs::read_to_string(share_dir(&dir).join("EmptyDir/new.txt")).unwrap(),
+        "precious"
+    );
 }
 
 #[tokio::test]
 async fn allow_non_empty_trashes_a_folder_with_its_contents() {
     let (dir, server) = tidy_server().await;
-    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "Docs", "allow_non_empty": true }])).await;
+    let body = clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "Docs", "allow_non_empty": true }]),
+    )
+    .await;
     assert_eq!(body["trashed"], 1);
     assert!(!share_dir(&dir).join("Docs").exists());
     assert_eq!(trash_names(&server).await, vec!["Docs"]);
@@ -3408,7 +4391,11 @@ async fn allow_non_empty_trashes_a_folder_with_its_contents() {
 #[tokio::test]
 async fn the_same_item_twice_is_trashed_once() {
     let (_dir, server) = tidy_server().await;
-    let body = clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "a.jpg" }, { "share_id": 1, "path": "a.jpg" }])).await;
+    let body = clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "a.jpg" }, { "share_id": 1, "path": "a.jpg" }]),
+    )
+    .await;
     assert_eq!(body["trashed"], 1);
     assert_eq!(body["failed"].as_array().unwrap().len(), 1);
 }
@@ -3417,7 +4404,11 @@ async fn the_same_item_twice_is_trashed_once() {
 async fn cleaned_files_leave_search_after_a_rescan() {
     let (_dir, server) = tidy_server().await;
     assert!(names(&search(&server, &[("q", "b")]).await).contains(&"b.mp4".to_string()));
-    clean_ok(&server, serde_json::json!([{ "share_id": 1, "path": "b.mp4" }])).await;
+    clean_ok(
+        &server,
+        serde_json::json!([{ "share_id": 1, "path": "b.mp4" }]),
+    )
+    .await;
     rescan(&server).await;
     assert!(!names(&search(&server, &[("q", "b")]).await).contains(&"b.mp4".to_string()));
 }
@@ -3458,9 +4449,18 @@ async fn overlapping_shares_still_report_real_duplicates_once_each() {
     let body = find_dupes(&server).await;
     let groups = body["groups"].as_array().unwrap();
     assert_eq!(groups.len(), 1);
-    let mut names: Vec<&str> = groups[0]["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    let mut names: Vec<&str> = groups[0]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
     names.sort();
-    assert_eq!(names, vec!["a.bin", "b.bin"], "each real file once, not once per share");
+    assert_eq!(
+        names,
+        vec!["a.bin", "b.bin"],
+        "each real file once, not once per share"
+    );
     assert_eq!(groups[0]["wasted"], 2048);
 }
 
@@ -3471,7 +4471,10 @@ async fn hard_links_are_not_duplicates() {
     let share = share_dir(&dir);
     std::fs::write(share.join("a.bin"), pattern(4096, 3)).unwrap();
     std::fs::hard_link(share.join("a.bin"), share.join("linked.bin")).unwrap();
-    assert!(group_paths(&find_dupes(&server).await).is_empty(), "two names for one file waste nothing");
+    assert!(
+        group_paths(&find_dupes(&server).await).is_empty(),
+        "two names for one file waste nothing"
+    );
 }
 
 #[tokio::test]
@@ -3517,7 +4520,10 @@ async fn favorites_round_trip_and_reject_traversal() {
 
     let removed = server
         .client
-        .delete(format!("{}/api/v1/favorites?share_id=1&path=docs%2Freport.pdf", server.base))
+        .delete(format!(
+            "{}/api/v1/favorites?share_id=1&path=docs%2Freport.pdf",
+            server.base
+        ))
         .send()
         .await
         .unwrap();
@@ -3624,7 +4630,10 @@ async fn bulk_zip_deduplicates_and_has_valid_eocd() {
         .await
         .unwrap();
     assert_eq!(res.status(), 200);
-    assert_eq!(res.headers().get("content-type").unwrap(), "application/zip");
+    assert_eq!(
+        res.headers().get("content-type").unwrap(),
+        "application/zip"
+    );
     let bytes = res.bytes().await.unwrap();
     assert!(bytes.len() >= 22);
     // Verify EOCD signature and entry count == 1 (deduplicated)
@@ -3711,7 +4720,10 @@ async fn share_links_stream_password_and_role_checks() {
     // Wrong password -> 401
     let anon = reqwest::Client::new();
     let bad = anon
-        .get(format!("{}/api/v1/public/links/{token}/download", server.base))
+        .get(format!(
+            "{}/api/v1/public/links/{token}/download",
+            server.base
+        ))
         .header("x-link-password", "wrong")
         .send()
         .await
@@ -3720,7 +4732,10 @@ async fn share_links_stream_password_and_role_checks() {
 
     // Correct password via header -> 200 streamed with Content-Length
     let ok = anon
-        .get(format!("{}/api/v1/public/links/{token}/download", server.base))
+        .get(format!(
+            "{}/api/v1/public/links/{token}/download",
+            server.base
+        ))
         .header("x-link-password", "open-sesame")
         .send()
         .await
@@ -3733,13 +4748,18 @@ async fn share_links_stream_password_and_role_checks() {
     let mk_member = server
         .client
         .post(format!("{}/api/v1/users", server.base))
-        .json(&serde_json::json!({ "username": "bob", "password": "password123", "role": "member" }))
+        .json(
+            &serde_json::json!({ "username": "bob", "password": "password123", "role": "member" }),
+        )
         .send()
         .await
         .unwrap();
     assert_eq!(mk_member.status(), 201);
 
-    let bob_client = reqwest::Client::builder().cookie_store(true).build().unwrap();
+    let bob_client = reqwest::Client::builder()
+        .cookie_store(true)
+        .build()
+        .unwrap();
     let bob_login = bob_client
         .post(format!("{}/api/v1/login", server.base))
         .json(&serde_json::json!({ "username": "bob", "password": "password123" }))
@@ -3829,7 +4849,10 @@ async fn version_snapshot_and_restore_round_trip() {
         .await
         .unwrap();
     assert_eq!(restore.status(), 200);
-    assert_eq!(std::fs::read(share.join("notes.txt")).unwrap(), b"v1 content");
+    assert_eq!(
+        std::fs::read(share.join("notes.txt")).unwrap(),
+        b"v1 content"
+    );
 }
 
 #[tokio::test]
@@ -3840,13 +4863,18 @@ async fn system_health_and_connect_info() {
     assert!(health["summary"]["shares_total"].is_number());
 
     let connect = get_json(&server, "/api/v1/system/connect").await;
-    assert!(connect["primary_url"].as_str().unwrap().starts_with("http://"));
+    assert!(connect["primary_url"]
+        .as_str()
+        .unwrap()
+        .starts_with("http://"));
     assert!(!connect["urls"].as_array().unwrap().is_empty());
     // The server does not serve WebDAV, so it must not advertise an address for it.
     assert!(connect.get("webdav").is_none());
     assert!(!connect.to_string().contains("webdav"));
 
-    let healthz = reqwest::get(format!("{}/healthz", server.base)).await.unwrap();
+    let healthz = reqwest::get(format!("{}/healthz", server.base))
+        .await
+        .unwrap();
     assert_eq!(healthz.status(), 200);
     let hz: serde_json::Value = healthz.json().await.unwrap();
     assert_eq!(hz["status"], "ok");
@@ -3931,7 +4959,10 @@ async fn connect_remote_access_fields_and_secure_cookies() {
     let connect = get_json(&server, "/api/v1/system/connect").await;
     assert!(connect["public_url"].is_null(), "{connect}");
     assert_eq!(connect["trust_proxy"], false);
-    assert!(connect["cloudflared"]["installed"].is_boolean(), "{connect}");
+    assert!(
+        connect["cloudflared"]["installed"].is_boolean(),
+        "{connect}"
+    );
     assert!(connect["tailscale"]["installed"].is_boolean(), "{connect}");
     assert!(connect["tailscale"]["ip"].is_null() || connect["tailscale"]["ip"].is_string());
     assert_eq!(connect["remote_warnings"], serde_json::json!([]));
@@ -3950,7 +4981,10 @@ async fn connect_remote_access_fields_and_secure_cookies() {
         .unwrap();
     assert_eq!(login.status(), 200);
     let cookies = set_cookie_headers(&login);
-    assert!(cookies.iter().any(|c| c.starts_with("pocket_nas_session=")), "{cookies:?}");
+    assert!(
+        cookies.iter().any(|c| c.starts_with("pocket_nas_session=")),
+        "{cookies:?}"
+    );
     assert!(!cookies.iter().any(|c| c.contains("Secure")), "{cookies:?}");
 
     // A valid public URL is reported without its trailing slash, gains a
@@ -3964,15 +4998,22 @@ async fn connect_remote_access_fields_and_secure_cookies() {
     assert_eq!(urls.last().unwrap()["url"], "https://nas.example.com");
     let warnings = connect["remote_warnings"].as_array().unwrap();
     assert_eq!(warnings.len(), 2, "{warnings:?}");
-    assert!(warnings.iter().any(|w| w.as_str().unwrap().contains("POCKET_NAS_TRUST_PROXY=1")));
-    assert!(warnings.iter().any(|w| w.as_str().unwrap().contains("127.0.0.1")));
+    assert!(warnings
+        .iter()
+        .any(|w| w.as_str().unwrap().contains("POCKET_NAS_TRUST_PROXY=1")));
+    assert!(warnings
+        .iter()
+        .any(|w| w.as_str().unwrap().contains("127.0.0.1")));
 
     // Binding to loopback removes only the bind warning.
     env.set("POCKET_NAS_BIND", Some("127.0.0.1:8787"));
     let connect = get_json(&server, "/api/v1/system/connect").await;
     let warnings = connect["remote_warnings"].as_array().unwrap();
     assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].as_str().unwrap().contains("POCKET_NAS_TRUST_PROXY=1"));
+    assert!(warnings[0]
+        .as_str()
+        .unwrap()
+        .contains("POCKET_NAS_TRUST_PROXY=1"));
 
     // An invalid public URL is ignored (null, no public entry, no warnings).
     env.set("POCKET_NAS_PUBLIC_URL", Some("ftp://nas.example.com"));
@@ -3989,7 +5030,11 @@ async fn connect_remote_access_fields_and_secure_cookies() {
     assert_eq!(connect["trust_proxy"], true);
     assert_eq!(connect["public_url"], "https://nas.example.com");
     // Trusted proxy: only the loopback-bind warning may remain (bind is loopback here).
-    assert_eq!(connect["remote_warnings"], serde_json::json!([]), "{connect}");
+    assert_eq!(
+        connect["remote_warnings"],
+        serde_json::json!([]),
+        "{connect}"
+    );
 
     let login = anon
         .post(format!("{}/api/v1/login", proxied.base))
@@ -4000,7 +5045,12 @@ async fn connect_remote_access_fields_and_secure_cookies() {
         .unwrap();
     assert_eq!(login.status(), 200);
     let cookies = set_cookie_headers(&login);
-    assert!(cookies.iter().any(|c| c.starts_with("pocket_nas_session=") && c.contains("Secure")), "{cookies:?}");
+    assert!(
+        cookies
+            .iter()
+            .any(|c| c.starts_with("pocket_nas_session=") && c.contains("Secure")),
+        "{cookies:?}"
+    );
 
     // No https proto (plain HTTP through the trusted proxy): no Secure.
     let login = anon
@@ -4023,7 +5073,9 @@ async fn connect_remote_access_fields_and_secure_cookies() {
     assert_eq!(logout.status(), 204);
     let cookies = set_cookie_headers(&logout);
     assert!(
-        cookies.iter().any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Secure")),
+        cookies
+            .iter()
+            .any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Secure")),
         "{cookies:?}"
     );
 }
@@ -4047,13 +5099,19 @@ mod tunnel {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
-            axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
-                .await
-                .unwrap();
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await
+            .unwrap();
         });
         let server = Running {
             base: format!("http://{addr}"),
-            client: reqwest::Client::builder().cookie_store(true).build().unwrap(),
+            client: reqwest::Client::builder()
+                .cookie_store(true)
+                .build()
+                .unwrap(),
         };
         setup(&server, &share, false).await;
         (dir, server)
@@ -4090,7 +5148,10 @@ mod tunnel {
     }
 
     fn read_pid(dir: &Path) -> String {
-        std::fs::read_to_string(dir.join("pid")).unwrap().trim().to_string()
+        std::fs::read_to_string(dir.join("pid"))
+            .unwrap()
+            .trim()
+            .to_string()
     }
 
     async fn wait_until_gone(pid: &str) {
@@ -4103,8 +5164,16 @@ mod tunnel {
         panic!("process {pid} is still running");
     }
 
-    async fn post_tunnel(client: &reqwest::Client, server: &Running, action: &str) -> reqwest::Response {
-        client.post(format!("{}/api/v1/system/tunnel/{action}", server.base)).send().await.unwrap()
+    async fn post_tunnel(
+        client: &reqwest::Client,
+        server: &Running,
+        action: &str,
+    ) -> reqwest::Response {
+        client
+            .post(format!("{}/api/v1/system/tunnel/{action}", server.base))
+            .send()
+            .await
+            .unwrap()
     }
 
     async fn tunnel_json(server: &Running, action: &str) -> serde_json::Value {
@@ -4121,7 +5190,10 @@ mod tunnel {
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
-        panic!("tunnel never reached {want}: {}", get_json(server, "/api/v1/system/tunnel").await);
+        panic!(
+            "tunnel never reached {want}: {}",
+            get_json(server, "/api/v1/system/tunnel").await
+        );
     }
 
     fn env_for(program: Option<&Path>) -> RemoteAccessEnv {
@@ -4156,7 +5228,14 @@ mod tunnel {
         let (_data, server) = tunnel_server().await;
 
         let anon = reqwest::Client::new();
-        assert_eq!(anon.get(format!("{}/api/v1/system/tunnel", server.base)).send().await.unwrap().status(), 401);
+        assert_eq!(
+            anon.get(format!("{}/api/v1/system/tunnel", server.base))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            401
+        );
         assert_eq!(post_tunnel(&anon, &server, "start").await.status(), 401);
         assert_eq!(post_tunnel(&anon, &server, "stop").await.status(), 401);
 
@@ -4168,7 +5247,10 @@ mod tunnel {
             .await
             .unwrap();
         assert_eq!(made.status(), 201);
-        let bob = reqwest::Client::builder().cookie_store(true).build().unwrap();
+        let bob = reqwest::Client::builder()
+            .cookie_store(true)
+            .build()
+            .unwrap();
         let login = bob
             .post(format!("{}/api/v1/login", server.base))
             .json(&serde_json::json!({ "username": "bob", "password": "password123" }))
@@ -4178,14 +5260,26 @@ mod tunnel {
         assert_eq!(login.status(), 200);
 
         // A member can read the state but not change it.
-        let seen: serde_json::Value =
-            bob.get(format!("{}/api/v1/system/tunnel", server.base)).send().await.unwrap().json().await.unwrap();
+        let seen: serde_json::Value = bob
+            .get(format!("{}/api/v1/system/tunnel", server.base))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert_eq!(seen["state"], "off");
         assert_eq!(seen["cloudflared_installed"], true);
         assert_eq!(post_tunnel(&bob, &server, "start").await.status(), 403);
         assert_eq!(post_tunnel(&bob, &server, "stop").await.status(), 403);
-        assert!(!dir.path().join("starts").exists(), "a member must not start cloudflared");
-        assert_eq!(get_json(&server, "/api/v1/system/tunnel").await["state"], "off");
+        assert!(
+            !dir.path().join("starts").exists(),
+            "a member must not start cloudflared"
+        );
+        assert_eq!(
+            get_json(&server, "/api/v1/system/tunnel").await["state"],
+            "off"
+        );
     }
 
     #[tokio::test]
@@ -4205,20 +5299,32 @@ mod tunnel {
         // Returns at once, before the link is known.
         let started = tunnel_json(&server, "start").await;
         assert_eq!(started["state"], "starting", "{started}");
-        assert!(started["url"].is_null() && started["error"].is_null(), "{started}");
+        assert!(
+            started["url"].is_null() && started["error"].is_null(),
+            "{started}"
+        );
         let on = wait_for_state(&server, "on").await;
         assert_eq!(on["url"], TUNNEL_URL);
         assert!(on["error"].is_null());
 
         // Pointed at this server's port, without the self-updater.
         let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
-        assert_eq!(args.trim(), "tunnel --no-autoupdate --url http://127.0.0.1:18787");
+        assert_eq!(
+            args.trim(),
+            "tunnel --no-autoupdate --url http://127.0.0.1:18787"
+        );
 
         // Starting again changes nothing and launches nothing.
         let again = tunnel_json(&server, "start").await;
         assert_eq!(again["state"], "on");
         assert_eq!(again["url"], TUNNEL_URL);
-        assert_eq!(std::fs::read_to_string(dir.path().join("starts")).unwrap().lines().count(), 1);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("starts"))
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
 
         // The connect info carries the link.
         let connect = get_json(&server, "/api/v1/system/connect").await;
@@ -4229,7 +5335,11 @@ mod tunnel {
         let public: Vec<_> = urls.iter().filter(|u| u["kind"] == "public").collect();
         assert_eq!(public.len(), 1, "{urls:?}");
         assert_eq!(public[0]["url"], TUNNEL_URL);
-        assert_eq!(connect["remote_warnings"], serde_json::json!([]), "{connect}");
+        assert_eq!(
+            connect["remote_warnings"],
+            serde_json::json!([]),
+            "{connect}"
+        );
 
         // A configured public address still wins.
         std::env::set_var("POCKET_NAS_PUBLIC_URL", "https://nas.example.com/");
@@ -4244,11 +5354,18 @@ mod tunnel {
         let stopped = tunnel_json(&server, "stop").await;
         assert_eq!(stopped["state"], "off");
         assert!(stopped["url"].is_null() && stopped["error"].is_null());
-        assert!(!pid_alive(&pid), "cloudflared must be dead once stop returns");
+        assert!(
+            !pid_alive(&pid),
+            "cloudflared must be dead once stop returns"
+        );
         let connect = get_json(&server, "/api/v1/system/connect").await;
         assert!(connect["public_url"].is_null(), "{connect}");
         assert_eq!(connect["tunnel"]["state"], "off");
-        assert!(!connect["urls"].as_array().unwrap().iter().any(|u| u["kind"] == "public"));
+        assert!(!connect["urls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["kind"] == "public"));
 
         // Stopping again is harmless, and the tunnel can be started again.
         assert_eq!(tunnel_json(&server, "stop").await["state"], "off");
@@ -4258,7 +5375,10 @@ mod tunnel {
 
         // Start and stop are in the activity log.
         let activity = get_json(&server, "/api/v1/activity").await.to_string();
-        assert!(activity.contains("tunnel_start") && activity.contains("tunnel_stop"), "{activity}");
+        assert!(
+            activity.contains("tunnel_start") && activity.contains("tunnel_stop"),
+            "{activity}"
+        );
     }
 
     #[tokio::test]
@@ -4275,7 +5395,10 @@ mod tunnel {
         assert_eq!(started["error"], "cloudflared is not installed");
         assert!(started["url"].is_null());
         assert_eq!(started["cloudflared_installed"], false);
-        assert_eq!(get_json(&server, "/api/v1/system/tunnel").await["state"], "error");
+        assert_eq!(
+            get_json(&server, "/api/v1/system/tunnel").await["state"],
+            "error"
+        );
         let connect = get_json(&server, "/api/v1/system/connect").await;
         assert_eq!(connect["cloudflared"]["installed"], false);
         assert_eq!(connect["tunnel"]["state"], "error");
@@ -4291,7 +5414,11 @@ mod tunnel {
     async fn no_link_in_time_is_an_error_and_leaves_no_process() {
         let _lock = REMOTE_ACCESS_ENV_LOCK.lock().await;
         let dir = tempfile::tempdir().unwrap();
-        let silent = script(dir.path(), "cloudflared-silent", &format!("echo $$ > '{}/pid'\nexec sleep 300", dir.path().display()));
+        let silent = script(
+            dir.path(),
+            "cloudflared-silent",
+            &format!("echo $$ > '{}/pid'\nexec sleep 300", dir.path().display()),
+        );
         let env = env_for(Some(&silent));
         env.set("POCKET_NAS_TUNNEL_TIMEOUT_MS", Some("600"));
         let (_data, server) = tunnel_server().await;
@@ -4299,7 +5426,13 @@ mod tunnel {
         assert_eq!(tunnel_json(&server, "start").await["state"], "starting");
         let failed = wait_for_state(&server, "error").await;
         assert!(failed["url"].is_null());
-        assert!(failed["error"].as_str().unwrap().contains("did not report a public address"), "{failed}");
+        assert!(
+            failed["error"]
+                .as_str()
+                .unwrap()
+                .contains("did not report a public address"),
+            "{failed}"
+        );
         wait_until_gone(&read_pid(dir.path())).await;
         // Not running any more, so the public link is gone and a retry is allowed.
         assert!(get_json(&server, "/api/v1/system/connect").await["public_url"].is_null());
@@ -4323,7 +5456,10 @@ mod tunnel {
         let failed = wait_for_state(&server, "error").await;
         assert!(failed["url"].is_null());
         let message = failed["error"].as_str().unwrap();
-        assert!(message.contains("exited") && message.contains("ERR failed to reach the edge"), "{message}");
+        assert!(
+            message.contains("exited") && message.contains("ERR failed to reach the edge"),
+            "{message}"
+        );
         assert_eq!(tunnel_json(&server, "stop").await["state"], "off");
     }
 
@@ -4343,7 +5479,13 @@ mod tunnel {
         assert_eq!(wait_for_state(&server, "on").await["url"], TUNNEL_URL);
         let failed = wait_for_state(&server, "error").await;
         assert!(failed["url"].is_null(), "{failed}");
-        assert!(failed["error"].as_str().unwrap().contains("connection lost"), "{failed}");
+        assert!(
+            failed["error"]
+                .as_str()
+                .unwrap()
+                .contains("connection lost"),
+            "{failed}"
+        );
         assert!(get_json(&server, "/api/v1/system/connect").await["public_url"].is_null());
     }
 
@@ -4354,13 +5496,22 @@ mod tunnel {
         let ok = working_script(dir.path());
         let _env = env_for(Some(&ok));
         let (_data, server) = tunnel_server().await;
-        let spoof = [("cf-connecting-ip", "198.51.100.23"), ("x-forwarded-for", "192.0.2.1, 198.51.100.24"), ("x-forwarded-proto", "https")];
+        let spoof = [
+            ("cf-connecting-ip", "198.51.100.23"),
+            ("x-forwarded-for", "192.0.2.1, 198.51.100.24"),
+            ("x-forwarded-proto", "https"),
+        ];
 
         // Tunnel off: the headers mean nothing, even from a loopback peer.
         let login = login_from(&server, &spoof).await;
         assert_eq!(login.status(), 200);
-        assert!(!set_cookie_headers(&login).iter().any(|c| c.contains("Secure")));
-        let probe = reqwest::Client::builder().cookie_store(true).build().unwrap();
+        assert!(!set_cookie_headers(&login)
+            .iter()
+            .any(|c| c.contains("Secure")));
+        let probe = reqwest::Client::builder()
+            .cookie_store(true)
+            .build()
+            .unwrap();
         let signed_in = probe
             .post(format!("{}/api/v1/login", server.base))
             .json(&serde_json::json!({ "username": "ada", "password": "correct horse" }))
@@ -4368,12 +5519,18 @@ mod tunnel {
             .await
             .unwrap();
         assert_eq!(signed_in.status(), 200);
-        assert!(sessions_of(&server, &probe).await.iter().all(|s| s["ip"] == "127.0.0.1"));
+        assert!(sessions_of(&server, &probe)
+            .await
+            .iter()
+            .all(|s| s["ip"] == "127.0.0.1"));
 
         // Tunnel on: cloudflared (loopback) is trusted for the real address and https.
         assert_eq!(tunnel_json(&server, "start").await["state"], "starting");
         wait_for_state(&server, "on").await;
-        let via_tunnel = reqwest::Client::builder().cookie_store(true).build().unwrap();
+        let via_tunnel = reqwest::Client::builder()
+            .cookie_store(true)
+            .build()
+            .unwrap();
         let login = via_tunnel
             .post(format!("{}/api/v1/login", server.base))
             .header("cf-connecting-ip", "198.51.100.23")
@@ -4383,20 +5540,33 @@ mod tunnel {
             .await
             .unwrap();
         assert_eq!(login.status(), 200);
-        assert!(set_cookie_headers(&login).iter().any(|c| c.starts_with("pocket_nas_session=") && c.contains("Secure")));
+        assert!(set_cookie_headers(&login)
+            .iter()
+            .any(|c| c.starts_with("pocket_nas_session=") && c.contains("Secure")));
         let mine = sessions_of(&server, &via_tunnel).await;
         assert!(mine.iter().any(|s| s["ip"] == "198.51.100.23"), "{mine:?}");
 
         // No CF-Connecting-IP: the last X-Forwarded-For entry; plain http stays non-Secure.
-        let login = login_from(&server, &[("x-forwarded-for", "192.0.2.1, 198.51.100.24"), ("x-forwarded-proto", "http")]).await;
-        assert!(!set_cookie_headers(&login).iter().any(|c| c.contains("Secure")));
+        let login = login_from(
+            &server,
+            &[
+                ("x-forwarded-for", "192.0.2.1, 198.51.100.24"),
+                ("x-forwarded-proto", "http"),
+            ],
+        )
+        .await;
+        assert!(!set_cookie_headers(&login)
+            .iter()
+            .any(|c| c.contains("Secure")));
         let logout = reqwest::Client::new()
             .post(format!("{}/api/v1/logout", server.base))
             .header("x-forwarded-proto", "https")
             .send()
             .await
             .unwrap();
-        assert!(set_cookie_headers(&logout).iter().any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Secure")));
+        assert!(set_cookie_headers(&logout)
+            .iter()
+            .any(|c| c.starts_with("pocket_nas_session=;") && c.contains("Secure")));
 
         // Lockout counts the real client address, not cloudflared's: one visitor filling its
         // address budget never locks out another visitor behind the same tunnel.
@@ -4423,7 +5593,9 @@ mod tunnel {
         // Stopped again: untrusted.
         assert_eq!(tunnel_json(&server, "stop").await["state"], "off");
         let login = login_from(&server, &spoof).await;
-        assert!(!set_cookie_headers(&login).iter().any(|c| c.contains("Secure")));
+        assert!(!set_cookie_headers(&login)
+            .iter()
+            .any(|c| c.contains("Secure")));
     }
 }
 
@@ -4431,7 +5603,11 @@ mod tunnel {
 
 fn write_photo(path: &Path, width: u32, height: u32) -> u64 {
     let img = image::RgbImage::from_fn(width, height, |x, y| {
-        image::Rgb([(x * 255 / width) as u8, (y * 255 / height) as u8, ((x ^ y) & 0xff) as u8])
+        image::Rgb([
+            (x * 255 / width) as u8,
+            (y * 255 / height) as u8,
+            ((x ^ y) & 0xff) as u8,
+        ])
     });
     img.save(path).unwrap();
     std::fs::metadata(path).unwrap().len()
@@ -4476,17 +5652,27 @@ async fn thumb_is_a_small_cached_square_with_validators() {
     let first = response.bytes().await.unwrap();
     let decoded = image::load_from_memory(&first).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (256, 256));
-    assert!((first.len() as u64) * 5 < original, "thumb {} vs original {original}", first.len());
+    assert!(
+        (first.len() as u64) * 5 < original,
+        "thumb {} vs original {original}",
+        first.len()
+    );
 
     // The second request is a cache hit with identical bytes and validators.
     let again = get_thumb(&server, &[("path", "IMG_1.jpg")]).await;
     assert_eq!(header(&again, "etag"), etag);
     assert_eq!(again.bytes().await.unwrap(), first);
-    let cached: Vec<_> = std::fs::read_dir(dir.path().join("data/thumbs/1")).unwrap().collect();
+    let cached: Vec<_> = std::fs::read_dir(dir.path().join("data/thumbs/1"))
+        .unwrap()
+        .collect();
     assert_eq!(cached.len(), 1);
 
     // Other allowed sizes are separate thumbnails with their own ETag.
-    let small = get_thumb(&server, &[("path", "IMG_1.jpg"), ("size", "128"), ("v", "123")]).await;
+    let small = get_thumb(
+        &server,
+        &[("path", "IMG_1.jpg"), ("size", "128"), ("v", "123")],
+    )
+    .await;
     assert_eq!(small.status(), 200);
     assert_ne!(header(&small, "etag"), etag);
     let decoded = image::load_from_memory(&small.bytes().await.unwrap()).unwrap();
@@ -4618,7 +5804,10 @@ async fn thumb_enforces_the_path_jail() {
     // The same escape, percent-encoded on the wire.
     let encoded = server
         .client
-        .get(format!("{}/api/v1/shares/1/thumb?path=%2e%2e%2foutside.jpg", server.base))
+        .get(format!(
+            "{}/api/v1/shares/1/thumb?path=%2e%2e%2foutside.jpg",
+            server.base
+        ))
         .send()
         .await
         .unwrap();
@@ -4630,7 +5819,10 @@ async fn thumb_enforces_the_path_jail() {
         let response = get_thumb(&server, &[("path", path)]).await;
         assert_eq!(response.status(), 400, "{path:?}");
     }
-    assert_eq!(get_thumb(&server, &[("path", "nope.jpg")]).await.status(), 404);
+    assert_eq!(
+        get_thumb(&server, &[("path", "nope.jpg")]).await.status(),
+        404
+    );
     assert_eq!(get_thumb(&server, &[]).await.status(), 400);
     let unknown_share = server
         .client
@@ -4650,12 +5842,23 @@ async fn thumb_does_not_follow_a_symlink_out_of_the_share() {
     write_photo(&dir.path().join("secret.jpg"), 64, 64);
     std::os::unix::fs::symlink(dir.path().join("secret.jpg"), share.join("link.jpg")).unwrap();
     std::os::unix::fs::symlink(dir.path(), share.join("up")).unwrap();
-    assert_eq!(get_thumb(&server, &[("path", "link.jpg")]).await.status(), 400);
-    assert_eq!(get_thumb(&server, &[("path", "up/secret.jpg")]).await.status(), 400);
+    assert_eq!(
+        get_thumb(&server, &[("path", "link.jpg")]).await.status(),
+        400
+    );
+    assert_eq!(
+        get_thumb(&server, &[("path", "up/secret.jpg")])
+            .await
+            .status(),
+        400
+    );
     // A link that stays inside the share is fine.
     write_photo(&share.join("real.jpg"), 64, 64);
     std::os::unix::fs::symlink(share.join("real.jpg"), share.join("inside.jpg")).unwrap();
-    assert_eq!(get_thumb(&server, &[("path", "inside.jpg")]).await.status(), 200);
+    assert_eq!(
+        get_thumb(&server, &[("path", "inside.jpg")]).await.status(),
+        200
+    );
 }
 
 #[tokio::test]
@@ -4674,14 +5877,27 @@ async fn thumb_of_other_types_is_a_client_error_never_a_500() {
     let bytes = std::fs::read(&good).unwrap();
     std::fs::write(share.join("cut.jpg"), &bytes[..bytes.len() / 2]).unwrap();
 
-    for name in ["photo.heic", "vector.svg", "raw.cr2", "notes.txt", "noext", "fake.jpg"] {
+    for name in [
+        "photo.heic",
+        "vector.svg",
+        "raw.cr2",
+        "notes.txt",
+        "noext",
+        "fake.jpg",
+    ] {
         let response = get_thumb(&server, &[("path", name)]).await;
         assert_eq!(response.status(), 415, "{name}");
     }
     // Empty files are a client error. A truncated JPEG may still decode as far as it goes.
-    let empty = get_thumb(&server, &[("path", "empty.png")]).await.status().as_u16();
+    let empty = get_thumb(&server, &[("path", "empty.png")])
+        .await
+        .status()
+        .as_u16();
     assert!(empty == 422 || empty == 415, "empty.png: {empty}");
-    let cut = get_thumb(&server, &[("path", "cut.jpg")]).await.status().as_u16();
+    let cut = get_thumb(&server, &[("path", "cut.jpg")])
+        .await
+        .status()
+        .as_u16();
     assert!(cut == 200 || cut == 422, "cut.jpg: {cut}");
 }
 
@@ -4693,7 +5909,10 @@ async fn thumb_refuses_oversized_files_and_decompression_bombs() {
     // A sparse file larger than the source size limit is never read.
     let huge = std::fs::File::create(share.join("huge.jpg")).unwrap();
     huge.set_len(65 * 1024 * 1024).unwrap();
-    assert_eq!(get_thumb(&server, &[("path", "huge.jpg")]).await.status(), 413);
+    assert_eq!(
+        get_thumb(&server, &[("path", "huge.jpg")]).await.status(),
+        413
+    );
 
     // A tiny PNG whose header claims 30000x30000 pixels is refused before any pixel memory is allocated.
     let mut png = Vec::new();
@@ -4708,25 +5927,36 @@ async fn thumb_refuses_oversized_files_and_decompression_bombs() {
     for byte in &chunk {
         crc ^= u32::from(*byte);
         for _ in 0..8 {
-            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     png.extend_from_slice(&(!crc).to_be_bytes());
     std::fs::write(share.join("bomb.png"), png).unwrap();
-    assert_eq!(get_thumb(&server, &[("path", "bomb.png")]).await.status(), 413);
+    assert_eq!(
+        get_thumb(&server, &[("path", "bomb.png")]).await.status(),
+        413
+    );
 }
 
 #[tokio::test]
 async fn thumb_keeps_transparency_and_removing_the_share_drops_its_cache() {
     let (dir, server) = fresh_server().await;
     let share = share_dir(&dir);
-    image::RgbaImage::from_fn(50, 50, |x, _| image::Rgba([0, 128, 255, if x < 25 { 0 } else { 255 }]))
-        .save(share.join("logo.png"))
-        .unwrap();
+    image::RgbaImage::from_fn(50, 50, |x, _| {
+        image::Rgba([0, 128, 255, if x < 25 { 0 } else { 255 }])
+    })
+    .save(share.join("logo.png"))
+    .unwrap();
     let response = get_thumb(&server, &[("path", "logo.png")]).await;
     assert_eq!(response.status(), 200);
     assert_eq!(header(&response, "content-type"), "image/webp");
-    let decoded = image::load_from_memory(&response.bytes().await.unwrap()).unwrap().to_rgba8();
+    let decoded = image::load_from_memory(&response.bytes().await.unwrap())
+        .unwrap()
+        .to_rgba8();
     assert_eq!(decoded.get_pixel(1, 1).0[3], 0);
 
     let cache = dir.path().join("data/thumbs/1");
@@ -4738,5 +5968,8 @@ async fn thumb_keeps_transparency_and_removing_the_share_drops_its_cache() {
         .await
         .unwrap();
     assert_eq!(removed.status(), 204);
-    assert!(!cache.exists(), "the share's thumbnails are removed with it");
+    assert!(
+        !cache.exists(),
+        "the share's thumbnails are removed with it"
+    );
 }

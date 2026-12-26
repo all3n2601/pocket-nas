@@ -15,7 +15,10 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn quiet(mut command: Command) -> Command {
-    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
     command
@@ -24,7 +27,10 @@ fn quiet(mut command: Command) -> Command {
 /// Opens an `http://` address in the default browser.
 pub fn open_url(url: &str) -> io::Result<()> {
     if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "only http addresses can be opened"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "only http addresses can be opened",
+        ));
     }
     #[cfg(target_os = "macos")]
     let mut command = Command::new("open");
@@ -90,15 +96,20 @@ pub mod autostart {
         use winreg::enums::HKEY_CURRENT_USER;
         use winreg::RegKey;
         let value = crate::tray::windows_run_value(exe, args)?;
-        let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(RUN_KEY).map_err(|e| e.to_string())?;
-        key.set_value(crate::tray::RUN_VALUE_NAME, &value).map_err(|e| e.to_string())
+        let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(RUN_KEY)
+            .map_err(|e| e.to_string())?;
+        key.set_value(crate::tray::RUN_VALUE_NAME, &value)
+            .map_err(|e| e.to_string())
     }
 
     #[cfg(windows)]
     pub fn disable() -> Result<(), String> {
         use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
         use winreg::RegKey;
-        let key = match RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE) {
+        let key = match RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
+        {
             Ok(key) => key,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(err) => return Err(err.to_string()),
@@ -112,7 +123,9 @@ pub mod autostart {
 
     #[cfg(target_os = "macos")]
     fn agent_path() -> Result<std::path::PathBuf, String> {
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).ok_or("HOME is not set")?;
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .ok_or("HOME is not set")?;
         Ok(crate::tray::launch_agent_path(&home))
     }
 

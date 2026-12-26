@@ -38,11 +38,22 @@ async fn restore_is_refused_with_an_error_while_a_server_holds_the_lock() {
     let out = restore(&data, &backup);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "stderr: {stderr}");
-    assert!(stderr.contains("is running") && stderr.contains("Nothing was changed"), "{stderr}");
-    assert!(!data.join("hearth.db").exists(), "nothing is installed while a server runs");
+    assert!(
+        stderr.contains("is running") && stderr.contains("Nothing was changed"),
+        "{stderr}"
+    );
+    assert!(
+        !data.join("hearth.db").exists(),
+        "nothing is installed while a server runs"
+    );
 
     drop(server);
     let out = restore(&data, &backup);
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(data.join("hearth.db").is_file());
 }

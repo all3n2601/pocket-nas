@@ -99,7 +99,10 @@ impl Default for Limits {
 enum Phase {
     Queued,
     /// `percent` is `None` while the length of the video is unknown.
-    Running { percent: Option<u8>, eta_seconds: Option<u64> },
+    Running {
+        percent: Option<u8>,
+        eta_seconds: Option<u64>,
+    },
     Done,
     Failed(&'static str),
     Cancelled,
@@ -118,9 +121,10 @@ fn status_json(state: &str, percent: Option<u8>, eta: Option<u64>, error: Option
 fn phase_json(phase: &Phase) -> Value {
     match phase {
         Phase::Queued => status_json("queued", Some(0), None, None),
-        Phase::Running { percent, eta_seconds } => {
-            status_json("converting", *percent, *eta_seconds, None)
-        }
+        Phase::Running {
+            percent,
+            eta_seconds,
+        } => status_json("converting", *percent, *eta_seconds, None),
         Phase::Done => status_json("ready", Some(100), Some(0), None),
         Phase::Failed(message) => status_json("failed", None, None, Some(message)),
         Phase::Cancelled => status_json("idle", None, None, None),
@@ -249,7 +253,10 @@ impl TranscodeRuntime {
             ffmpeg,
             limits,
             permits: Arc::new(Semaphore::new(limits.max_concurrent.max(1))),
-            registry: Mutex::new(Registry { jobs: HashMap::new(), next_id: 1 }),
+            registry: Mutex::new(Registry {
+                jobs: HashMap::new(),
+                next_id: 1,
+            }),
             swept: AtomicBool::new(false),
         }
     }
@@ -273,9 +280,11 @@ impl TranscodeRuntime {
         self.sweep_partials_once(&spec.dir);
         let mut reg = lock(&self.registry);
         prune(&mut reg);
-        let reuse = reg.jobs.get(&spec.key).cloned().filter(|job| {
-            !(mode.restart_failed && matches!(job.phase(), Phase::Failed(_)))
-        });
+        let reuse = reg
+            .jobs
+            .get(&spec.key)
+            .cloned()
+            .filter(|job| !(mode.restart_failed && matches!(job.phase(), Phase::Failed(_))));
         let job = match reuse {
             Some(job) => job,
             None => {
@@ -408,8 +417,9 @@ async fn run_job(rt: Arc<TranscodeRuntime>, job: Arc<Job>, spec: JobSpec) {
         Ok(()) => {
             let dir = spec.dir.clone();
             let keep = spec.output();
-            let _ = tokio::task::spawn_blocking(move || cleanup_cache(&dir, &keep, MAX_CACHE_BYTES))
-                .await;
+            let _ =
+                tokio::task::spawn_blocking(move || cleanup_cache(&dir, &keep, MAX_CACHE_BYTES))
+                    .await;
             Phase::Done
         }
         Err(Fail::Cancelled) => Phase::Cancelled,
@@ -434,7 +444,10 @@ impl TranscodeRuntime {
                 .await
                 .map_err(|_| Fail::Failed(MSG_FAILED))?,
         };
-        job.set(Phase::Running { percent: None, eta_seconds: None });
+        job.set(Phase::Running {
+            percent: None,
+            eta_seconds: None,
+        });
         tokio::fs::create_dir_all(&spec.dir).await.map_err(|err| {
             tracing::error!(error = %err, "cannot create the conversion cache directory");
             Fail::Failed(MSG_FAILED)
@@ -481,7 +494,10 @@ impl TranscodeRuntime {
                             started.elapsed(),
                         );
                         best_percent = best_percent.max(percent);
-                        job.set(Phase::Running { percent: best_percent, eta_seconds: eta });
+                        job.set(Phase::Running {
+                            percent: best_percent,
+                            eta_seconds: eta,
+                        });
                     }
                 }
                 Ok(Ok(None)) | Ok(Err(_)) => break None,
@@ -511,7 +527,10 @@ impl TranscodeRuntime {
                 return Err(Fail::Failed(MSG_FAILED));
             }
         }
-        let produced = tokio::fs::metadata(&temp).await.map(|m| m.len()).unwrap_or(0);
+        let produced = tokio::fs::metadata(&temp)
+            .await
+            .map(|m| m.len())
+            .unwrap_or(0);
         if produced == 0 {
             return Err(Fail::Failed(MSG_FAILED));
         }
@@ -622,16 +641,26 @@ fn locate(
 ) -> Result<Source, ApiError> {
     auth::require(state, headers)?;
     let share = state.open_share(parse_share_id(id)?, false)?;
-    let rel = query.path.ok_or_else(|| ApiError::bad("path is required"))?;
+    let rel = query
+        .path
+        .ok_or_else(|| ApiError::bad("path is required"))?;
     if rel.is_empty() {
         return Err(ApiError::bad("not a file"));
     }
     let resolved = paths::resolve_existing_file(Path::new(&share.path), &rel)?;
-    Ok(Source { absolute: resolved.absolute, relative: resolved.relative })
+    Ok(Source {
+        absolute: resolved.absolute,
+        relative: resolved.relative,
+    })
 }
 
 fn file_name(source: &Source) -> String {
-    source.relative.rsplit('/').next().unwrap_or("video").to_string()
+    source
+        .relative
+        .rsplit('/')
+        .next()
+        .unwrap_or("video")
+        .to_string()
 }
 
 /// Why this file can never be converted, when that is already clear.
@@ -662,7 +691,12 @@ async fn prepare(state: &AppState, input: &Path) -> Result<Prepared, ApiError> {
     let meta = tokio::fs::metadata(input).await?;
     let key = cache_key(input, &meta);
     let dir = state.data_dir.join("transcode");
-    let spec = JobSpec { ffmpeg, input: input.to_path_buf(), dir, key };
+    let spec = JobSpec {
+        ffmpeg,
+        input: input.to_path_buf(),
+        dir,
+        key,
+    };
     let output = spec.output();
     Ok(Prepared { spec, output })
 }
@@ -730,10 +764,17 @@ pub async fn convert_start(
         touch_cached(&prepared.output);
         return Ok((StatusCode::OK, Json(phase_json(&Phase::Done))));
     }
-    let mode = JoinMode { waiter: false, restart_failed: true };
+    let mode = JoinMode {
+        waiter: false,
+        restart_failed: true,
+    };
     let (job, _) = state.transcode.join_or_start(prepared.spec, mode)?;
     let phase = job.phase();
-    let code = if phase == Phase::Done { StatusCode::OK } else { StatusCode::ACCEPTED };
+    let code = if phase == Phase::Done {
+        StatusCode::OK
+    } else {
+        StatusCode::ACCEPTED
+    };
     Ok((code, Json(phase_json(&phase))))
 }
 
@@ -781,7 +822,10 @@ pub async fn ensure_cached(state: &AppState, input: &Path) -> Result<PathBuf, Ap
         touch_cached(&prepared.output);
         return Ok(prepared.output);
     }
-    let mode = JoinMode { waiter: true, restart_failed: true };
+    let mode = JoinMode {
+        waiter: true,
+        restart_failed: true,
+    };
     let (job, _guard) = state.transcode.join_or_start(prepared.spec, mode)?;
     match job.wait_final().await {
         Phase::Done => Ok(prepared.output),
@@ -874,7 +918,11 @@ fn parse_clock(text: &str) -> Option<Duration> {
     let hours: u64 = parts.next()?.parse().ok()?;
     let minutes: u64 = parts.next()?.parse().ok()?;
     let seconds: f64 = parts.next()?.parse().ok()?;
-    if parts.next().is_some() || minutes >= 60 || !seconds.is_finite() || !(0.0..61.0).contains(&seconds) {
+    if parts.next().is_some()
+        || minutes >= 60
+        || !seconds.is_finite()
+        || !(0.0..61.0).contains(&seconds)
+    {
         return None;
     }
     Some(Duration::from_secs(hours * 3600 + minutes * 60) + Duration::from_secs_f64(seconds))
@@ -895,7 +943,10 @@ fn parse_duration(stderr: &str) -> Option<Duration> {
 /// One block of `-progress` output ends with `progress=continue` or `progress=end`.
 #[derive(Debug, PartialEq)]
 enum ProgressEvent {
-    Update { out_us: Option<u64>, speed: Option<f64> },
+    Update {
+        out_us: Option<u64>,
+        speed: Option<f64>,
+    },
     End,
 }
 
@@ -912,7 +963,11 @@ impl ProgressParser {
         match key.trim() {
             // Despite its name, ffmpeg's `out_time_ms` is also in microseconds.
             "out_time_us" | "out_time_ms" => {
-                self.out_us = value.parse::<i64>().ok().filter(|n| *n >= 0).map(|n| n as u64);
+                self.out_us = value
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|n| *n >= 0)
+                    .map(|n| n as u64);
                 None
             }
             "out_time" => {
@@ -934,7 +989,10 @@ impl ProgressParser {
                 let event = if value == "end" {
                     ProgressEvent::End
                 } else {
-                    ProgressEvent::Update { out_us: self.out_us, speed: self.speed }
+                    ProgressEvent::Update {
+                        out_us: self.out_us,
+                        speed: self.speed,
+                    }
                 };
                 self.out_us = None;
                 Some(event)
@@ -968,7 +1026,10 @@ fn estimate(
             (secs > 0.0).then_some(out_us as f64 / 1_000_000.0 / secs)
         })
         .filter(|rate| *rate > 0.0);
-    (Some(percent), rate.map(|rate| (remaining / rate).ceil() as u64))
+    (
+        Some(percent),
+        rate.map(|rate| (remaining / rate).ceil() as u64),
+    )
 }
 
 /// Input hardening for ffmpeg. A user-supplied file is untrusted: without these, a text
@@ -1000,10 +1061,18 @@ async fn probe_input(ffmpeg: &Path, input: &Path) -> Probe {
         .kill_on_drop(true);
     let output = match tokio::time::timeout(PROBE_TIMEOUT, cmd.output()).await {
         Ok(Ok(output)) => output,
-        _ => return Probe { codecs: None, duration: None },
+        _ => {
+            return Probe {
+                codecs: None,
+                duration: None,
+            }
+        }
     };
     let stderr = String::from_utf8_lossy(&output.stderr);
-    Probe { codecs: parse_codecs(&stderr), duration: parse_duration(&stderr) }
+    Probe {
+        codecs: parse_codecs(&stderr),
+        duration: parse_duration(&stderr),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1076,14 +1145,7 @@ fn build_args(plan: ConversionPlan, input: &Path, output: &Path) -> Vec<OsString
     } else {
         args.extend(
             [
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "23",
-                "-pix_fmt",
-                "yuv420p",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
             ]
             .map(OsString::from),
         );
@@ -1195,26 +1257,41 @@ Input #0, matroska,webm, from 'clip.mkv':
         let mkv = ("h264".to_string(), Some("aac".to_string()));
         assert_eq!(
             conversion_plan(Some(&mkv)),
-            ConversionPlan { copy_video: true, audio: AudioPlan::Copy }
+            ConversionPlan {
+                copy_video: true,
+                audio: AudioPlan::Copy
+            }
         );
         let hevc = ("hevc".to_string(), Some("aac".to_string()));
         assert_eq!(
             conversion_plan(Some(&hevc)),
-            ConversionPlan { copy_video: false, audio: AudioPlan::Copy }
+            ConversionPlan {
+                copy_video: false,
+                audio: AudioPlan::Copy
+            }
         );
         let avi = ("mpeg4".to_string(), Some("mp3".to_string()));
         assert_eq!(
             conversion_plan(Some(&avi)),
-            ConversionPlan { copy_video: false, audio: AudioPlan::Transcode }
+            ConversionPlan {
+                copy_video: false,
+                audio: AudioPlan::Transcode
+            }
         );
         let silent = ("h264".to_string(), None);
         assert_eq!(
             conversion_plan(Some(&silent)),
-            ConversionPlan { copy_video: true, audio: AudioPlan::None }
+            ConversionPlan {
+                copy_video: true,
+                audio: AudioPlan::None
+            }
         );
         assert_eq!(
             conversion_plan(None),
-            ConversionPlan { copy_video: false, audio: AudioPlan::Transcode }
+            ConversionPlan {
+                copy_video: false,
+                audio: AudioPlan::Transcode
+            }
         );
     }
 
@@ -1254,7 +1331,11 @@ Input #0, matroska,webm, from 'clip.mkv':
         let stale = dir.path().join("a.part");
         let fresh = dir.path().join("b.part");
         let now = SystemTime::now();
-        write_at(&stale, 10, now - STALE_PARTIAL_AGE - Duration::from_secs(60));
+        write_at(
+            &stale,
+            10,
+            now - STALE_PARTIAL_AGE - Duration::from_secs(60),
+        );
         write_at(&fresh, 10, now);
         cleanup_cache(dir.path(), &dir.path().join("keep.mp4"), u64::MAX);
         assert!(!stale.exists());
@@ -1265,8 +1346,14 @@ Input #0, matroska,webm, from 'clip.mkv':
 
     #[test]
     fn parse_clock_reads_ffmpeg_timestamps() {
-        assert_eq!(parse_clock("00:00:10.50"), Some(Duration::from_millis(10_500)));
-        assert_eq!(parse_clock("01:02:03.25"), Some(Duration::from_millis(3_723_250)));
+        assert_eq!(
+            parse_clock("00:00:10.50"),
+            Some(Duration::from_millis(10_500))
+        );
+        assert_eq!(
+            parse_clock("01:02:03.25"),
+            Some(Duration::from_millis(3_723_250))
+        );
         assert_eq!(parse_clock("  00:01:00.00 "), Some(Duration::from_secs(60)));
         assert_eq!(parse_clock("-00:00:00.03"), None);
         assert_eq!(parse_clock("N/A"), None);
@@ -1305,18 +1392,27 @@ Input #0, matroska,webm, from 'clip.mkv':
         }
         assert_eq!(
             parser.feed("progress=continue"),
-            Some(ProgressEvent::Update { out_us: Some(1_500_000), speed: Some(2.5) })
+            Some(ProgressEvent::Update {
+                out_us: Some(1_500_000),
+                speed: Some(2.5)
+            })
         );
         // The next block starts clean: no time reported yet means no stale value.
         assert_eq!(
             parser.feed("progress=continue"),
-            Some(ProgressEvent::Update { out_us: None, speed: Some(2.5) })
+            Some(ProgressEvent::Update {
+                out_us: None,
+                speed: Some(2.5)
+            })
         );
         assert_eq!(parser.feed("out_time_us=N/A"), None);
         assert_eq!(parser.feed("speed=N/A"), None);
         assert_eq!(
             parser.feed("progress=continue"),
-            Some(ProgressEvent::Update { out_us: None, speed: None })
+            Some(ProgressEvent::Update {
+                out_us: None,
+                speed: None
+            })
         );
         assert_eq!(parser.feed("out_time_us=-9223372036854775808"), None);
         assert_eq!(parser.feed("progress=end"), Some(ProgressEvent::End));
@@ -1331,7 +1427,10 @@ Input #0, matroska,webm, from 'clip.mkv':
         assert_eq!(parser.feed("out_time=00:00:04.000000"), None);
         assert_eq!(
             parser.feed("progress=continue"),
-            Some(ProgressEvent::Update { out_us: Some(4_000_000), speed: None })
+            Some(ProgressEvent::Update {
+                out_us: Some(4_000_000),
+                speed: None
+            })
         );
     }
 
@@ -1349,23 +1448,50 @@ Input #0, matroska,webm, from 'clip.mkv':
             (Some(25), Some(150))
         );
         // Never 100 before the file is in place, and never past the end.
-        assert_eq!(estimate(100_000_000, total, Some(1.0), Duration::from_secs(5)).0, Some(99));
-        assert_eq!(estimate(900_000_000, total, Some(1.0), Duration::from_secs(5)).0, Some(99));
-        // No time reported yet: a percentage but no estimate.
-        assert_eq!(estimate(0, total, None, Duration::from_secs(1)), (Some(0), None));
-        // Unknown length: indeterminate.
-        assert_eq!(estimate(5_000_000, None, Some(1.0), Duration::from_secs(1)), (None, None));
         assert_eq!(
-            estimate(5_000_000, Some(Duration::ZERO), Some(1.0), Duration::from_secs(1)),
+            estimate(100_000_000, total, Some(1.0), Duration::from_secs(5)).0,
+            Some(99)
+        );
+        assert_eq!(
+            estimate(900_000_000, total, Some(1.0), Duration::from_secs(5)).0,
+            Some(99)
+        );
+        // No time reported yet: a percentage but no estimate.
+        assert_eq!(
+            estimate(0, total, None, Duration::from_secs(1)),
+            (Some(0), None)
+        );
+        // Unknown length: indeterminate.
+        assert_eq!(
+            estimate(5_000_000, None, Some(1.0), Duration::from_secs(1)),
+            (None, None)
+        );
+        assert_eq!(
+            estimate(
+                5_000_000,
+                Some(Duration::ZERO),
+                Some(1.0),
+                Duration::from_secs(1)
+            ),
             (None, None)
         );
     }
 
     #[test]
     fn ffmpeg_arguments_keep_the_input_restrictions_and_one_argument_per_path() {
-        let plan = ConversionPlan { copy_video: false, audio: AudioPlan::Transcode };
-        let args = build_args(plan, Path::new("-i evil; rm -rf.mkv"), Path::new("/cache/out.part"));
-        let strings: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let plan = ConversionPlan {
+            copy_video: false,
+            audio: AudioPlan::Transcode,
+        };
+        let args = build_args(
+            plan,
+            Path::new("-i evil; rm -rf.mkv"),
+            Path::new("/cache/out.part"),
+        );
+        let strings: Vec<String> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
         let at = |needle: &str| strings.iter().position(|s| s == needle).unwrap();
         // Protocol and demuxer whitelists come before the input they apply to.
         assert!(at("-protocol_whitelist") < at("-i"));
@@ -1402,11 +1528,15 @@ Input #0, matroska,webm, from 'clip.mkv':
 
     impl Fake {
         fn pid(&self) -> Option<String> {
-            std::fs::read_to_string(self.root.join("pid")).ok().map(|s| s.trim().to_string())
+            std::fs::read_to_string(self.root.join("pid"))
+                .ok()
+                .map(|s| s.trim().to_string())
         }
 
         fn runs(&self) -> usize {
-            std::fs::read_to_string(self.root.join("runs")).map(|s| s.lines().count()).unwrap_or(0)
+            std::fs::read_to_string(self.root.join("runs"))
+                .map(|s| s.lines().count())
+                .unwrap_or(0)
         }
 
         fn cache(&self) -> PathBuf {
@@ -1447,7 +1577,9 @@ Input #0, matroska,webm, from 'clip.mkv':
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
         let tail = match finish {
-            Finish::Ok => "printf 'fake mp4 data' > \"$last\"\necho progress=end\nexit 0".to_string(),
+            Finish::Ok => {
+                "printf 'fake mp4 data' > \"$last\"\necho progress=end\nexit 0".to_string()
+            }
             Finish::Fail => "echo 'boom: invalid data' >&2\nexit 1".to_string(),
             Finish::Silent => "while true; do sleep 0.05; done".to_string(),
         };
@@ -1469,14 +1601,25 @@ Input #0, matroska,webm, from 'clip.mkv':
         std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
         let input = root.join("movie.mkv");
         std::fs::write(&input, b"not really a video").unwrap();
-        Fake { _dir: dir, root, ffmpeg, input }
+        Fake {
+            _dir: dir,
+            root,
+            ffmpeg,
+            input,
+        }
     }
 
     fn runtime(fake: &Fake, limits: Limits) -> Arc<TranscodeRuntime> {
-        Arc::new(TranscodeRuntime::with_limits(Some(fake.ffmpeg.clone()), limits))
+        Arc::new(TranscodeRuntime::with_limits(
+            Some(fake.ffmpeg.clone()),
+            limits,
+        ))
     }
 
-    const START: JoinMode = JoinMode { waiter: false, restart_failed: false };
+    const START: JoinMode = JoinMode {
+        waiter: false,
+        restart_failed: false,
+    };
 
     async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
         for _ in 0..500 {
@@ -1518,13 +1661,20 @@ Input #0, matroska,webm, from 'clip.mkv':
         let mut checked_partial = false;
         loop {
             let phase = job.phase();
-            if let Phase::Running { percent: Some(p), eta_seconds } = phase {
+            if let Phase::Running {
+                percent: Some(p),
+                eta_seconds,
+            } = phase
+            {
                 if seen.last() != Some(&p) {
                     seen.push(p);
                 }
                 if p >= 20 && !checked_partial {
                     // In flight: only a `.part` exists, never the playable name.
-                    assert!(fake.files(".mp4").is_empty(), "partial output was published");
+                    assert!(
+                        fake.files(".mp4").is_empty(),
+                        "partial output was published"
+                    );
                     assert_eq!(fake.files(".part").len(), 1);
                     // 2x speed, 10 s video: about (100-p)/100*10/2 seconds left.
                     assert!(eta_seconds.is_some());
@@ -1537,13 +1687,25 @@ Input #0, matroska,webm, from 'clip.mkv':
             tokio::time::sleep(Duration::from_millis(15)).await;
         }
         assert_eq!(job.wait_final().await, Phase::Done);
-        assert!(checked_partial, "never saw mid-conversion progress: {seen:?}");
-        assert!(seen.windows(2).all(|w| w[0] < w[1]), "progress went backwards: {seen:?}");
+        assert!(
+            checked_partial,
+            "never saw mid-conversion progress: {seen:?}"
+        );
+        assert!(
+            seen.windows(2).all(|w| w[0] < w[1]),
+            "progress went backwards: {seen:?}"
+        );
         assert!(seen.iter().all(|p| *p <= 99));
         assert_eq!(fake.files(".mp4"), vec!["k1.mp4".to_string()]);
         assert!(fake.files(".part").is_empty());
-        assert_eq!(std::fs::read(fake.cache().join("k1.mp4")).unwrap(), b"fake mp4 data");
-        assert!(rt.lookup("k1").is_none(), "finished jobs leave the registry");
+        assert_eq!(
+            std::fs::read(fake.cache().join("k1.mp4")).unwrap(),
+            b"fake mp4 data"
+        );
+        assert!(
+            rt.lookup("k1").is_none(),
+            "finished jobs leave the registry"
+        );
     }
 
     #[cfg(unix)]
@@ -1554,7 +1716,11 @@ Input #0, matroska,webm, from 'clip.mkv':
         let (job, _) = rt.join_or_start(fake.spec("k"), START).unwrap();
         let mut saw_running = false;
         while !job.phase().is_final() {
-            if let Phase::Running { percent, eta_seconds } = job.phase() {
+            if let Phase::Running {
+                percent,
+                eta_seconds,
+            } = job.phase()
+            {
                 assert_eq!((percent, eta_seconds), (None, None));
                 saw_running = true;
             }
@@ -1569,7 +1735,10 @@ Input #0, matroska,webm, from 'clip.mkv':
     async fn requests_for_the_same_file_share_one_job_and_one_ffmpeg() {
         let fake = fake_ffmpeg("00:00:10.00", 8, "0.1", Finish::Ok);
         let rt = runtime(&fake, Limits::default());
-        let waiting = JoinMode { waiter: true, restart_failed: true };
+        let waiting = JoinMode {
+            waiter: true,
+            restart_failed: true,
+        };
         let (a, ga) = rt.join_or_start(fake.spec("same"), START).unwrap();
         let (b, gb) = rt.join_or_start(fake.spec("same"), waiting).unwrap();
         let (c, gc) = rt.join_or_start(fake.spec("same"), waiting).unwrap();
@@ -1581,7 +1750,11 @@ Input #0, matroska,webm, from 'clip.mkv':
 
         assert_eq!(a.wait_final().await, Phase::Done);
         wait_until("both jobs done", || lock(&rt.registry).jobs.is_empty()).await;
-        assert_eq!(fake.runs(), 2, "one ffmpeg per distinct file, not per request");
+        assert_eq!(
+            fake.runs(),
+            2,
+            "one ffmpeg per distinct file, not per request"
+        );
         drop((gb, gc));
         assert_eq!(a.waiters.load(Ordering::SeqCst), 0);
     }
@@ -1590,18 +1763,33 @@ Input #0, matroska,webm, from 'clip.mkv':
     #[tokio::test]
     async fn only_so_many_conversions_run_at_once_and_the_rest_queue() {
         let fake = fake_ffmpeg("00:00:10.00", FOREVER, "0.05", Finish::Ok);
-        let limits = Limits { max_concurrent: 2, ..Limits::default() };
+        let limits = Limits {
+            max_concurrent: 2,
+            ..Limits::default()
+        };
         let rt = runtime(&fake, limits);
-        let jobs = [("a", rt.join_or_start(fake.spec("a"), START).unwrap().0),
-                    ("b", rt.join_or_start(fake.spec("b"), START).unwrap().0),
-                    ("c", rt.join_or_start(fake.spec("c"), START).unwrap().0)];
+        let jobs = [
+            ("a", rt.join_or_start(fake.spec("a"), START).unwrap().0),
+            ("b", rt.join_or_start(fake.spec("b"), START).unwrap().0),
+            ("c", rt.join_or_start(fake.spec("c"), START).unwrap().0),
+        ];
         // Which two start first is up to the order the three tasks reach the semaphore (each does
         // a little file system work first), so the test does not assume it: two run, one waits.
-        wait_until("two jobs running", || jobs.iter().filter(|(_, j)| is_running(j)).count() == 2).await;
+        wait_until("two jobs running", || {
+            jobs.iter().filter(|(_, j)| is_running(j)).count() == 2
+        })
+        .await;
         tokio::time::sleep(Duration::from_millis(300)).await;
-        let (_, queued) = jobs.iter().find(|(_, j)| !is_running(j)).expect("one job is waiting");
+        let (_, queued) = jobs
+            .iter()
+            .find(|(_, j)| !is_running(j))
+            .expect("one job is waiting");
         let (running_key, _) = jobs.iter().find(|(_, j)| is_running(j)).unwrap();
-        assert_eq!(queued.phase(), Phase::Queued, "third job must wait for a free slot");
+        assert_eq!(
+            queued.phase(),
+            Phase::Queued,
+            "third job must wait for a free slot"
+        );
         assert_eq!(fake.runs(), 2, "the third ffmpeg has not been started");
         assert_eq!(phase_json(&queued.phase())["state"], "queued");
 
@@ -1623,12 +1811,19 @@ Input #0, matroska,webm, from 'clip.mkv':
     #[tokio::test]
     async fn too_many_waiting_jobs_are_refused() {
         let fake = fake_ffmpeg("00:00:10.00", FOREVER, "0.05", Finish::Ok);
-        let limits = Limits { max_concurrent: 1, max_queued: 1, ..Limits::default() };
+        let limits = Limits {
+            max_concurrent: 1,
+            max_queued: 1,
+            ..Limits::default()
+        };
         let rt = runtime(&fake, limits);
         let (a, _) = rt.join_or_start(fake.spec("a"), START).unwrap();
         wait_until("first job running", || is_running(&a)).await;
         let (_b, _) = rt.join_or_start(fake.spec("b"), START).unwrap();
-        let err = rt.join_or_start(fake.spec("c"), START).err().expect("queue is full");
+        let err = rt
+            .join_or_start(fake.spec("c"), START)
+            .err()
+            .expect("queue is full");
         assert_eq!(err.status, StatusCode::TOO_MANY_REQUESTS);
         // Joining a job that already exists is not a new job.
         assert!(rt.join_or_start(fake.spec("b"), START).is_ok());
@@ -1661,7 +1856,13 @@ Input #0, matroska,webm, from 'clip.mkv':
     #[tokio::test]
     async fn cancelling_a_queued_job_never_starts_ffmpeg_for_it() {
         let fake = fake_ffmpeg("00:00:10.00", FOREVER, "0.05", Finish::Ok);
-        let rt = runtime(&fake, Limits { max_concurrent: 1, ..Limits::default() });
+        let rt = runtime(
+            &fake,
+            Limits {
+                max_concurrent: 1,
+                ..Limits::default()
+            },
+        );
         let (a, _) = rt.join_or_start(fake.spec("a"), START).unwrap();
         wait_until("a running", || is_running(&a) && fake.runs() == 1).await;
         let (b, _) = rt.join_or_start(fake.spec("b"), START).unwrap();
@@ -1692,7 +1893,10 @@ Input #0, matroska,webm, from 'clip.mkv':
     async fn cancel_is_refused_while_a_stream_request_waits() {
         let fake = fake_ffmpeg("00:00:10.00", FOREVER, "0.05", Finish::Ok);
         let rt = runtime(&fake, Limits::default());
-        let waiting = JoinMode { waiter: true, restart_failed: true };
+        let waiting = JoinMode {
+            waiter: true,
+            restart_failed: true,
+        };
         let (job, guard) = rt.join_or_start(fake.spec("k"), waiting).unwrap();
         wait_until("running", || is_running(&job)).await;
         assert!(matches!(rt.cancel("k"), CancelOutcome::Busy));
@@ -1706,7 +1910,10 @@ Input #0, matroska,webm, from 'clip.mkv':
     #[tokio::test]
     async fn a_job_nobody_asks_about_is_cancelled_and_polling_keeps_it_alive() {
         let fake = fake_ffmpeg("00:00:10.00", FOREVER, "0.05", Finish::Ok);
-        let limits = Limits { lease: Duration::from_millis(400), ..Limits::default() };
+        let limits = Limits {
+            lease: Duration::from_millis(400),
+            ..Limits::default()
+        };
         let rt = runtime(&fake, limits);
         let (job, _) = rt.join_or_start(fake.spec("k"), START).unwrap();
         wait_until("running", || is_running(&job)).await;
@@ -1728,9 +1935,15 @@ Input #0, matroska,webm, from 'clip.mkv':
     #[tokio::test]
     async fn an_open_stream_request_keeps_the_job_alive_past_the_lease() {
         let fake = fake_ffmpeg("00:00:10.00", 14, "0.1", Finish::Ok);
-        let limits = Limits { lease: Duration::from_millis(300), ..Limits::default() };
+        let limits = Limits {
+            lease: Duration::from_millis(300),
+            ..Limits::default()
+        };
         let rt = runtime(&fake, limits);
-        let waiting = JoinMode { waiter: true, restart_failed: true };
+        let waiting = JoinMode {
+            waiter: true,
+            restart_failed: true,
+        };
         let (job, _guard) = rt.join_or_start(fake.spec("k"), waiting).unwrap();
         assert_eq!(job.wait_final().await, Phase::Done);
     }
@@ -1754,7 +1967,10 @@ Input #0, matroska,webm, from 'clip.mkv':
         // ...a plain join sees it, an explicit retry starts a fresh attempt.
         let (same, _) = rt.join_or_start(fake.spec("k"), START).unwrap();
         assert_eq!(same.id, job.id);
-        let retry = JoinMode { waiter: false, restart_failed: true };
+        let retry = JoinMode {
+            waiter: false,
+            restart_failed: true,
+        };
         let (fresh, _) = rt.join_or_start(fake.spec("k"), retry).unwrap();
         assert_ne!(fresh.id, job.id);
         assert_eq!(fresh.wait_final().await, Phase::Failed(MSG_FAILED));
@@ -1767,7 +1983,10 @@ Input #0, matroska,webm, from 'clip.mkv':
     #[tokio::test]
     async fn the_hard_timeout_kills_ffmpeg() {
         let fake = fake_ffmpeg("00:00:10.00", FOREVER, "0.05", Finish::Ok);
-        let limits = Limits { hard_timeout: Duration::from_millis(500), ..Limits::default() };
+        let limits = Limits {
+            hard_timeout: Duration::from_millis(500),
+            ..Limits::default()
+        };
         let rt = runtime(&fake, limits);
         let (job, _) = rt.join_or_start(fake.spec("k"), START).unwrap();
         assert_eq!(job.wait_final().await, Phase::Failed(MSG_TIMEOUT));
@@ -1779,7 +1998,10 @@ Input #0, matroska,webm, from 'clip.mkv':
     #[tokio::test]
     async fn a_conversion_that_stops_talking_is_killed() {
         let fake = fake_ffmpeg("00:00:10.00", 1, "0.05", Finish::Silent);
-        let limits = Limits { stall_timeout: Duration::from_millis(400), ..Limits::default() };
+        let limits = Limits {
+            stall_timeout: Duration::from_millis(400),
+            ..Limits::default()
+        };
         let rt = runtime(&fake, limits);
         let (job, _) = rt.join_or_start(fake.spec("k"), START).unwrap();
         assert_eq!(job.wait_final().await, Phase::Failed(MSG_STALLED));
@@ -1839,14 +2061,33 @@ Input #0, matroska,webm, from 'clip.mkv':
         let dir = tempfile::tempdir().unwrap();
         let input = dir.path().join("clip.avi");
         let made = std::process::Command::new(&ffmpeg)
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+            ])
             .arg("testsrc=size=320x240:rate=25")
-            .args(["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100", "-t", "3"])
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=44100",
+                "-t",
+                "3",
+            ])
             .args(["-c:v", "mpeg4", "-q:v", "5", "-c:a", "pcm_s16le"])
             .arg(&input)
             .output()
             .unwrap();
-        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        assert!(
+            made.status.success(),
+            "{}",
+            String::from_utf8_lossy(&made.stderr)
+        );
         let rt = Arc::new(TranscodeRuntime::new(Some(ffmpeg.clone())));
         let spec = JobSpec {
             ffmpeg,
@@ -1857,7 +2098,10 @@ Input #0, matroska,webm, from 'clip.mkv':
         let (job, _) = rt.join_or_start(spec, START).unwrap();
         let mut seen: Vec<u8> = Vec::new();
         while !job.phase().is_final() {
-            if let Phase::Running { percent: Some(p), .. } = job.phase() {
+            if let Phase::Running {
+                percent: Some(p), ..
+            } = job.phase()
+            {
                 seen.push(p);
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -1865,8 +2109,12 @@ Input #0, matroska,webm, from 'clip.mkv':
         assert_eq!(job.phase(), Phase::Done);
         assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
         assert!(dir.path().join("cache/real.mp4").metadata().unwrap().len() > 0);
-        assert!(!dir.path().join("cache").read_dir().unwrap().flatten().any(|e| {
-            e.file_name().to_string_lossy().ends_with(".part")
-        }));
+        assert!(!dir
+            .path()
+            .join("cache")
+            .read_dir()
+            .unwrap()
+            .flatten()
+            .any(|e| { e.file_name().to_string_lossy().ends_with(".part") }));
     }
 }

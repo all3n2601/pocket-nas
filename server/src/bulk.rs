@@ -24,11 +24,12 @@ const MAX_ZIP_FILES: usize = 5000;
 pub(crate) const MAX_ZIP_BUILDS: usize = 2;
 
 fn zip_slot(state: &AppState) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
-    state
-        .zip_slots
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "too many downloads in progress, try again shortly"))
+    state.zip_slots.clone().try_acquire_owned().map_err(|_| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "too many downloads in progress, try again shortly",
+        )
+    })
 }
 
 /// The finished archive, which keeps its slot until it is dropped.
@@ -49,14 +50,21 @@ impl tokio::io::AsyncRead for HeldBytes {
 
 /// Builds the archive on a blocking thread, holding a slot the whole time (even if the request is
 /// cancelled), and returns it bundled with that slot.
-async fn build_zip_held(state: &AppState, targets: Vec<(String, PathBuf)>) -> Result<(Vec<u8>, tokio::sync::OwnedSemaphorePermit), ApiError> {
+async fn build_zip_held(
+    state: &AppState,
+    targets: Vec<(String, PathBuf)>,
+) -> Result<(Vec<u8>, tokio::sync::OwnedSemaphorePermit), ApiError> {
     let slot = zip_slot(state)?;
     tokio::task::spawn_blocking(move || build_zip(&targets).map(|bytes| (bytes, slot)))
         .await
         .map_err(|_| ApiError::internal())?
 }
 
-fn share_and_root(state: &AppState, share_id: i64, write: bool) -> Result<(db::ShareRecord, PathBuf), ApiError> {
+fn share_and_root(
+    state: &AppState,
+    share_id: i64,
+    write: bool,
+) -> Result<(db::ShareRecord, PathBuf), ApiError> {
     let share = state
         .with_conn(|conn| db::get_share(conn, share_id))?
         .ok_or_else(|| ApiError::not_found("share not found"))?;
@@ -121,7 +129,13 @@ pub async fn bulk_delete(
             Ok(()) => {
                 trashed += 1;
                 let _ = state.with_conn(|conn| {
-                    db::log_activity(conn, &user.username, "trash", &format!("{}/{}", share.name, resolved.relative), "bulk delete");
+                    db::log_activity(
+                        conn,
+                        &user.username,
+                        "trash",
+                        &format!("{}/{}", share.name, resolved.relative),
+                        "bulk delete",
+                    );
                     Ok(())
                 });
             }
@@ -182,7 +196,11 @@ async fn bulk_transfer(
             failed.push(json!({ "path": raw, "error": "cannot move the server's data folder" }));
             continue;
         }
-        let file_name = resolved.relative.rsplit('/').next().unwrap_or(&resolved.relative);
+        let file_name = resolved
+            .relative
+            .rsplit('/')
+            .next()
+            .unwrap_or(&resolved.relative);
         let target_rel = paths::join_rel(&dest_dir.relative, file_name);
         let target = match paths::resolve_in_share(&dest_root, &target_rel, false) {
             Ok(r) => r,
@@ -196,7 +214,8 @@ async fn bulk_transfer(
             continue;
         }
         if paths::is_inside(&resolved.absolute, &dest_dir.absolute) && resolved.absolute.is_dir() {
-            failed.push(json!({ "path": raw, "error": "cannot move or copy a folder into itself" }));
+            failed
+                .push(json!({ "path": raw, "error": "cannot move or copy a folder into itself" }));
             continue;
         }
         let op_res = if copy_only {
@@ -253,7 +272,10 @@ fn cleanup_partial(path: &Path) {
 fn copy_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
     let meta = fs::symlink_metadata(src)?;
     if meta.file_type().is_symlink() {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "symlinks skipped"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "symlinks skipped",
+        ));
     }
     if meta.is_dir() {
         fs::create_dir_all(dst)?;
@@ -284,9 +306,13 @@ pub async fn zip_get(
     let archive_name = if resolved.relative.is_empty() {
         format!("{}.zip", sanitize_zip_name(&share.name))
     } else {
-        format!("{}.zip", sanitize_zip_name(resolved.relative.rsplit('/').next().unwrap_or("archive")))
+        format!(
+            "{}.zip",
+            sanitize_zip_name(resolved.relative.rsplit('/').next().unwrap_or("archive"))
+        )
     };
-    let (bytes, slot) = build_zip_held(&state, vec![(resolved.relative, resolved.absolute)]).await?;
+    let (bytes, slot) =
+        build_zip_held(&state, vec![(resolved.relative, resolved.absolute)]).await?;
     Ok(zip_response(&archive_name, bytes, slot))
 }
 
@@ -330,14 +356,24 @@ fn sanitize_zip_name(raw: &str) -> String {
     }
 }
 
-fn zip_response(filename: &str, bytes: Vec<u8>, slot: tokio::sync::OwnedSemaphorePermit) -> Response {
+fn zip_response(
+    filename: &str,
+    bytes: Vec<u8>,
+    slot: tokio::sync::OwnedSemaphorePermit,
+) -> Response {
     let length = bytes.len().to_string();
-    let held = HeldBytes { data: std::io::Cursor::new(bytes), _slot: slot };
+    let held = HeldBytes {
+        data: std::io::Cursor::new(bytes),
+        _slot: slot,
+    };
     (
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "application/zip".to_string()),
-            (header::CONTENT_DISPOSITION, paths::content_disposition(filename)),
+            (
+                header::CONTENT_DISPOSITION,
+                paths::content_disposition(filename),
+            ),
             (header::CONTENT_LENGTH, length),
         ],
         Body::from_stream(tokio_util::io::ReaderStream::new(held)),
@@ -449,9 +485,19 @@ fn zip_entry_name(name: &str) -> String {
         .split('/')
         .filter(|seg| !seg.is_empty() && *seg != "." && *seg != "..")
         .map(|seg| seg.replace(['\\', ':'], "_"))
-        .map(|seg| if seg.chars().all(|c| c == '.') { "_".repeat(seg.len()) } else { seg })
+        .map(|seg| {
+            if seg.chars().all(|c| c == '.') {
+                "_".repeat(seg.len())
+            } else {
+                seg
+            }
+        })
         .collect();
-    if parts.is_empty() { "file".to_string() } else { parts.join("/") }
+    if parts.is_empty() {
+        "file".to_string()
+    } else {
+        parts.join("/")
+    }
 }
 
 fn collect_files(abs: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) -> Result<(), ApiError> {
@@ -473,7 +519,11 @@ fn collect_files(abs: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) -> Res
             if name == paths::TRASH_DIR || paths::in_data_dir(&entry.path()) {
                 continue;
             }
-            let next = if rel.is_empty() { name } else { format!("{rel}/{name}") };
+            let next = if rel.is_empty() {
+                name
+            } else {
+                format!("{rel}/{name}")
+            };
             collect_files(&entry.path(), &next, out)?;
         }
     }
@@ -500,10 +550,25 @@ mod tests {
     fn zip_entry_names_cannot_climb_out_of_the_extraction_folder() {
         assert_eq!(zip_entry_name("Docs/a.txt"), "Docs/a.txt");
         assert_eq!(zip_entry_name(r"..\..\evil.dll"), ".._.._evil.dll");
-        for name in [r"..\..\evil.dll", "../../evil", "/abs/x", r"C:\Windows\x", "a/../../b", "..", "./."] {
+        for name in [
+            r"..\..\evil.dll",
+            "../../evil",
+            "/abs/x",
+            r"C:\Windows\x",
+            "a/../../b",
+            "..",
+            "./.",
+        ] {
             let out = zip_entry_name(name);
-            assert!(!out.contains('\\') && !out.contains(':') && !out.starts_with('/'), "{name} -> {out}");
-            assert!(out.split('/').all(|seg| seg != ".." && seg != "." && !seg.is_empty()), "{name} -> {out}");
+            assert!(
+                !out.contains('\\') && !out.contains(':') && !out.starts_with('/'),
+                "{name} -> {out}"
+            );
+            assert!(
+                out.split('/')
+                    .all(|seg| seg != ".." && seg != "." && !seg.is_empty()),
+                "{name} -> {out}"
+            );
         }
     }
 }
@@ -516,7 +581,9 @@ mod slot_tests {
     fn only_a_few_archives_are_built_at_once_and_a_dropped_one_frees_its_slot() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::new_state(dir.path().join("data"));
-        let held: Vec<_> = (0..MAX_ZIP_BUILDS).map(|_| zip_slot(&state).unwrap()).collect();
+        let held: Vec<_> = (0..MAX_ZIP_BUILDS)
+            .map(|_| zip_slot(&state).unwrap())
+            .collect();
         let refused = zip_slot(&state).unwrap_err();
         assert_eq!(refused.status, StatusCode::SERVICE_UNAVAILABLE);
         drop(held);

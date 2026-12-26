@@ -42,7 +42,11 @@ pub struct PreviewQuery {
 
 fn ensure_share(conn: &rusqlite::Connection, share_id: i64) -> Result<(), ApiError> {
     let exists: Option<i64> = conn
-        .query_row("SELECT id FROM shares WHERE id = ?1", params![share_id], |r| r.get(0))
+        .query_row(
+            "SELECT id FROM shares WHERE id = ?1",
+            params![share_id],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(db_err)?;
     if exists.is_none() {
@@ -53,7 +57,10 @@ fn ensure_share(conn: &rusqlite::Connection, share_id: i64) -> Result<(), ApiErr
 
 // --- Photo Albums ---
 
-pub async fn list_albums(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn list_albums(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let body = state.with_conn(|conn| {
         let mut stmt = conn
@@ -120,8 +127,11 @@ pub async fn delete_album(
     auth::require(&state, &headers)?;
     state.with_conn(|conn| {
         let tx = conn.unchecked_transaction().map_err(db_err)?;
-        tx.execute("DELETE FROM album_items WHERE album_id = ?1", params![id]).map_err(db_err)?;
-        let n = tx.execute("DELETE FROM albums WHERE id = ?1", params![id]).map_err(db_err)?;
+        tx.execute("DELETE FROM album_items WHERE album_id = ?1", params![id])
+            .map_err(db_err)?;
+        let n = tx
+            .execute("DELETE FROM albums WHERE id = ?1", params![id])
+            .map_err(db_err)?;
         if n == 0 {
             return Err(ApiError::not_found("album not found"));
         }
@@ -193,7 +203,10 @@ pub async fn add_album_item(
 
 // --- Music Playlists ---
 
-pub async fn list_playlists(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn list_playlists(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let body = state.with_conn(|conn| {
         let mut stmt = conn
@@ -234,8 +247,11 @@ pub async fn create_playlist(
     }
     let now = db::now_rfc3339();
     let pl = state.with_conn(|conn| {
-        conn.execute("INSERT INTO playlists (name, created_at) VALUES (?1, ?2)", params![name, now])
-            .map_err(db_err)?;
+        conn.execute(
+            "INSERT INTO playlists (name, created_at) VALUES (?1, ?2)",
+            params![name, now],
+        )
+        .map_err(db_err)?;
         Ok(json!({ "id": conn.last_insert_rowid(), "name": name, "created_at": now, "count": 0 }))
     })?;
     Ok(Json(pl))
@@ -249,8 +265,14 @@ pub async fn delete_playlist(
     auth::require(&state, &headers)?;
     state.with_conn(|conn| {
         let tx = conn.unchecked_transaction().map_err(db_err)?;
-        tx.execute("DELETE FROM playlist_items WHERE playlist_id = ?1", params![id]).map_err(db_err)?;
-        let n = tx.execute("DELETE FROM playlists WHERE id = ?1", params![id]).map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM playlist_items WHERE playlist_id = ?1",
+            params![id],
+        )
+        .map_err(db_err)?;
+        let n = tx
+            .execute("DELETE FROM playlists WHERE id = ?1", params![id])
+            .map_err(db_err)?;
         if n == 0 {
             return Err(ApiError::not_found("playlist not found"));
         }

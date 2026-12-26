@@ -140,11 +140,20 @@ impl Ui {
     }
 
     fn try_build(info: &TrayInfo) -> Result<Ui, String> {
-        let status = MenuItem::new(super::status_text(&super::shown_url(info.port, info.loopback_only)), false, None);
+        let status = MenuItem::new(
+            super::status_text(&super::shown_url(info.port, info.loopback_only)),
+            false,
+            None,
+        );
         let open = MenuItem::new("Open Pocket NAS", true, None);
         let copy = MenuItem::new("Copy address", true, None);
         let folder = MenuItem::new("Open data folder", true, None);
-        let autostart = CheckMenuItem::new("Start when I sign in", true, sys::autostart::is_enabled(), None);
+        let autostart = CheckMenuItem::new(
+            "Start when I sign in",
+            true,
+            sys::autostart::is_enabled(),
+            None,
+        );
         let quit = MenuItem::new("Quit Pocket NAS", true, None);
         let menu = Menu::new();
         menu.append_items(&[
@@ -160,13 +169,23 @@ impl Ui {
         ])
         .map_err(|e| e.to_string())?;
 
-        let builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Pocket NAS");
+        let builder = TrayIconBuilder::new()
+            .with_menu(Box::new(menu))
+            .with_tooltip("Pocket NAS");
         #[cfg(target_os = "macos")]
         let builder = builder.with_icon_templated(load_icon()?);
         #[cfg(windows)]
         let builder = builder.with_icon(load_icon()?);
         let icon = builder.build().map_err(|e| e.to_string())?;
-        Ok(Ui { _icon: icon, status, open, copy, folder, autostart, quit })
+        Ok(Ui {
+            _icon: icon,
+            status,
+            open,
+            copy,
+            folder,
+            autostart,
+            quit,
+        })
     }
 
     fn handle(&self, event: &MenuEvent, info: &TrayInfo, quit: &mut Option<oneshot::Sender<()>>) {
@@ -218,7 +237,9 @@ fn set_autostart(enable: bool, info: &TrayInfo) -> Result<(), String> {
 }
 
 fn load_icon() -> Result<Icon, String> {
-    let mut reader = png::Decoder::new(Cursor::new(ICON_PNG)).read_info().map_err(|e| e.to_string())?;
+    let mut reader = png::Decoder::new(Cursor::new(ICON_PNG))
+        .read_info()
+        .map_err(|e| e.to_string())?;
     let mut buffer = vec![0; reader.output_buffer_size().ok_or("icon too large")?];
     let frame = reader.next_frame(&mut buffer).map_err(|e| e.to_string())?;
     if frame.color_type != png::ColorType::Rgba || frame.bit_depth != png::BitDepth::Eight {

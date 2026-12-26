@@ -104,7 +104,9 @@ pub async fn get(
     let share_id = files::parse_share_id(&id)?;
     let size = parse_size(query.size.as_deref())?;
     let share = state.open_share(share_id, false)?;
-    let rel = query.path.ok_or_else(|| ApiError::bad("path is required"))?;
+    let rel = query
+        .path
+        .ok_or_else(|| ApiError::bad("path is required"))?;
     if rel.is_empty() {
         return Err(ApiError::bad("not a file"));
     }
@@ -117,31 +119,46 @@ pub async fn get(
         return Err(too_large());
     }
     let modified = meta.modified().unwrap_or(UNIX_EPOCH);
-    let key = cache_key(share_id, &share.path, &resolved.relative, modified, meta.len(), size);
+    let key = cache_key(
+        share_id,
+        &share.path,
+        &resolved.relative,
+        modified,
+        meta.len(),
+        size,
+    );
     let etag = format!("\"{}\"", &key[..32]);
     let last_modified = http_date(modified);
     if is_not_modified(&headers, &etag, modified) {
-        return with_validators(Response::builder().status(StatusCode::NOT_MODIFIED), &etag, &last_modified)
-            .body(Body::empty())
-            .map_err(|_| ApiError::internal());
+        return with_validators(
+            Response::builder().status(StatusCode::NOT_MODIFIED),
+            &etag,
+            &last_modified,
+        )
+        .body(Body::empty())
+        .map_err(|_| ApiError::internal());
     }
 
     let dir = share_cache_dir(&state.data_dir, share_id);
     let (bytes, format) = match read_cached(&dir, &key).await {
         Some(hit) => hit,
         None => {
-            let permit = DECODE_SLOTS.acquire().await.map_err(|_| ApiError::internal())?;
+            let permit = DECODE_SLOTS
+                .acquire()
+                .await
+                .map_err(|_| ApiError::internal())?;
             let source = resolved.absolute.clone();
-            let result = tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, Format), ApiError> {
-                // Another request may have finished this thumbnail while this one waited.
-                if let Some(hit) = read_cached_blocking(&dir, &key) {
-                    return Ok(hit);
-                }
-                let (bytes, format) = generate(&source, size)?;
-                store(&dir, &key, format, &bytes);
-                Ok((bytes, format))
-            })
-            .await;
+            let result =
+                tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, Format), ApiError> {
+                    // Another request may have finished this thumbnail while this one waited.
+                    if let Some(hit) = read_cached_blocking(&dir, &key) {
+                        return Ok(hit);
+                    }
+                    let (bytes, format) = generate(&source, size)?;
+                    store(&dir, &key, format, &bytes);
+                    Ok((bytes, format))
+                })
+                .await;
             drop(permit);
             match result {
                 Ok(done) => done?,
@@ -151,12 +168,16 @@ pub async fn get(
         }
     };
 
-    let response = with_validators(Response::builder().status(StatusCode::OK), &etag, &last_modified)
-        .header(header::CONTENT_TYPE, format.content_type())
-        .header(header::CONTENT_LENGTH, bytes.len())
-        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .body(Body::from(bytes))
-        .map_err(|_| ApiError::internal())?;
+    let response = with_validators(
+        Response::builder().status(StatusCode::OK),
+        &etag,
+        &last_modified,
+    )
+    .header(header::CONTENT_TYPE, format.content_type())
+    .header(header::CONTENT_LENGTH, bytes.len())
+    .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+    .body(Body::from(bytes))
+    .map_err(|_| ApiError::internal())?;
     Ok(response)
 }
 
@@ -251,7 +272,10 @@ fn http_date(time: SystemTime) -> String {
 
 /// `If-None-Match` wins when present; otherwise `If-Modified-Since` is compared by whole seconds.
 fn is_not_modified(headers: &HeaderMap, etag: &str, modified: SystemTime) -> bool {
-    if let Some(value) = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
+    if let Some(value) = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+    {
         let weak_free = |tag: &str| tag.trim().trim_start_matches("W/").to_string();
         return value.trim() == "*" || value.split(',').any(|tag| weak_free(tag) == etag);
     }
@@ -262,7 +286,10 @@ fn is_not_modified(headers: &HeaderMap, etag: &str, modified: SystemTime) -> boo
     else {
         return false;
     };
-    let secs = modified.duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let secs = modified
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
     secs <= since.timestamp()
 }
 
@@ -306,7 +333,8 @@ fn store(dir: &Path, key: &str, format: Format, bytes: &[u8]) {
         tracing::warn!(error = %err, "could not write thumbnail cache");
         return;
     }
-    let written = WRITTEN_SINCE_SWEEP.fetch_add(bytes.len() as u64, Ordering::Relaxed) + bytes.len() as u64;
+    let written =
+        WRITTEN_SINCE_SWEEP.fetch_add(bytes.len() as u64, Ordering::Relaxed) + bytes.len() as u64;
     let first = !SWEPT_ONCE.swap(true, Ordering::Relaxed);
     if first || written >= SWEEP_EVERY_BYTES {
         if let Some(root) = dir.parent() {
@@ -362,7 +390,11 @@ pub(crate) fn evict_to_cap(root: &Path, cap: u64) {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if name.ends_with(".part") {
-                if now.duration_since(modified).map(|age| age > STALE_PARTIAL_AGE).unwrap_or(false) {
+                if now
+                    .duration_since(modified)
+                    .map(|age| age > STALE_PARTIAL_AGE)
+                    .unwrap_or(false)
+                {
                     let _ = std::fs::remove_file(&path);
                 }
                 continue;
@@ -404,7 +436,9 @@ pub(crate) fn generate(source: &Path, size: u32) -> Result<(Vec<u8>, Format), Ap
     if decoder.total_bytes() > MAX_DECODE_BYTES {
         return Err(too_large());
     }
-    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
     let decoded = DynamicImage::from_decoder(decoder).map_err(map_image_error)?;
     let mut thumb = square_thumbnail(decoded, size);
     // Turning the small picture is far cheaper than turning the original. A centred square
@@ -495,8 +529,22 @@ mod tests {
         assert_eq!(parse_size(None).unwrap(), 256);
         assert_eq!(parse_size(Some("128")).unwrap(), 128);
         assert_eq!(parse_size(Some("512")).unwrap(), 512);
-        for bad in ["0", "64", "300", "1024", "-1", "abc", "", "256px", "99999999999"] {
-            assert_eq!(parse_size(Some(bad)).unwrap_err().status, StatusCode::BAD_REQUEST, "{bad}");
+        for bad in [
+            "0",
+            "64",
+            "300",
+            "1024",
+            "-1",
+            "abc",
+            "",
+            "256px",
+            "99999999999",
+        ] {
+            assert_eq!(
+                parse_size(Some(bad)).unwrap_err().status,
+                StatusCode::BAD_REQUEST,
+                "{bad}"
+            );
         }
     }
 
@@ -505,7 +553,16 @@ mod tests {
         for name in ["a.jpg", "a.JPEG", "dir/a.png", "x.gif", "x.webp", "x.bmp"] {
             assert!(is_thumbable_name(name), "{name}");
         }
-        for name in ["a.heic", "a.svg", "a.cr2", "a.txt", "jpg", ".jpg", "a.jpg.exe", "a"] {
+        for name in [
+            "a.heic",
+            "a.svg",
+            "a.cr2",
+            "a.txt",
+            "jpg",
+            ".jpg",
+            "a.jpg.exe",
+            "a",
+        ] {
             assert!(!is_thumbable_name(name), "{name}");
         }
     }
@@ -519,13 +576,25 @@ mod tests {
         assert_ne!(base, cache_key(2, "/s", "a/b.jpg", t, 100, 256));
         assert_ne!(base, cache_key(1, "/other", "a/b.jpg", t, 100, 256));
         assert_ne!(base, cache_key(1, "/s", "a/c.jpg", t, 100, 256));
-        assert_ne!(base, cache_key(1, "/s", "a/b.jpg", t + Duration::from_secs(1), 100, 256));
-        assert_ne!(base, cache_key(1, "/s", "a/b.jpg", t + Duration::from_nanos(1), 100, 256));
+        assert_ne!(
+            base,
+            cache_key(1, "/s", "a/b.jpg", t + Duration::from_secs(1), 100, 256)
+        );
+        assert_ne!(
+            base,
+            cache_key(1, "/s", "a/b.jpg", t + Duration::from_nanos(1), 100, 256)
+        );
         assert_ne!(base, cache_key(1, "/s", "a/b.jpg", t, 101, 256));
         assert_ne!(base, cache_key(1, "/s", "a/b.jpg", t, 100, 128));
         // A path boundary cannot be shifted to make two files collide.
-        assert_ne!(cache_key(1, "/s", "ab/c", t, 1, 128), cache_key(1, "/s", "a/bc", t, 1, 128));
-        assert_ne!(cache_key(1, "/sa", "b", t, 1, 128), cache_key(1, "/s", "ab", t, 1, 128));
+        assert_ne!(
+            cache_key(1, "/s", "ab/c", t, 1, 128),
+            cache_key(1, "/s", "a/bc", t, 1, 128)
+        );
+        assert_ne!(
+            cache_key(1, "/sa", "b", t, 1, 128),
+            cache_key(1, "/s", "ab", t, 1, 128)
+        );
     }
 
     #[test]
@@ -536,7 +605,10 @@ mod tests {
         assert!(!is_not_modified(&h, etag, t));
         h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"abc\""));
         assert!(is_not_modified(&h, etag, t));
-        h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("W/\"abc\", \"zzz\""));
+        h.insert(
+            header::IF_NONE_MATCH,
+            HeaderValue::from_static("W/\"abc\", \"zzz\""),
+        );
         assert!(is_not_modified(&h, etag, t));
         h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"other\""));
         assert!(!is_not_modified(&h, etag, t));
@@ -544,10 +616,16 @@ mod tests {
         assert!(is_not_modified(&h, etag, t));
 
         let mut h = HeaderMap::new();
-        h.insert(header::IF_MODIFIED_SINCE, HeaderValue::from_str(&http_date(t)).unwrap());
+        h.insert(
+            header::IF_MODIFIED_SINCE,
+            HeaderValue::from_str(&http_date(t)).unwrap(),
+        );
         assert!(is_not_modified(&h, etag, t));
         assert!(!is_not_modified(&h, etag, t + Duration::from_secs(5)));
-        h.insert(header::IF_MODIFIED_SINCE, HeaderValue::from_static("garbage"));
+        h.insert(
+            header::IF_MODIFIED_SINCE,
+            HeaderValue::from_static("garbage"),
+        );
         assert!(!is_not_modified(&h, etag, t));
     }
 
@@ -577,7 +655,11 @@ mod tests {
     fn exif_orientation_is_applied() {
         // Left half red, right half blue. Orientation 6 means "rotate 90° clockwise to
         // display", so the red half ends up on top.
-        let raw = jpeg_bytes(64, 32, |x, _| if x < 32 { [255, 0, 0] } else { [0, 0, 255] });
+        let raw = jpeg_bytes(
+            64,
+            32,
+            |x, _| if x < 32 { [255, 0, 0] } else { [0, 0, 255] },
+        );
         let dir = tempfile::tempdir().unwrap();
         let plain = dir.path().join("plain.jpg");
         std::fs::write(&plain, &raw).unwrap();
@@ -586,31 +668,46 @@ mod tests {
 
         let (bytes, _) = generate(&plain, 128).unwrap();
         let out = image::load_from_memory(&bytes).unwrap().to_rgb8();
-        assert!(out.get_pixel(2, 16).0[0] > 200, "left stays red without Exif");
-        assert!(out.get_pixel(29, 16).0[2] > 200, "right stays blue without Exif");
+        assert!(
+            out.get_pixel(2, 16).0[0] > 200,
+            "left stays red without Exif"
+        );
+        assert!(
+            out.get_pixel(29, 16).0[2] > 200,
+            "right stays blue without Exif"
+        );
 
         let (bytes, _) = generate(&rotated, 128).unwrap();
         let out = image::load_from_memory(&bytes).unwrap().to_rgb8();
         assert_eq!((out.width(), out.height()), (32, 32));
         assert!(out.get_pixel(16, 2).0[0] > 200, "top is red after rotating");
-        assert!(out.get_pixel(16, 29).0[2] > 200, "bottom is blue after rotating");
+        assert!(
+            out.get_pixel(16, 29).0[2] > 200,
+            "bottom is blue after rotating"
+        );
     }
 
     #[test]
     fn transparent_png_keeps_alpha_as_webp_and_opaque_png_becomes_jpeg() {
         let dir = tempfile::tempdir().unwrap();
         let clear = dir.path().join("clear.png");
-        RgbaImage::from_fn(40, 40, |x, _| Rgba([255, 0, 0, if x < 20 { 0 } else { 255 }]))
-            .save(&clear)
-            .unwrap();
+        RgbaImage::from_fn(40, 40, |x, _| {
+            Rgba([255, 0, 0, if x < 20 { 0 } else { 255 }])
+        })
+        .save(&clear)
+        .unwrap();
         let (bytes, format) = generate(&clear, 128).unwrap();
         assert_eq!(format, Format::Webp);
-        let out = image::load_from_memory_with_format(&bytes, ImageFormat::WebP).unwrap().to_rgba8();
+        let out = image::load_from_memory_with_format(&bytes, ImageFormat::WebP)
+            .unwrap()
+            .to_rgba8();
         assert_eq!(out.get_pixel(2, 2).0[3], 0);
         assert_eq!(out.get_pixel(38, 2).0[3], 255);
 
         let solid = dir.path().join("solid.png");
-        RgbaImage::from_pixel(40, 40, Rgba([1, 2, 3, 255])).save(&solid).unwrap();
+        RgbaImage::from_pixel(40, 40, Rgba([1, 2, 3, 255]))
+            .save(&solid)
+            .unwrap();
         assert_eq!(generate(&solid, 128).unwrap().1, Format::Jpeg);
     }
 
@@ -619,20 +716,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let junk = dir.path().join("junk.jpg");
         std::fs::write(&junk, b"definitely not a jpeg").unwrap();
-        assert_eq!(generate(&junk, 128).unwrap_err().status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(
+            generate(&junk, 128).unwrap_err().status,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
 
         let cut = dir.path().join("cut.jpg");
         let good = jpeg_bytes(64, 64, |x, y| [x as u8, y as u8, 0]);
         std::fs::write(&cut, &good[..good.len() / 2]).unwrap();
         let status = generate(&cut, 128).map(|_| ()).unwrap_err().status;
         assert!(
-            status == StatusCode::UNPROCESSABLE_ENTITY || status == StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            status == StatusCode::UNPROCESSABLE_ENTITY
+                || status == StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "{status}"
         );
 
         let empty = dir.path().join("empty.png");
         std::fs::write(&empty, b"").unwrap();
-        assert_ne!(generate(&empty, 128).unwrap_err().status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_ne!(
+            generate(&empty, 128).unwrap_err().status,
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
     }
 
     #[test]
@@ -653,7 +757,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bomb.png");
         std::fs::write(&path, png).unwrap();
-        assert_eq!(generate(&path, 128).unwrap_err().status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            generate(&path, 128).unwrap_err().status,
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
     }
 
     fn crc32(data: &[u8]) -> u32 {
@@ -661,7 +768,11 @@ mod tests {
         for byte in data {
             crc ^= u32::from(*byte);
             for _ in 0..8 {
-                crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
             }
         }
         !crc
@@ -671,7 +782,12 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, vec![7u8; bytes]).unwrap();
         let when = SystemTime::now() - Duration::from_secs(age_secs);
-        File::options().write(true).open(path).unwrap().set_modified(when).unwrap();
+        File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
     }
 
     #[test]
@@ -709,9 +825,16 @@ mod tests {
         let dir = root.path().join("thumbs/9");
         store(&dir, "abc", Format::Jpeg, b"jpegbytes");
         let (bytes, format) = read_cached_blocking(&dir, "abc").unwrap();
-        assert_eq!((bytes.as_slice(), format), (b"jpegbytes".as_slice(), Format::Jpeg));
+        assert_eq!(
+            (bytes.as_slice(), format),
+            (b"jpegbytes".as_slice(), Format::Jpeg)
+        );
         assert!(read_cached_blocking(&dir, "missing").is_none());
-        let names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
         assert_eq!(names.len(), 1);
     }
 }

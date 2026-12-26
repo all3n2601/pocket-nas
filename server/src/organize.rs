@@ -13,7 +13,9 @@ use serde_json::{json, Value};
 use crate::error::{db_err, is_constraint, ApiError, AppJson};
 use crate::{auth, db, paths, AppState};
 
-const ALLOWED_COLORS: [&str; 7] = ["cobalt", "sky", "violet", "emerald", "rose", "amber", "slate"];
+const ALLOWED_COLORS: [&str; 7] = [
+    "cobalt", "sky", "violet", "emerald", "rose", "amber", "slate",
+];
 const MAX_TAG_NAME: usize = 40;
 
 fn normalize_item_path(raw: &str) -> Result<String, ApiError> {
@@ -56,7 +58,11 @@ fn normalize_tag_color(raw: Option<&str>) -> Result<String, ApiError> {
 
 fn ensure_share(conn: &rusqlite::Connection, share_id: i64) -> Result<(), ApiError> {
     let exists: Option<i64> = conn
-        .query_row("SELECT id FROM shares WHERE id = ?1", params![share_id], |r| r.get(0))
+        .query_row(
+            "SELECT id FROM shares WHERE id = ?1",
+            params![share_id],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(db_err)?;
     if exists.is_none() {
@@ -100,7 +106,10 @@ pub struct PatchTagBody {
     color: Option<String>,
 }
 
-pub async fn list_favorites(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn list_favorites(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let body = state.with_conn(|conn| {
         let mut stmt = conn
@@ -156,7 +165,11 @@ pub async fn add_favorite(
         .map_err(db_err)?;
         Ok(())
     })?;
-    Ok((StatusCode::OK, Json(json!({ "ok": true, "share_id": body.share_id, "path": rel }))).into_response())
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "ok": true, "share_id": body.share_id, "path": rel })),
+    )
+        .into_response())
 }
 
 pub async fn remove_favorite(
@@ -177,7 +190,10 @@ pub async fn remove_favorite(
     Ok(Json(json!({ "ok": true })))
 }
 
-pub async fn list_tags(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn list_tags(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let body = state.with_conn(|conn| {
         let mut stmt = conn
@@ -249,7 +265,11 @@ pub async fn patch_tag(
     };
     let updated = state.with_conn(|conn| {
         let current: Option<(String, String)> = conn
-            .query_row("SELECT name, color FROM tags WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT name, color FROM tags WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .optional()
             .map_err(db_err)?;
         let Some((cur_name, cur_color)) = current else {
@@ -268,7 +288,11 @@ pub async fn patch_tag(
             return Err(db_err(err));
         }
         let count: i64 = conn
-            .query_row("SELECT count(*) FROM item_tags WHERE tag_id = ?1", params![id], |r| r.get(0))
+            .query_row(
+                "SELECT count(*) FROM item_tags WHERE tag_id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
             .map_err(db_err)?;
         Ok(json!({ "id": id, "name": name, "color": color, "count": count }))
     })?;
@@ -283,8 +307,11 @@ pub async fn delete_tag(
     auth::require(&state, &headers)?;
     state.with_conn(|conn| {
         let tx = conn.unchecked_transaction().map_err(db_err)?;
-        tx.execute("DELETE FROM item_tags WHERE tag_id = ?1", params![id]).map_err(db_err)?;
-        let changed = tx.execute("DELETE FROM tags WHERE id = ?1", params![id]).map_err(db_err)?;
+        tx.execute("DELETE FROM item_tags WHERE tag_id = ?1", params![id])
+            .map_err(db_err)?;
+        let changed = tx
+            .execute("DELETE FROM tags WHERE id = ?1", params![id])
+            .map_err(db_err)?;
         if changed == 0 {
             return Err(ApiError::not_found("tag not found"));
         }
@@ -302,7 +329,11 @@ pub async fn list_tag_items(
     auth::require(&state, &headers)?;
     let body = state.with_conn(|conn| {
         let tag: Option<(String, String)> = conn
-            .query_row("SELECT name, color FROM tags WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT name, color FROM tags WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .optional()
             .map_err(db_err)?;
         let Some((name, color)) = tag else {
@@ -402,7 +433,11 @@ pub async fn folder_meta(
 ) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let dir = normalize_dir_path(&query.directory)?;
-    let prefix = if dir.is_empty() { String::new() } else { format!("{dir}/") };
+    let prefix = if dir.is_empty() {
+        String::new()
+    } else {
+        format!("{dir}/")
+    };
     let body = state.with_conn(|conn| {
         let mut fav_stmt = conn
             .prepare("SELECT path FROM favorites WHERE share_id = ?1")

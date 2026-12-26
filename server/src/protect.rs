@@ -29,13 +29,20 @@ pub struct SnapshotBody {
     pub note: String,
 }
 
-pub async fn health(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn health(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     let disk_list = disks::local_disks();
     let (shares, trash_bytes, trash_count, versions_count) = state.with_conn(|conn| {
         let shares = db::list_shares(conn)?;
         let (trash_count, trash_bytes): (i64, i64) = conn
-            .query_row("SELECT count(*), coalesce(sum(size), 0) FROM trash_items", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT count(*), coalesce(sum(size), 0) FROM trash_items",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .map_err(db_err)?;
         let versions_count: i64 = conn
             .query_row("SELECT count(*) FROM file_versions", [], |r| r.get(0))
@@ -262,14 +269,22 @@ pub async fn restore_version(
     if let Some(parent) = target.lexical.parent() {
         fs::create_dir_all(parent)?;
     }
-    let versions_dir = dunce::canonicalize(state.data_dir.join("versions")).map_err(|_| ApiError::not_found("version not found"))?;
-    let stored_canon = dunce::canonicalize(&stored_path).map_err(|_| ApiError::not_found("version file missing"))?;
+    let versions_dir = dunce::canonicalize(state.data_dir.join("versions"))
+        .map_err(|_| ApiError::not_found("version not found"))?;
+    let stored_canon = dunce::canonicalize(&stored_path)
+        .map_err(|_| ApiError::not_found("version file missing"))?;
     if !paths::is_inside(&versions_dir, &stored_canon) {
         return Err(ApiError::escape());
     }
     fs::copy(&stored_canon, &target.lexical)?;
     state.with_conn(|conn| {
-        db::log_activity(conn, &user.username, "version_restore", &format!("{}/{}", share.name, rel), &id);
+        db::log_activity(
+            conn,
+            &user.username,
+            "version_restore",
+            &format!("{}/{}", share.name, rel),
+            &id,
+        );
         Ok(())
     })?;
     state.index_touch();

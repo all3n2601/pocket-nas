@@ -268,21 +268,42 @@ fn migrate_v1_baseline(conn: &Transaction) -> Result<(), ApiError> {
         .map_err(db_err)?;
     for (name, ddl) in [
         ("id", "ALTER TABLE sessions ADD COLUMN id TEXT"),
-        ("device_name", "ALTER TABLE sessions ADD COLUMN device_name TEXT NOT NULL DEFAULT 'Unknown device'"),
-        ("user_agent", "ALTER TABLE sessions ADD COLUMN user_agent TEXT NOT NULL DEFAULT ''"),
-        ("ip", "ALTER TABLE sessions ADD COLUMN ip TEXT NOT NULL DEFAULT ''"),
-        ("last_seen_at", "ALTER TABLE sessions ADD COLUMN last_seen_at TEXT"),
+        (
+            "device_name",
+            "ALTER TABLE sessions ADD COLUMN device_name TEXT NOT NULL DEFAULT 'Unknown device'",
+        ),
+        (
+            "user_agent",
+            "ALTER TABLE sessions ADD COLUMN user_agent TEXT NOT NULL DEFAULT ''",
+        ),
+        (
+            "ip",
+            "ALTER TABLE sessions ADD COLUMN ip TEXT NOT NULL DEFAULT ''",
+        ),
+        (
+            "last_seen_at",
+            "ALTER TABLE sessions ADD COLUMN last_seen_at TEXT",
+        ),
     ] {
         if !columns.iter().any(|c| c == name) {
             conn.execute(ddl, []).map_err(db_err)?;
         }
     }
-    conn.execute("UPDATE sessions SET id = lower(hex(randomblob(8))) WHERE id IS NULL OR id = ''", [])
-        .map_err(db_err)?;
-    conn.execute("UPDATE sessions SET last_seen_at = created_at WHERE last_seen_at IS NULL", [])
-        .map_err(db_err)?;
-    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_id ON sessions(id)", [])
-        .map_err(db_err)?;
+    conn.execute(
+        "UPDATE sessions SET id = lower(hex(randomblob(8))) WHERE id IS NULL OR id = ''",
+        [],
+    )
+    .map_err(db_err)?;
+    conn.execute(
+        "UPDATE sessions SET last_seen_at = created_at WHERE last_seen_at IS NULL",
+        [],
+    )
+    .map_err(db_err)?;
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_id ON sessions(id)",
+        [],
+    )
+    .map_err(db_err)?;
 
     let user_cols: Vec<String> = conn
         .prepare("PRAGMA table_info(users)")
@@ -292,8 +313,11 @@ fn migrate_v1_baseline(conn: &Transaction) -> Result<(), ApiError> {
         .collect::<Result<_, _>>()
         .map_err(db_err)?;
     if !user_cols.iter().any(|c| c == "role") {
-        conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'owner'", [])
-            .map_err(db_err)?;
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'owner'",
+            [],
+        )
+        .map_err(db_err)?;
     }
     Ok(())
 }
@@ -323,9 +347,16 @@ fn migrate_v2_mcp_tokens(conn: &Transaction) -> Result<(), ApiError> {
 #[derive(Debug)]
 pub enum OpenError {
     /// The file was written by a newer build. Opening it would risk silent damage.
-    NewerSchema { found: i64, supported: i64 },
+    NewerSchema {
+        found: i64,
+        supported: i64,
+    },
     Sqlite(rusqlite::Error),
-    Migration { version: i64, name: &'static str, message: &'static str },
+    Migration {
+        version: i64,
+        name: &'static str,
+        message: &'static str,
+    },
 }
 
 impl std::fmt::Display for OpenError {
@@ -374,7 +405,11 @@ fn run_migration_list(conn: &mut Connection, migrations: &[Migration]) -> Result
         })?;
         tx.pragma_update(None, "user_version", migration.version)?;
         tx.commit()?;
-        tracing::info!(version = migration.version, name = migration.name, "applied schema migration");
+        tracing::info!(
+            version = migration.version,
+            name = migration.name,
+            "applied schema migration"
+        );
     }
     Ok(())
 }
@@ -521,7 +556,8 @@ pub fn touch_session(conn: &Connection, token_hash: &str, now: &str) -> Result<(
     let Ok(parsed) = DateTime::parse_from_rfc3339(now) else {
         return Ok(());
     };
-    let cutoff = (parsed - chrono::Duration::seconds(60)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let cutoff =
+        (parsed - chrono::Duration::seconds(60)).to_rfc3339_opts(SecondsFormat::Secs, true);
     conn.execute(
         "UPDATE sessions SET last_seen_at = ?1 WHERE token_hash = ?2 AND (last_seen_at IS NULL OR last_seen_at <= ?3)",
         params![now, token_hash, cutoff],
@@ -541,7 +577,11 @@ pub struct SessionRecord {
 }
 
 /// Live sessions for a user, most recently seen first.
-pub fn list_sessions(conn: &Connection, user_id: i64, now: &str) -> Result<Vec<SessionRecord>, ApiError> {
+pub fn list_sessions(
+    conn: &Connection,
+    user_id: i64,
+    now: &str,
+) -> Result<Vec<SessionRecord>, ApiError> {
     let mut stmt = conn
         .prepare(
             "SELECT id, token_hash, device_name, ip, created_at, COALESCE(last_seen_at, created_at)
@@ -567,7 +607,11 @@ pub fn list_sessions(conn: &Connection, user_id: i64, now: &str) -> Result<Vec<S
 }
 
 /// Removes one of the user's sessions by its public id and returns that session's token hash.
-pub fn delete_session_by_id(conn: &Connection, user_id: i64, id: &str) -> Result<Option<String>, ApiError> {
+pub fn delete_session_by_id(
+    conn: &Connection,
+    user_id: i64,
+    id: &str,
+) -> Result<Option<String>, ApiError> {
     let hash: Option<String> = conn
         .query_row(
             "SELECT token_hash FROM sessions WHERE id = ?1 AND user_id = ?2",
@@ -583,7 +627,11 @@ pub fn delete_session_by_id(conn: &Connection, user_id: i64, id: &str) -> Result
     Ok(hash)
 }
 
-pub fn delete_other_sessions(conn: &Connection, user_id: i64, keep_token_hash: &str) -> Result<usize, ApiError> {
+pub fn delete_other_sessions(
+    conn: &Connection,
+    user_id: i64,
+    keep_token_hash: &str,
+) -> Result<usize, ApiError> {
     conn.execute(
         "DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2",
         params![user_id, keep_token_hash],
@@ -681,9 +729,7 @@ fn map_share(row: &rusqlite::Row<'_>) -> rusqlite::Result<ShareRecord> {
 
 pub fn list_shares(conn: &Connection) -> Result<Vec<ShareRecord>, ApiError> {
     let mut stmt = conn
-        .prepare(
-            "SELECT id, name, path, writable, created_at FROM shares ORDER BY id ASC",
-        )
+        .prepare("SELECT id, name, path, writable, created_at FROM shares ORDER BY id ASC")
         .map_err(db_err)?;
     let rows = stmt
         .query_map([], map_share)
@@ -744,23 +790,39 @@ pub fn log_activity(conn: &Connection, actor: &str, action: &str, target: &str, 
 pub fn delete_share(conn: &Connection, id: i64) -> Result<bool, ApiError> {
     // The index rows go with the share, so a later share that reuses this id never inherits them.
     let tx = conn.unchecked_transaction().map_err(db_err)?;
-    tx.execute("DELETE FROM file_fts WHERE rowid IN (SELECT id FROM file_index WHERE share_id = ?1)", params![id])
+    tx.execute(
+        "DELETE FROM file_fts WHERE rowid IN (SELECT id FROM file_index WHERE share_id = ?1)",
+        params![id],
+    )
+    .map_err(db_err)?;
+    tx.execute("DELETE FROM file_index WHERE share_id = ?1", params![id])
         .map_err(db_err)?;
-    tx.execute("DELETE FROM file_index WHERE share_id = ?1", params![id]).map_err(db_err)?;
-    tx.execute("DELETE FROM file_hash WHERE share_id = ?1", params![id]).map_err(db_err)?;
-    tx.execute("DELETE FROM favorites WHERE share_id = ?1", params![id]).map_err(db_err)?;
-    tx.execute("DELETE FROM item_tags WHERE share_id = ?1", params![id]).map_err(db_err)?;
-    tx.execute("DELETE FROM album_items WHERE share_id = ?1", params![id]).map_err(db_err)?;
-    tx.execute("DELETE FROM playlist_items WHERE share_id = ?1", params![id]).map_err(db_err)?;
-    tx.execute("DELETE FROM share_links WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    tx.execute("DELETE FROM file_hash WHERE share_id = ?1", params![id])
+        .map_err(db_err)?;
+    tx.execute("DELETE FROM favorites WHERE share_id = ?1", params![id])
+        .map_err(db_err)?;
+    tx.execute("DELETE FROM item_tags WHERE share_id = ?1", params![id])
+        .map_err(db_err)?;
+    tx.execute("DELETE FROM album_items WHERE share_id = ?1", params![id])
+        .map_err(db_err)?;
+    tx.execute(
+        "DELETE FROM playlist_items WHERE share_id = ?1",
+        params![id],
+    )
+    .map_err(db_err)?;
+    tx.execute("DELETE FROM share_links WHERE share_id = ?1", params![id])
+        .map_err(db_err)?;
     // An agent token must not keep a deleted share on its list: a later share can reuse the id.
     tx.execute(
         "UPDATE mcp_tokens SET share_ids = (SELECT coalesce(json_group_array(value), '[]') FROM json_each(share_ids) WHERE value != ?1)",
         params![id],
     )
     .map_err(db_err)?;
-    tx.execute("DELETE FROM file_versions WHERE share_id = ?1", params![id]).map_err(db_err)?;
-    let n = tx.execute("DELETE FROM shares WHERE id = ?1", params![id]).map_err(db_err)?;
+    tx.execute("DELETE FROM file_versions WHERE share_id = ?1", params![id])
+        .map_err(db_err)?;
+    let n = tx
+        .execute("DELETE FROM shares WHERE id = ?1", params![id])
+        .map_err(db_err)?;
     tx.commit().map_err(db_err)?;
     Ok(n > 0)
 }
@@ -779,12 +841,24 @@ pub struct IndexEntry {
 }
 
 /// Stored rows of one share: path -> (id, size, modified_at).
-pub fn index_rows(conn: &Connection, share_id: i64) -> Result<HashMap<String, (i64, u64, String)>, ApiError> {
+pub fn index_rows(
+    conn: &Connection,
+    share_id: i64,
+) -> Result<HashMap<String, (i64, u64, String)>, ApiError> {
     let mut stmt = conn
         .prepare("SELECT path, id, size, modified_at FROM file_index WHERE share_id = ?1")
         .map_err(db_err)?;
     let rows = stmt
-        .query_map(params![share_id], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, i64>(1)?, r.get::<_, i64>(2)? as u64, r.get::<_, String>(3)?))))
+        .query_map(params![share_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                (
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)? as u64,
+                    r.get::<_, String>(3)?,
+                ),
+            ))
+        })
         .map_err(db_err)?
         .collect::<Result<HashMap<_, _>, _>>()
         .map_err(db_err)?;
@@ -792,7 +866,12 @@ pub fn index_rows(conn: &Connection, share_id: i64) -> Result<HashMap<String, (i
 }
 
 /// Inserts or updates `upserts` and removes the rows `deletes` (and their text) in one transaction.
-pub fn index_apply(conn: &mut Connection, share_id: i64, upserts: &[IndexEntry], deletes: &[i64]) -> Result<(), ApiError> {
+pub fn index_apply(
+    conn: &mut Connection,
+    share_id: i64,
+    upserts: &[IndexEntry],
+    deletes: &[i64],
+) -> Result<(), ApiError> {
     let tx = conn.transaction().map_err(db_err)?;
     for entry in upserts {
         tx.execute(
@@ -801,13 +880,27 @@ pub fn index_apply(conn: &mut Connection, share_id: i64, upserts: &[IndexEntry],
              ON CONFLICT(share_id, path) DO UPDATE SET
                name = excluded.name, parent = excluded.parent, is_dir = excluded.is_dir,
                size = excluded.size, modified_at = excluded.modified_at, kind = excluded.kind",
-            params![share_id, entry.path, entry.name, entry.parent, entry.is_dir as i64, entry.size as i64, entry.modified_at, entry.kind],
+            params![
+                share_id,
+                entry.path,
+                entry.name,
+                entry.parent,
+                entry.is_dir as i64,
+                entry.size as i64,
+                entry.modified_at,
+                entry.kind
+            ],
         )
         .map_err(db_err)?;
         let id: i64 = tx
-            .query_row("SELECT id FROM file_index WHERE share_id = ?1 AND path = ?2", params![share_id, entry.path], |r| r.get(0))
+            .query_row(
+                "SELECT id FROM file_index WHERE share_id = ?1 AND path = ?2",
+                params![share_id, entry.path],
+                |r| r.get(0),
+            )
             .map_err(db_err)?;
-        tx.execute("DELETE FROM file_fts WHERE rowid = ?1", params![id]).map_err(db_err)?;
+        tx.execute("DELETE FROM file_fts WHERE rowid = ?1", params![id])
+            .map_err(db_err)?;
         tx.execute(
             "INSERT INTO file_fts (rowid, name, body) VALUES (?1, ?2, ?3)",
             params![id, entry.name, entry.body.as_deref().unwrap_or("")],
@@ -815,8 +908,10 @@ pub fn index_apply(conn: &mut Connection, share_id: i64, upserts: &[IndexEntry],
         .map_err(db_err)?;
     }
     for id in deletes {
-        tx.execute("DELETE FROM file_fts WHERE rowid = ?1", params![id]).map_err(db_err)?;
-        tx.execute("DELETE FROM file_index WHERE id = ?1", params![id]).map_err(db_err)?;
+        tx.execute("DELETE FROM file_fts WHERE rowid = ?1", params![id])
+            .map_err(db_err)?;
+        tx.execute("DELETE FROM file_index WHERE id = ?1", params![id])
+            .map_err(db_err)?;
     }
     tx.commit().map_err(db_err)
 }
@@ -829,12 +924,18 @@ pub fn index_drop_missing_shares(conn: &mut Connection) -> Result<(), ApiError> 
         [],
     )
     .map_err(db_err)?;
-    tx.execute("DELETE FROM file_index WHERE share_id NOT IN (SELECT id FROM shares)", []).map_err(db_err)?;
+    tx.execute(
+        "DELETE FROM file_index WHERE share_id NOT IN (SELECT id FROM shares)",
+        [],
+    )
+    .map_err(db_err)?;
     tx.commit().map_err(db_err)
 }
 
 pub fn index_count(conn: &Connection) -> Result<u64, ApiError> {
-    let n: i64 = conn.query_row("SELECT count(*) FROM file_index", [], |r| r.get(0)).map_err(db_err)?;
+    let n: i64 = conn
+        .query_row("SELECT count(*) FROM file_index", [], |r| r.get(0))
+        .map_err(db_err)?;
     Ok(n as u64)
 }
 
@@ -866,7 +967,11 @@ pub fn hash_upsert(conn: &mut Connection, rows: &[HashRow]) -> Result<(), ApiErr
 pub fn hash_delete(conn: &mut Connection, keys: &[(i64, String)]) -> Result<(), ApiError> {
     let tx = conn.transaction().map_err(db_err)?;
     for (share_id, path) in keys {
-        tx.execute("DELETE FROM file_hash WHERE share_id = ?1 AND path = ?2", params![share_id, path]).map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM file_hash WHERE share_id = ?1 AND path = ?2",
+            params![share_id, path],
+        )
+        .map_err(db_err)?;
     }
     tx.commit().map_err(db_err)
 }
@@ -895,11 +1000,7 @@ pub fn backup_settings(conn: &Connection) -> Result<(Option<i64>, Option<String>
     let share = get_setting(conn, "backup_share_id")?;
     let folder = get_setting(conn, "backup_folder")?;
     let share_id = match share {
-        Some(value) => Some(
-            value
-                .parse::<i64>()
-                .map_err(|_| ApiError::internal())?,
-        ),
+        Some(value) => Some(value.parse::<i64>().map_err(|_| ApiError::internal())?),
         None => None,
     };
     Ok((share_id, folder))
@@ -1081,7 +1182,15 @@ pub fn insert_trash(conn: &Connection, item: &TrashRecord) -> Result<(), ApiErro
     conn.execute(
         "INSERT INTO trash_items (id, share_id, original_path, name, is_dir, size, deleted_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![item.id, item.share_id, item.original_path, item.name, item.is_dir as i64, item.size, item.deleted_at],
+        params![
+            item.id,
+            item.share_id,
+            item.original_path,
+            item.name,
+            item.is_dir as i64,
+            item.size,
+            item.deleted_at
+        ],
     )
     .map_err(db_err)?;
     Ok(())
@@ -1100,7 +1209,9 @@ pub fn get_trash(conn: &Connection, id: &str) -> Result<Option<TrashRecord>, Api
 /// Newest first.
 pub fn list_trash(conn: &Connection) -> Result<Vec<TrashRecord>, ApiError> {
     let mut stmt = conn
-        .prepare(&format!("SELECT {TRASH_COLUMNS} FROM trash_items ORDER BY deleted_at DESC, id"))
+        .prepare(&format!(
+            "SELECT {TRASH_COLUMNS} FROM trash_items ORDER BY deleted_at DESC, id"
+        ))
         .map_err(db_err)?;
     let rows = stmt
         .query_map([], trash_row)
@@ -1120,7 +1231,9 @@ pub fn delete_trash(conn: &Connection, id: &str) -> Result<bool, ApiError> {
 /// Items deleted at or before `cutoff` (an RFC 3339 UTC string).
 pub fn list_trash_before(conn: &Connection, cutoff: &str) -> Result<Vec<TrashRecord>, ApiError> {
     let mut stmt = conn
-        .prepare(&format!("SELECT {TRASH_COLUMNS} FROM trash_items WHERE deleted_at <= ?1 ORDER BY deleted_at"))
+        .prepare(&format!(
+            "SELECT {TRASH_COLUMNS} FROM trash_items WHERE deleted_at <= ?1 ORDER BY deleted_at"
+        ))
         .map_err(db_err)?;
     let rows = stmt
         .query_map(params![cutoff], trash_row)
@@ -1189,7 +1302,12 @@ mod tests {
     }
 
     fn last_seen(conn: &Connection, hash: &str) -> String {
-        conn.query_row("SELECT last_seen_at FROM sessions WHERE token_hash = ?1", [hash], |r| r.get(0)).unwrap()
+        conn.query_row(
+            "SELECT last_seen_at FROM sessions WHERE token_hash = ?1",
+            [hash],
+            |r| r.get(0),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -1197,11 +1315,27 @@ mod tests {
         let (_dir, path) = temp_db();
         let conn = open(&path).unwrap();
         insert_user(&conn, "ada", "x", "2026-01-01T00:00:00Z").unwrap();
-        let meta = SessionMeta { device_name: "Pixel 8", user_agent: "ua", ip: "10.0.0.2" };
-        insert_session(&conn, "h1", 1, "2026-01-01T00:00:00Z", "2099-01-01T00:00:00Z", &meta).unwrap();
+        let meta = SessionMeta {
+            device_name: "Pixel 8",
+            user_agent: "ua",
+            ip: "10.0.0.2",
+        };
+        insert_session(
+            &conn,
+            "h1",
+            1,
+            "2026-01-01T00:00:00Z",
+            "2099-01-01T00:00:00Z",
+            &meta,
+        )
+        .unwrap();
         assert_eq!(last_seen(&conn, "h1"), "2026-01-01T00:00:00Z");
         touch_session(&conn, "h1", "2026-01-01T00:00:10Z").unwrap();
-        assert_eq!(last_seen(&conn, "h1"), "2026-01-01T00:00:00Z", "10 seconds later must not write");
+        assert_eq!(
+            last_seen(&conn, "h1"),
+            "2026-01-01T00:00:00Z",
+            "10 seconds later must not write"
+        );
         touch_session(&conn, "h1", "2026-01-01T00:01:01Z").unwrap();
         assert_eq!(last_seen(&conn, "h1"), "2026-01-01T00:01:01Z");
     }
@@ -1211,15 +1345,32 @@ mod tests {
         let (_dir, path) = temp_db();
         let conn = open(&path).unwrap();
         insert_user(&conn, "ada", "x", "2026-01-01T00:00:00Z").unwrap();
-        let meta = SessionMeta { device_name: "Pixel 8", user_agent: "agent", ip: "10.0.0.2" };
-        insert_session(&conn, "h1", 1, "2026-01-01T00:00:00Z", "2099-01-01T00:00:00Z", &meta).unwrap();
+        let meta = SessionMeta {
+            device_name: "Pixel 8",
+            user_agent: "agent",
+            ip: "10.0.0.2",
+        };
+        insert_session(
+            &conn,
+            "h1",
+            1,
+            "2026-01-01T00:00:00Z",
+            "2099-01-01T00:00:00Z",
+            &meta,
+        )
+        .unwrap();
         let (id, name, ua, ip): (String, String, String, String) = conn
-            .query_row("SELECT id, device_name, user_agent, ip FROM sessions WHERE token_hash = 'h1'", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-            })
+            .query_row(
+                "SELECT id, device_name, user_agent, ip FROM sessions WHERE token_hash = 'h1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
             .unwrap();
         assert_eq!(id.len(), 16);
-        assert_eq!((name.as_str(), ua.as_str(), ip.as_str()), ("Pixel 8", "agent", "10.0.0.2"));
+        assert_eq!(
+            (name.as_str(), ua.as_str(), ip.as_str()),
+            ("Pixel 8", "agent", "10.0.0.2")
+        );
     }
 
     #[test]
@@ -1227,14 +1378,50 @@ mod tests {
         let (_dir, path) = temp_db();
         let conn = open(&path).unwrap();
         insert_user(&conn, "ada", "x", "2026-01-01T00:00:00Z").unwrap();
-        let meta = |n: &'static str| SessionMeta { device_name: n, user_agent: "", ip: "" };
-        insert_session(&conn, "old", 1, "2026-01-01T00:00:00Z", "2099-01-01T00:00:00Z", &meta("old")).unwrap();
-        insert_session(&conn, "new", 1, "2026-01-02T00:00:00Z", "2099-01-01T00:00:00Z", &meta("new")).unwrap();
-        insert_session(&conn, "gone", 1, "2026-01-03T00:00:00Z", "2026-02-01T00:00:00Z", &meta("gone")).unwrap();
-        conn.execute("UPDATE sessions SET last_seen_at = '2026-03-01T00:00:00Z' WHERE token_hash = 'old'", []).unwrap();
+        let meta = |n: &'static str| SessionMeta {
+            device_name: n,
+            user_agent: "",
+            ip: "",
+        };
+        insert_session(
+            &conn,
+            "old",
+            1,
+            "2026-01-01T00:00:00Z",
+            "2099-01-01T00:00:00Z",
+            &meta("old"),
+        )
+        .unwrap();
+        insert_session(
+            &conn,
+            "new",
+            1,
+            "2026-01-02T00:00:00Z",
+            "2099-01-01T00:00:00Z",
+            &meta("new"),
+        )
+        .unwrap();
+        insert_session(
+            &conn,
+            "gone",
+            1,
+            "2026-01-03T00:00:00Z",
+            "2026-02-01T00:00:00Z",
+            &meta("gone"),
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE sessions SET last_seen_at = '2026-03-01T00:00:00Z' WHERE token_hash = 'old'",
+            [],
+        )
+        .unwrap();
         let rows = list_sessions(&conn, 1, "2026-06-01T00:00:00Z").unwrap();
         let names: Vec<_> = rows.iter().map(|r| r.device_name.as_str()).collect();
-        assert_eq!(names, ["old", "new"], "most recently seen first, expired omitted");
+        assert_eq!(
+            names,
+            ["old", "new"],
+            "most recently seen first, expired omitted"
+        );
     }
 
     #[test]
@@ -1266,7 +1453,9 @@ mod tests {
         assert_eq!(index_count(&conn).unwrap(), 1);
         assert!(delete_share(&conn, id).unwrap());
         assert_eq!(index_count(&conn).unwrap(), 0);
-        let fts: i64 = conn.query_row("SELECT count(*) FROM file_fts", [], |r| r.get(0)).unwrap();
+        let fts: i64 = conn
+            .query_row("SELECT count(*) FROM file_fts", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(fts, 0);
     }
 
@@ -1277,11 +1466,23 @@ mod tests {
         let id = insert_share(&conn, "Media", "/x", true, "2026-01-01T00:00:00Z").unwrap();
         hash_upsert(
             &mut conn,
-            &[HashRow { share_id: id, path: "a.bin".into(), size: 2048, modified_at: "2026-01-01T00:00:00Z".into(), partial: Some("p".into()), full: Some("f".into()) }],
+            &[HashRow {
+                share_id: id,
+                path: "a.bin".into(),
+                size: 2048,
+                modified_at: "2026-01-01T00:00:00Z".into(),
+                partial: Some("p".into()),
+                full: Some("f".into()),
+            }],
         )
         .unwrap();
         assert!(delete_share(&conn, id).unwrap());
-        let rows: i64 = conn.query_row("SELECT count(*) FROM file_hash", [], |r| r.get(0)).unwrap();
-        assert_eq!(rows, 0, "a later share that reuses this id must not inherit cached hashes");
+        let rows: i64 = conn
+            .query_row("SELECT count(*) FROM file_hash", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            rows, 0,
+            "a later share that reuses this id must not inherit cached hashes"
+        );
     }
 }

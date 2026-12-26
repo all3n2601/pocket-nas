@@ -45,7 +45,9 @@ const PARTIAL_SUFFIX: &str = ".partial";
 static ACTIVE: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
 
 fn active() -> std::sync::MutexGuard<'static, BTreeMap<String, usize>> {
-    ACTIVE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    ACTIVE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Marks an upload as in use until dropped. Hold it for the whole request.
@@ -101,13 +103,18 @@ pub struct SweepReport {
 
 /// `<uploads dir>/<id>.partial` for a well-formed id, else `None`.
 fn partial_path(uploads_dir: &Path, id: &str) -> Option<PathBuf> {
-    super::parse_upload_id(id).ok().filter(|clean| clean == id).map(|clean| uploads_dir.join(format!("{clean}{PARTIAL_SUFFIX}")))
+    super::parse_upload_id(id)
+        .ok()
+        .filter(|clean| clean == id)
+        .map(|clean| uploads_dir.join(format!("{clean}{PARTIAL_SUFFIX}")))
 }
 
 /// Modification time of a regular file, not following symlinks. `None` for anything else.
 fn regular_file_mtime(path: &Path) -> Option<Result<DateTime<Utc>, ()>> {
     match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_file() => Some(meta.modified().map(DateTime::<Utc>::from).map_err(|_| ())),
+        Ok(meta) if meta.file_type().is_file() => {
+            Some(meta.modified().map(DateTime::<Utc>::from).map_err(|_| ()))
+        }
         Ok(_) => Some(Err(())),
         Err(_) => None,
     }
@@ -121,11 +128,18 @@ fn remove_regular_file(path: &Path) -> bool {
 }
 
 fn parse_time(text: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(text).ok().map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 /// One pass. `now` and `ttl` are parameters so tests can move the clock.
-pub fn sweep(conn: &Connection, uploads_dir: &Path, now: DateTime<Utc>, ttl: chrono::Duration) -> Result<SweepReport, ApiError> {
+pub fn sweep(
+    conn: &Connection,
+    uploads_dir: &Path,
+    now: DateTime<Utc>,
+    ttl: chrono::Duration,
+) -> Result<SweepReport, ApiError> {
     let grace = chrono::Duration::seconds(ORPHAN_GRACE_SECS);
     let mut report = SweepReport::default();
 
@@ -164,7 +178,8 @@ pub fn sweep(conn: &Connection, uploads_dir: &Path, now: DateTime<Utc>, ttl: chr
         if guard.contains_key(id) {
             continue;
         }
-        conn.execute("DELETE FROM uploads WHERE id = ?1", [id]).map_err(db_err)?;
+        conn.execute("DELETE FROM uploads WHERE id = ?1", [id])
+            .map_err(db_err)?;
         if let Some(path) = &path {
             remove_regular_file(path);
         }
@@ -190,8 +205,12 @@ pub fn sweep(conn: &Connection, uploads_dir: &Path, now: DateTime<Utc>, ttl: chr
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        let Some(id) = name.strip_suffix(PARTIAL_SUFFIX) else { continue };
-        let Some(path) = partial_path(uploads_dir, id) else { continue };
+        let Some(id) = name.strip_suffix(PARTIAL_SUFFIX) else {
+            continue;
+        };
+        let Some(path) = partial_path(uploads_dir, id) else {
+            continue;
+        };
         if known.contains(id) {
             continue;
         }
@@ -199,7 +218,9 @@ pub fn sweep(conn: &Connection, uploads_dir: &Path, now: DateTime<Utc>, ttl: chr
         if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
             continue;
         }
-        let Some(Ok(modified)) = regular_file_mtime(&path) else { continue };
+        let Some(Ok(modified)) = regular_file_mtime(&path) else {
+            continue;
+        };
         if now - modified < grace {
             continue;
         }
@@ -209,7 +230,9 @@ pub fn sweep(conn: &Connection, uploads_dir: &Path, now: DateTime<Utc>, ttl: chr
         }
         // A row may have appeared since the list was read: only delete if still unknown.
         let has_row: bool = conn
-            .query_row("SELECT count(*) FROM uploads WHERE id = ?1", [id], |r| r.get::<_, i64>(0))
+            .query_row("SELECT count(*) FROM uploads WHERE id = ?1", [id], |r| {
+                r.get::<_, i64>(0)
+            })
             .map_err(db_err)?
             > 0;
         if !has_row && remove_regular_file(&path) {
@@ -262,7 +285,11 @@ mod tests {
         let uploads = dir.path().join("uploads");
         fs::create_dir_all(&uploads).unwrap();
         let conn = db::open(dir.path().join("hearth.db")).unwrap();
-        Fixture { _dir: dir, uploads, conn }
+        Fixture {
+            _dir: dir,
+            uploads,
+            conn,
+        }
     }
 
     fn id(n: u8) -> String {
@@ -293,7 +320,9 @@ mod tests {
     }
 
     fn rows(f: &Fixture) -> i64 {
-        f.conn.query_row("SELECT count(*) FROM uploads", [], |r| r.get(0)).unwrap()
+        f.conn
+            .query_row("SELECT count(*) FROM uploads", [], |r| r.get(0))
+            .unwrap()
     }
 
     fn ttl() -> chrono::Duration {
@@ -307,13 +336,25 @@ mod tests {
         let old = add(&f, &id(1), now - chrono::Duration::hours(30));
         // The file's own mtime is "now" in real time, so move the clock to test expiry.
         let fresh = add(&f, &id(2), now);
-        let report = sweep(&f.conn, &f.uploads, now + chrono::Duration::hours(25), ttl()).unwrap();
+        let report = sweep(
+            &f.conn,
+            &f.uploads,
+            now + chrono::Duration::hours(25),
+            ttl(),
+        )
+        .unwrap();
         assert_eq!(report.expired, 2, "both are older than 24h at that clock");
         assert!(!old.exists() && !fresh.exists());
         assert_eq!(rows(&f), 0);
 
         let fresh = add(&f, &id(3), now);
-        let report = sweep(&f.conn, &f.uploads, now + chrono::Duration::hours(23), ttl()).unwrap();
+        let report = sweep(
+            &f.conn,
+            &f.uploads,
+            now + chrono::Duration::hours(23),
+            ttl(),
+        )
+        .unwrap();
         assert_eq!(report, SweepReport::default());
         assert!(fresh.exists());
         assert_eq!(rows(&f), 1);
@@ -358,15 +399,37 @@ mod tests {
         let orphan_file = f.uploads.join(format!("{}.partial", id(7)));
         fs::write(&orphan_file, b"x").unwrap();
         // A row whose file is missing.
-        add_row(&f, &id(8), now, &f.uploads.join(format!("{}.partial", id(8))));
+        add_row(
+            &f,
+            &id(8),
+            now,
+            &f.uploads.join(format!("{}.partial", id(8))),
+        );
 
-        let report = sweep(&f.conn, &f.uploads, now + chrono::Duration::minutes(5), ttl()).unwrap();
-        assert_eq!(report, SweepReport::default(), "brand-new orphans may be a request in flight");
+        let report = sweep(
+            &f.conn,
+            &f.uploads,
+            now + chrono::Duration::minutes(5),
+            ttl(),
+        )
+        .unwrap();
+        assert_eq!(
+            report,
+            SweepReport::default(),
+            "brand-new orphans may be a request in flight"
+        );
         assert!(orphan_file.exists());
         assert_eq!(rows(&f), 1);
 
         let report = sweep(&f.conn, &f.uploads, now + chrono::Duration::hours(2), ttl()).unwrap();
-        assert_eq!(report, SweepReport { expired: 0, orphan_files: 1, orphan_rows: 1 });
+        assert_eq!(
+            report,
+            SweepReport {
+                expired: 0,
+                orphan_files: 1,
+                orphan_rows: 1
+            }
+        );
         assert!(!orphan_file.exists());
         assert_eq!(rows(&f), 0);
     }
@@ -395,7 +458,10 @@ mod tests {
         for path in &keep {
             assert!(path.exists(), "{} must survive", path.display());
         }
-        assert!(f.uploads.join(format!("{}.partial", id(2))).is_dir(), "a folder with that name is not ours");
+        assert!(
+            f.uploads.join(format!("{}.partial", id(2))).is_dir(),
+            "a folder with that name is not ours"
+        );
     }
 
     #[test]
@@ -429,7 +495,10 @@ mod tests {
 
         sweep(&f.conn, &f.uploads, now + chrono::Duration::days(10), ttl()).unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"important");
-        assert!(fs::symlink_metadata(f.uploads.join(format!("{}.partial", id(1)))).is_ok(), "symlinks are left alone");
+        assert!(
+            fs::symlink_metadata(f.uploads.join(format!("{}.partial", id(1)))).is_ok(),
+            "symlinks are left alone"
+        );
     }
 
     #[test]

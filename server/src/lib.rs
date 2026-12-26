@@ -33,8 +33,8 @@ mod search;
 mod sessions;
 mod sharing;
 mod thumbs;
-mod trash;
 mod transcode;
+mod trash;
 pub mod tray;
 mod tunnel;
 mod uploads;
@@ -123,7 +123,10 @@ fn router_for(state: AppState) -> Router {
         // Agent access (MCP): `/mcp` and its admin API. See mcp.rs.
         .merge(mcp::router())
         .fallback(web::fallback)
-        .layer(axum::middleware::from_fn_with_state(state.clone(), index::touch_after_change))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            index::touch_after_change,
+        ))
         .layer(axum::middleware::from_fn(hardening::guard))
         .with_state(state)
 }
@@ -229,7 +232,10 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/me", get(auth::me))
         .route("/api/v1/sessions", get(sessions::list))
         .route("/api/v1/sessions/{id}", delete(sessions::revoke))
-        .route("/api/v1/sessions/revoke-others", post(sessions::revoke_others))
+        .route(
+            "/api/v1/sessions/revoke-others",
+            post(sessions::revoke_others),
+        )
         .route("/api/v1/backup/devices", get(sessions::backup_devices))
         .route("/api/v1/trash", get(trash::list).delete(trash::empty))
         .route("/api/v1/trash/{id}", delete(trash::delete_one))
@@ -239,27 +245,60 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/housekeeping/space", get(housekeeping::space))
         .route("/api/v1/housekeeping/clean", post(housekeeping::clean))
         .route("/api/v1/housekeeping/duplicates", get(dupes::report))
-        .route("/api/v1/housekeeping/duplicates/scan", post(dupes::start_scan))
-        .route("/api/v1/favorites", get(organize::list_favorites).post(organize::add_favorite).delete(organize::remove_favorite))
-        .route("/api/v1/tags", get(organize::list_tags).post(organize::create_tag))
-        .route("/api/v1/tags/{id}", patch(organize::patch_tag).delete(organize::delete_tag))
-        .route("/api/v1/tags/{id}/items", get(organize::list_tag_items).post(organize::tag_item).delete(organize::untag_item))
+        .route(
+            "/api/v1/housekeeping/duplicates/scan",
+            post(dupes::start_scan),
+        )
+        .route(
+            "/api/v1/favorites",
+            get(organize::list_favorites)
+                .post(organize::add_favorite)
+                .delete(organize::remove_favorite),
+        )
+        .route(
+            "/api/v1/tags",
+            get(organize::list_tags).post(organize::create_tag),
+        )
+        .route(
+            "/api/v1/tags/{id}",
+            patch(organize::patch_tag).delete(organize::delete_tag),
+        )
+        .route(
+            "/api/v1/tags/{id}/items",
+            get(organize::list_tag_items)
+                .post(organize::tag_item)
+                .delete(organize::untag_item),
+        )
         .route("/api/v1/organize/folder", get(organize::folder_meta))
         .route("/api/v1/search", get(search::search))
         .route("/api/v1/index/status", get(search::index_status))
         .route("/api/v1/index/rescan", post(search::rescan))
         .route("/api/v1/disks", get(disks::list))
-        .route("/api/v1/sample", get(sample::status).post(sample::install).delete(sample::remove))
-        .route("/api/v1/shares", get(files::list_shares).post(files::create_share))
+        .route(
+            "/api/v1/sample",
+            get(sample::status)
+                .post(sample::install)
+                .delete(sample::remove),
+        )
+        .route(
+            "/api/v1/shares",
+            get(files::list_shares).post(files::create_share),
+        )
         .route(
             "/api/v1/shares/{id}",
             patch(files::patch_share).delete(files::delete_share),
         )
-        .route("/api/v1/shares/{id}/files", get(files::list_files).delete(files::delete_files))
+        .route(
+            "/api/v1/shares/{id}/files",
+            get(files::list_files).delete(files::delete_files),
+        )
         .route("/api/v1/shares/{id}/download", get(files::download))
         .route("/api/v1/shares/{id}/stream", get(transcode::stream))
         .route("/api/v1/shares/{id}/thumb", get(thumbs::get))
-        .route("/api/v1/shares/{id}/convert-status", get(transcode::convert_status))
+        .route(
+            "/api/v1/shares/{id}/convert-status",
+            get(transcode::convert_status),
+        )
         .route(
             "/api/v1/shares/{id}/convert",
             post(transcode::convert_start).delete(transcode::convert_cancel),
@@ -275,34 +314,73 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/shares/{id}/bulk-delete", post(bulk::bulk_delete))
         .route("/api/v1/shares/{id}/move", post(bulk::bulk_move))
         .route("/api/v1/shares/{id}/copy", post(bulk::bulk_copy))
-        .route("/api/v1/shares/{id}/zip", get(bulk::zip_get).post(bulk::zip_post))
+        .route(
+            "/api/v1/shares/{id}/zip",
+            get(bulk::zip_get).post(bulk::zip_post),
+        )
         .route("/healthz", get(connect::healthz))
         .route("/api/v1/system/connect", get(connect::info))
         .route("/api/v1/system/browse", get(connect::browse))
         .route("/api/v1/system/info", get(connect::system_info))
         .route("/api/v1/system/health", get(protect::health))
-        .route("/api/v1/versions", get(protect::list_versions).post(protect::create_version))
-        .route("/api/v1/versions/{id}/restore", post(protect::restore_version))
-        .route("/api/v1/albums", get(media::list_albums).post(media::create_album))
+        .route(
+            "/api/v1/versions",
+            get(protect::list_versions).post(protect::create_version),
+        )
+        .route(
+            "/api/v1/versions/{id}/restore",
+            post(protect::restore_version),
+        )
+        .route(
+            "/api/v1/albums",
+            get(media::list_albums).post(media::create_album),
+        )
         .route("/api/v1/albums/{id}", delete(media::delete_album))
-        .route("/api/v1/albums/{id}/items", get(media::album_items).post(media::add_album_item))
-        .route("/api/v1/playlists", get(media::list_playlists).post(media::create_playlist))
+        .route(
+            "/api/v1/albums/{id}/items",
+            get(media::album_items).post(media::add_album_item),
+        )
+        .route(
+            "/api/v1/playlists",
+            get(media::list_playlists).post(media::create_playlist),
+        )
         .route("/api/v1/playlists/{id}", delete(media::delete_playlist))
-        .route("/api/v1/playlists/{id}/items", get(media::playlist_items).post(media::add_playlist_item))
+        .route(
+            "/api/v1/playlists/{id}/items",
+            get(media::playlist_items).post(media::add_playlist_item),
+        )
         .route("/api/v1/preview/text", get(media::preview_text))
-        .route("/api/v1/share-links", get(sharing::list_links).post(sharing::create_link))
+        .route(
+            "/api/v1/share-links",
+            get(sharing::list_links).post(sharing::create_link),
+        )
         .route("/api/v1/share-links/{token}", delete(sharing::delete_link))
-        .route("/api/v1/public/links/{token}", get(sharing::public_link_meta))
-        .route("/api/v1/public/links/{token}/download", get(sharing::public_link_download))
+        .route(
+            "/api/v1/public/links/{token}",
+            get(sharing::public_link_meta),
+        )
+        .route(
+            "/api/v1/public/links/{token}/download",
+            get(sharing::public_link_download),
+        )
         .route("/api/v1/activity", get(sharing::list_activity))
-        .route("/api/v1/users", get(sharing::list_users).post(sharing::create_user))
+        .route(
+            "/api/v1/users",
+            get(sharing::list_users).post(sharing::create_user),
+        )
         .route("/api/v1/users/{id}", delete(sharing::delete_user))
-        .route("/api/v1/ai/settings", get(ai::get_settings).put(ai::put_settings))
+        .route(
+            "/api/v1/ai/settings",
+            get(ai::get_settings).put(ai::put_settings),
+        )
         .route("/api/v1/ai/chat", post(ai::chat))
         .route("/api/v1/ai/batches/apply", post(ai::apply_batch))
         .route("/api/v1/ai/batches/{id}/undo", post(ai::undo_batch))
         .route("/api/v1/uploads", post(uploads::create_upload))
-        .route("/api/v1/uploads/{id}/complete", post(uploads::complete_upload))
+        .route(
+            "/api/v1/uploads/{id}/complete",
+            post(uploads::complete_upload),
+        )
         .route(
             "/api/v1/settings/backup",
             get(backup::get_settings).put(backup::put_settings),
@@ -315,7 +393,10 @@ fn json_router() -> Router<AppState> {
 fn upload_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/shares/{id}/upload", post(files::upload))
-        .route("/api/v1/public/links/{token}/upload", post(sharing::public_link_upload))
+        .route(
+            "/api/v1/public/links/{token}/upload",
+            post(sharing::public_link_upload),
+        )
         // A chunk is at most CHUNK_LIMIT: refuse more while reading, not after buffering 512 MB.
         .route(
             "/api/v1/uploads/{id}",

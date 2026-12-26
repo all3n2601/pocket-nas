@@ -60,7 +60,11 @@ impl Tray {
         match self.0 {}
     }
 
-    pub fn run(self, _quit: tokio::sync::oneshot::Sender<()>, _server: std::thread::JoinHandle<()>) -> ! {
+    pub fn run(
+        self,
+        _quit: tokio::sync::oneshot::Sender<()>,
+        _server: std::thread::JoinHandle<()>,
+    ) -> ! {
         match self.0 {}
     }
 }
@@ -153,7 +157,10 @@ pub fn local_url(port: u16) -> String {
 
 /// The menu's first line, from an address such as `http://192.168.1.20:8787`.
 pub fn status_text(url: &str) -> String {
-    let address = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://")).unwrap_or(url);
+    let address = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+        .unwrap_or(url);
     format!("Running on {address}")
 }
 
@@ -179,9 +186,14 @@ fn pick_shown_url(port: u16, loopback_only: bool, lan: impl FnOnce() -> String) 
 /// The bind address set by the environment, if any. Written into the sign-in entry so the server
 /// starts on the same address.
 pub fn explicit_bind() -> Option<String> {
-    ["POCKET_NAS_BIND", "HEARTH_BIND", "NAS_BIND"].into_iter().find_map(|key| {
-        std::env::var(key).ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
-    })
+    ["POCKET_NAS_BIND", "HEARTH_BIND", "NAS_BIND"]
+        .into_iter()
+        .find_map(|key| {
+            std::env::var(key)
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        })
 }
 
 /// The page of a server that is already running, for a second launch to open.
@@ -198,7 +210,10 @@ pub fn open_url(url: &str) -> std::io::Result<()> {
     #[cfg(not(all(feature = "tray", any(windows, target_os = "macos"))))]
     {
         let _ = url;
-        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no tray support in this build"))
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "no tray support in this build",
+        ))
     }
 }
 
@@ -226,7 +241,10 @@ pub const LAUNCH_AGENT_LABEL: &str = "com.pocketnas.server";
 
 /// Flags to start the server with at sign-in, so it finds the same data and port as now.
 pub fn autostart_args(data_dir: &Path, bind: Option<&str>) -> Vec<String> {
-    let mut args = vec!["--data-dir".to_string(), data_dir.to_string_lossy().into_owned()];
+    let mut args = vec![
+        "--data-dir".to_string(),
+        data_dir.to_string_lossy().into_owned(),
+    ];
     if let Some(bind) = bind {
         args.push("--bind".to_string());
         args.push(bind.to_string());
@@ -242,7 +260,11 @@ fn checked_text<'a>(value: &'a str, what: &str) -> Result<&'a str, String> {
 }
 
 fn path_text<'a>(path: &'a Path, what: &str) -> Result<&'a str, String> {
-    checked_text(path.to_str().ok_or_else(|| format!("{what} is not valid UTF-8"))?, what)
+    checked_text(
+        path.to_str()
+            .ok_or_else(|| format!("{what} is not valid UTF-8"))?,
+        what,
+    )
 }
 
 /// One argument of a Windows command line, quoted so `CommandLineToArgvW` reads it back unchanged.
@@ -289,7 +311,10 @@ pub fn launch_agent_plist(exe: &Path, args: &[String], log: &Path) -> Result<Str
     for arg in args {
         program.push(xml_escape(checked_text(arg, "argument")?));
     }
-    let program_items: String = program.iter().map(|item| format!("    <string>{item}</string>\n")).collect();
+    let program_items: String = program
+        .iter()
+        .map(|item| format!("    <string>{item}</string>\n"))
+        .collect();
     let log = xml_escape(path_text(log, "log path")?);
     let head = [
         r#"<?xml version="1.0" encoding="UTF-8"?>"#,
@@ -322,7 +347,9 @@ pub fn launch_agent_plist(exe: &Path, args: &[String], log: &Path) -> Result<Str
 
 /// `~/Library/LaunchAgents/com.pocketnas.server.plist`
 pub fn launch_agent_path(home: &Path) -> PathBuf {
-    home.join("Library").join("LaunchAgents").join(format!("{LAUNCH_AGENT_LABEL}.plist"))
+    home.join("Library")
+        .join("LaunchAgents")
+        .join(format!("{LAUNCH_AGENT_LABEL}.plist"))
 }
 
 #[cfg(test)]
@@ -336,8 +363,19 @@ mod tests {
     #[test]
     fn parses_flags() {
         assert_eq!(parse_args(args(&[])), CliOptions::default());
-        assert_eq!(parse_args(args(&["--no-tray"])), CliOptions { no_tray: true, ..Default::default() });
-        let all = parse_args(args(&["--data-dir", "/srv/nas", "--bind=127.0.0.1:9000", "--no-tray"]));
+        assert_eq!(
+            parse_args(args(&["--no-tray"])),
+            CliOptions {
+                no_tray: true,
+                ..Default::default()
+            }
+        );
+        let all = parse_args(args(&[
+            "--data-dir",
+            "/srv/nas",
+            "--bind=127.0.0.1:9000",
+            "--no-tray",
+        ]));
         assert_eq!(
             all,
             CliOptions {
@@ -346,12 +384,18 @@ mod tests {
                 bind: Some("127.0.0.1:9000".to_string()),
             }
         );
-        assert_eq!(parse_args(args(&["--data-dir=/a b/c"])).data_dir.as_deref(), Some("/a b/c"));
+        assert_eq!(
+            parse_args(args(&["--data-dir=/a b/c"])).data_dir.as_deref(),
+            Some("/a b/c")
+        );
     }
 
     #[test]
     fn ignores_unknown_and_incomplete_flags() {
-        assert_eq!(parse_args(args(&["--verbose", "serve", "-x"])), CliOptions::default());
+        assert_eq!(
+            parse_args(args(&["--verbose", "serve", "-x"])),
+            CliOptions::default()
+        );
         // A flag with no value, or an empty one, sets nothing.
         assert_eq!(parse_args(args(&["--data-dir"])), CliOptions::default());
         assert_eq!(parse_args(args(&["--bind", ""])), CliOptions::default());
@@ -384,21 +428,39 @@ mod tests {
     #[test]
     fn formats_addresses() {
         assert_eq!(local_url(8787), "http://127.0.0.1:8787");
-        assert_eq!(status_text("http://192.168.1.20:8787"), "Running on 192.168.1.20:8787");
-        assert_eq!(status_text("https://nas.example.com"), "Running on nas.example.com");
-        assert_eq!(status_text("192.168.1.20:8787"), "Running on 192.168.1.20:8787");
+        assert_eq!(
+            status_text("http://192.168.1.20:8787"),
+            "Running on 192.168.1.20:8787"
+        );
+        assert_eq!(
+            status_text("https://nas.example.com"),
+            "Running on nas.example.com"
+        );
+        assert_eq!(
+            status_text("192.168.1.20:8787"),
+            "Running on 192.168.1.20:8787"
+        );
         assert_eq!(running_instance_url(Some(9001)), "http://127.0.0.1:9001");
     }
 
     #[test]
     fn shows_loopback_when_the_server_is_loopback_only() {
-        assert_eq!(pick_shown_url(8787, true, || unreachable!("no LAN lookup needed")), "http://127.0.0.1:8787");
-        assert_eq!(pick_shown_url(8787, false, || "http://192.168.1.20:8787".to_string()), "http://192.168.1.20:8787");
+        assert_eq!(
+            pick_shown_url(8787, true, || unreachable!("no LAN lookup needed")),
+            "http://127.0.0.1:8787"
+        );
+        assert_eq!(
+            pick_shown_url(8787, false, || "http://192.168.1.20:8787".to_string()),
+            "http://192.168.1.20:8787"
+        );
     }
 
     #[test]
     fn autostart_flags_keep_data_dir_and_bind() {
-        assert_eq!(autostart_args(Path::new("/data"), None), args(&["--data-dir", "/data"]));
+        assert_eq!(
+            autostart_args(Path::new("/data"), None),
+            args(&["--data-dir", "/data"])
+        );
         assert_eq!(
             autostart_args(Path::new("/data"), Some("0.0.0.0:9000")),
             args(&["--data-dir", "/data", "--bind", "0.0.0.0:9000"])
@@ -407,7 +469,10 @@ mod tests {
 
     #[test]
     fn quotes_windows_arguments() {
-        assert_eq!(quote_windows_arg(r"C:\Program Files\Pocket NAS\server.exe").unwrap(), r#""C:\Program Files\Pocket NAS\server.exe""#);
+        assert_eq!(
+            quote_windows_arg(r"C:\Program Files\Pocket NAS\server.exe").unwrap(),
+            r#""C:\Program Files\Pocket NAS\server.exe""#
+        );
         // A trailing backslash must not swallow the closing quote.
         assert_eq!(quote_windows_arg(r"C:\data\").unwrap(), r#""C:\data\\""#);
         assert_eq!(quote_windows_arg("").unwrap(), r#""""#);
@@ -439,7 +504,10 @@ mod tests {
     fn builds_the_launch_agent() {
         let plist = launch_agent_plist(
             Path::new("/Applications/Pocket & NAS/pocket-nas-server"),
-            &args(&["--data-dir", "/Users/a/Library/Application Support/PocketNAS"]),
+            &args(&[
+                "--data-dir",
+                "/Users/a/Library/Application Support/PocketNAS",
+            ]),
             Path::new("/Users/a/Library/Application Support/PocketNAS/pocket-nas.log"),
         )
         .unwrap();
@@ -462,7 +530,9 @@ mod tests {
     #[test]
     fn refuses_control_characters_in_the_launch_agent() {
         assert!(launch_agent_plist(Path::new("/a\nb"), &[], Path::new("/log")).is_err());
-        assert!(launch_agent_plist(Path::new("/a"), &args(&["x\u{1}"]), Path::new("/log")).is_err());
+        assert!(
+            launch_agent_plist(Path::new("/a"), &args(&["x\u{1}"]), Path::new("/log")).is_err()
+        );
     }
 
     #[test]
@@ -478,7 +548,13 @@ mod tests {
         // On Linux and in builds without the feature the tray must stay off even when forced.
         if !SUPPORTED {
             assert!(!should_start(&CliOptions::default()));
-            assert!(Tray::prepare(TrayInfo { port: 1, data_dir: PathBuf::new(), loopback_only: false, release_console: false }).is_none());
+            assert!(Tray::prepare(TrayInfo {
+                port: 1,
+                data_dir: PathBuf::new(),
+                loopback_only: false,
+                release_console: false
+            })
+            .is_none());
         }
     }
 }

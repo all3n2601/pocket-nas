@@ -92,7 +92,10 @@ struct Walk {
 /// Every file and folder under `root`, without touching the database. `None` when the root
 /// itself cannot be listed (permissions, a drive that went away): that is not an empty share.
 fn walk_share(root: &Path) -> Option<Walk> {
-    let mut walk = Walk { items: Vec::new(), unreadable: Vec::new() };
+    let mut walk = Walk {
+        items: Vec::new(),
+        unreadable: Vec::new(),
+    };
     let mut stack = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, rel)) = stack.pop() {
         // A folder swapped for a symlink since it was listed must not be followed. This check and
@@ -117,7 +120,8 @@ fn walk_share(root: &Path) -> Option<Walk> {
                 continue;
             };
             // The share's own trash, and the trash of any share nested inside this one.
-            if item.name.eq_ignore_ascii_case(paths::TRASH_DIR) || paths::in_data_dir(&entry.path()) {
+            if item.name.eq_ignore_ascii_case(paths::TRASH_DIR) || paths::in_data_dir(&entry.path())
+            {
                 continue;
             }
             if item.is_dir {
@@ -129,14 +133,22 @@ fn walk_share(root: &Path) -> Option<Walk> {
     Some(walk)
 }
 
-const IMAGE: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "svg", "tif", "tiff"];
+const IMAGE: &[&str] = &[
+    "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "svg", "tif", "tiff",
+];
 const VIDEO: &[&str] = &["mp4", "mov", "m4v", "webm", "mkv", "avi", "wmv"];
 const AUDIO: &[&str] = &["mp3", "wav", "flac", "m4a", "ogg", "aac"];
 const DOC: &[&str] = &["pdf", "doc", "docx", "txt", "md", "rtf", "odt"];
 const SHEET: &[&str] = &["xls", "xlsx", "csv", "numbers", "ods"];
 const ARCHIVE: &[&str] = &["zip", "rar", "7z", "tar", "gz", "tgz", "bz2"];
-const CODE: &[&str] = &["rs", "js", "ts", "py", "html", "css", "json", "xml", "yaml", "yml", "toml", "sh", "c", "cpp", "h", "java", "go", "rb", "php", "swift", "kt"];
-const TEXT: &[&str] = &["txt", "md", "csv", "json", "log", "rs", "js", "ts", "py", "html", "css", "xml", "yaml", "yml", "toml", "ini", "sh"];
+const CODE: &[&str] = &[
+    "rs", "js", "ts", "py", "html", "css", "json", "xml", "yaml", "yml", "toml", "sh", "c", "cpp",
+    "h", "java", "go", "rb", "php", "swift", "kt",
+];
+const TEXT: &[&str] = &[
+    "txt", "md", "csv", "json", "log", "rs", "js", "ts", "py", "html", "css", "xml", "yaml", "yml",
+    "toml", "ini", "sh",
+];
 
 fn extension(name: &str) -> Option<String> {
     let dot = name.rfind('.')?;
@@ -226,7 +238,8 @@ pub(crate) fn open_plain_file(path: &Path) -> std::io::Result<std::fs::File> {
 
 /// True when `path` is a real directory, not a symlink to one.
 fn is_plain_dir(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
 }
 
 /// The first 256 KiB of a text file as UTF-8, or `None` when it is not valid text.
@@ -260,14 +273,15 @@ fn scan_share(state: &AppState, share: &db::ShareRecord) -> Result<(), ApiError>
 
     let mut batch: Vec<db::IndexEntry> = Vec::new();
     let mut batch_bytes = 0usize;
-    let flush = |batch: &mut Vec<db::IndexEntry>, batch_bytes: &mut usize| -> Result<(), ApiError> {
-        if !batch.is_empty() {
-            state.with_conn(|conn| db::index_apply(conn, share.id, batch, &[]))?;
-            batch.clear();
-        }
-        *batch_bytes = 0;
-        Ok(())
-    };
+    let flush =
+        |batch: &mut Vec<db::IndexEntry>, batch_bytes: &mut usize| -> Result<(), ApiError> {
+            if !batch.is_empty() {
+                state.with_conn(|conn| db::index_apply(conn, share.id, batch, &[]))?;
+                batch.clear();
+            }
+            *batch_bytes = 0;
+            Ok(())
+        };
 
     for item in walk.items {
         if let Some((_, size, modified)) = known.remove(&item.path) {
@@ -300,7 +314,12 @@ fn scan_share(state: &AppState, share: &db::ShareRecord) -> Result<(), ApiError>
     // Whatever was not seen is gone, except under folders we could not read.
     let gone: Vec<i64> = known
         .iter()
-        .filter(|(path, _)| !walk.unreadable.iter().any(|dir| path.starts_with(&format!("{dir}/"))))
+        .filter(|(path, _)| {
+            !walk
+                .unreadable
+                .iter()
+                .any(|dir| path.starts_with(&format!("{dir}/")))
+        })
         .map(|(_, (id, _, _))| *id)
         .collect();
     for chunk in gone.chunks(BATCH) {
@@ -319,7 +338,11 @@ impl Drop for ScanningGuard<'_> {
 }
 
 pub fn scan_all(state: &AppState) -> Result<IndexStatus, ApiError> {
-    let _serial = state.index.scan_lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _serial = state
+        .index
+        .scan_lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     state.index.scanning.store(true, Ordering::SeqCst);
     let _flag = ScanningGuard(&state.index.scanning);
 
@@ -349,18 +372,29 @@ pub fn should_touch(method: &Method, path: &str, status: StatusCode) -> bool {
     if path == "/api/v1/shares" || path.starts_with("/api/v1/shares/") {
         return true;
     }
-    if *method == Method::POST && path.starts_with("/api/v1/uploads/") && path.ends_with("/complete") {
+    if *method == Method::POST
+        && path.starts_with("/api/v1/uploads/")
+        && path.ends_with("/complete")
+    {
         return true;
     }
     if *method == Method::POST && path.starts_with("/api/v1/trash/") && path.ends_with("/restore") {
         return true;
     }
     // First-run setup creates the first shares.
-    *method == Method::POST && matches!(path, "/api/v1/backup/upload" | "/api/v1/setup" | "/api/v1/housekeeping/clean")
+    *method == Method::POST
+        && matches!(
+            path,
+            "/api/v1/backup/upload" | "/api/v1/setup" | "/api/v1/housekeeping/clean"
+        )
 }
 
 /// Middleware: tells the indexer after every successful file-changing request.
-pub async fn touch_after_change(State(state): State<AppState>, request: Request, next: Next) -> Response {
+pub async fn touch_after_change(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
     let method = request.method().clone();
     let path = request.uri().path().to_string();
     let response = next.run(request).await;
@@ -410,7 +444,12 @@ pub fn spawn_index_task(state: AppState) {
 pub fn status(state: &AppState) -> Result<IndexStatus, ApiError> {
     Ok(IndexStatus {
         files: state.with_conn(|conn| db::index_count(conn))?,
-        scanned_at: state.index.scanned_at.lock().map_err(|_| ApiError::internal())?.clone(),
+        scanned_at: state
+            .index
+            .scanned_at
+            .lock()
+            .map_err(|_| ApiError::internal())?
+            .clone(),
         scanning: state.index.scanning.load(Ordering::SeqCst),
     })
 }
@@ -432,13 +471,23 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         let state = crate::new_state(dir.path().join("data"));
         state
-            .with_conn(|c| db::insert_share(c, "Media", root.to_str().unwrap(), true, &db::now_rfc3339()))
+            .with_conn(|c| {
+                db::insert_share(c, "Media", root.to_str().unwrap(), true, &db::now_rfc3339())
+            })
             .unwrap();
-        Fixture { _dir: dir, root, state }
+        Fixture {
+            _dir: dir,
+            root,
+            state,
+        }
     }
 
     fn add_share(f: &Fixture, name: &str, path: &Path) -> i64 {
-        f.state.with_conn(|c| db::insert_share(c, name, path.to_str().unwrap(), true, &db::now_rfc3339())).unwrap()
+        f.state
+            .with_conn(|c| {
+                db::insert_share(c, name, path.to_str().unwrap(), true, &db::now_rfc3339())
+            })
+            .unwrap()
     }
 
     fn rows(f: &Fixture) -> Vec<(i64, String, String, String, bool, u64, String)> {
@@ -491,8 +540,15 @@ mod tests {
     #[test]
     fn fts5_is_available() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE VIRTUAL TABLE t USING fts5(a); INSERT INTO t VALUES ('hello world');").unwrap();
-        let n: i64 = conn.query_row("SELECT count(*) FROM t WHERE t MATCH 'hel*'", [], |r| r.get(0)).unwrap();
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE t USING fts5(a); INSERT INTO t VALUES ('hello world');",
+        )
+        .unwrap();
+        let n: i64 = conn
+            .query_row("SELECT count(*) FROM t WHERE t MATCH 'hel*'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
         assert_eq!(n, 1);
     }
 
@@ -516,7 +572,10 @@ mod tests {
 
     #[test]
     fn text_like_extensions() {
-        for ext in ["txt", "md", "csv", "json", "log", "rs", "js", "ts", "py", "html", "css", "xml", "yaml", "yml", "toml", "ini", "sh", "TXT"] {
+        for ext in [
+            "txt", "md", "csv", "json", "log", "rs", "js", "ts", "py", "html", "css", "xml",
+            "yaml", "yml", "toml", "ini", "sh", "TXT",
+        ] {
             assert!(is_text_like(&format!("a.{ext}")), "{ext}");
         }
         assert!(!is_text_like("a.pdf"));
@@ -533,7 +592,18 @@ mod tests {
         scan_all(&f.state).unwrap();
         let r = rows(&f);
         assert_eq!(r.len(), 4);
-        assert_eq!(r[0], (1, "a.txt".to_string(), "a.txt".to_string(), String::new(), false, 5, "doc".to_string()));
+        assert_eq!(
+            r[0],
+            (
+                1,
+                "a.txt".to_string(),
+                "a.txt".to_string(),
+                String::new(),
+                false,
+                5,
+                "doc".to_string()
+            )
+        );
         let docs = r.iter().find(|x| x.1 == "docs").unwrap();
         assert!(docs.4 && docs.6 == "folder" && docs.3.is_empty());
         let b = r.iter().find(|x| x.1 == "docs/b.md").unwrap();
@@ -550,14 +620,26 @@ mod tests {
         fs::write(f.root.join("docs/c.bin"), [0u8, 159, 146, 150]).unwrap();
         scan_all(&f.state).unwrap();
         assert_eq!(found(&f, "budget"), vec!["docs/b.md"]);
-        assert_eq!(found(&f, "c"), vec!["docs/c.bin"], "name is searchable even without a body");
+        assert_eq!(
+            found(&f, "c"),
+            vec!["docs/c.bin"],
+            "name is searchable even without a body"
+        );
     }
 
     #[test]
     fn non_utf8_and_huge_text_are_name_only() {
         let f = fixture();
-        fs::write(f.root.join("bad.txt"), [b'o', b'k', 0xff, 0xfe, b' ', b'z', b'e', b'b', b'r', b'a']).unwrap();
-        fs::write(f.root.join("big.txt"), format!("zebra {}", "x ".repeat(1_100_000))).unwrap();
+        fs::write(
+            f.root.join("bad.txt"),
+            [b'o', b'k', 0xff, 0xfe, b' ', b'z', b'e', b'b', b'r', b'a'],
+        )
+        .unwrap();
+        fs::write(
+            f.root.join("big.txt"),
+            format!("zebra {}", "x ".repeat(1_100_000)),
+        )
+        .unwrap();
         scan_all(&f.state).unwrap();
         assert!(found(&f, "zebra").is_empty());
         assert_eq!(found(&f, "bad"), vec!["bad.txt"]);
@@ -614,7 +696,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("gone.txt"), "x").unwrap();
         fs::write(dir.path().join("stays.txt"), "y").unwrap();
-        let entries: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap()).collect();
+        let entries: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap())
+            .collect();
         fs::remove_file(dir.path().join("gone.txt")).unwrap();
         let items: Vec<_> = entries.iter().filter_map(|e| entry_item(e, "")).collect();
         assert_eq!(items.len(), 1);
@@ -628,7 +713,8 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("secret.txt"), "secret").unwrap();
         std::os::unix::fs::symlink(outside.path(), f.root.join("link")).unwrap();
-        std::os::unix::fs::symlink(outside.path().join("secret.txt"), f.root.join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), f.root.join("link.txt"))
+            .unwrap();
         fs::write(f.root.join("real.txt"), "real").unwrap();
         scan_all(&f.state).unwrap();
         assert_eq!(paths(&f), vec!["real.txt"]);
@@ -669,8 +755,13 @@ mod tests {
         fs::write(second.join("same.txt"), "from two").unwrap();
         scan_all(&f.state).unwrap();
         let r = rows(&f);
-        assert_eq!(r.iter().map(|x| (x.0, x.1.clone())).collect::<Vec<_>>(), vec![(1, "same.txt".into()), (second_id, "same.txt".into())]);
-        f.state.with_conn(|c| db::delete_share(c, second_id)).unwrap();
+        assert_eq!(
+            r.iter().map(|x| (x.0, x.1.clone())).collect::<Vec<_>>(),
+            vec![(1, "same.txt".into()), (second_id, "same.txt".into())]
+        );
+        f.state
+            .with_conn(|c| db::delete_share(c, second_id))
+            .unwrap();
         scan_all(&f.state).unwrap();
         assert_eq!(rows(&f).len(), 1);
         assert!(found(&f, "two").is_empty());
@@ -683,7 +774,10 @@ mod tests {
         let f = fixture();
         fs::write(f.root.join("a.txt"), "a").unwrap();
         let before = status(&f.state).unwrap();
-        assert_eq!((before.files, before.scanned_at.is_none(), before.scanning), (0, true, false));
+        assert_eq!(
+            (before.files, before.scanned_at.is_none(), before.scanning),
+            (0, true, false)
+        );
         let after = scan_all(&f.state).unwrap();
         assert_eq!(after.files, 1);
         assert!(after.scanned_at.is_some());
@@ -710,7 +804,10 @@ mod tests {
             (M::POST, "/api/v1/housekeeping/clean", 200),
         ];
         for (method, path, status) in yes {
-            assert!(should_touch(&method, path, StatusCode::from_u16(status).unwrap()), "{method} {path}");
+            assert!(
+                should_touch(&method, path, StatusCode::from_u16(status).unwrap()),
+                "{method} {path}"
+            );
         }
         let no = [
             (M::GET, "/api/v1/shares/1/files", 200),
@@ -726,7 +823,10 @@ mod tests {
             (M::DELETE, "/api/v1/shares/1/files", 500),
         ];
         for (method, path, status) in no {
-            assert!(!should_touch(&method, path, StatusCode::from_u16(status).unwrap()), "{method} {path} {status}");
+            assert!(
+                !should_touch(&method, path, StatusCode::from_u16(status).unwrap()),
+                "{method} {path} {status}"
+            );
         }
     }
 
@@ -748,12 +848,25 @@ mod tests {
         use axum::routing::any;
         use tower::ServiceExt;
         let router = axum::Router::new()
-            .route("/api/v1/shares/1/mkdir", any(|| async { StatusCode::CREATED }))
-            .route("/api/v1/shares/1/rename", any(|| async { StatusCode::CONFLICT }))
+            .route(
+                "/api/v1/shares/1/mkdir",
+                any(|| async { StatusCode::CREATED }),
+            )
+            .route(
+                "/api/v1/shares/1/rename",
+                any(|| async { StatusCode::CONFLICT }),
+            )
             .route("/api/v1/shares/1/files", any(|| async { StatusCode::OK }))
-            .layer(axum::middleware::from_fn_with_state(state.clone(), touch_after_change))
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                touch_after_change,
+            ))
             .with_state(state.clone());
-        let request = axum::http::Request::builder().method(method).uri(uri).body(axum::body::Body::empty()).unwrap();
+        let request = axum::http::Request::builder()
+            .method(method)
+            .uri(uri)
+            .body(axum::body::Body::empty())
+            .unwrap();
         router.oneshot(request).await.unwrap();
     }
 
@@ -762,7 +875,10 @@ mod tests {
         let (_dir, state) = quiet_state();
         call(&state, Method::GET, "/api/v1/shares/1/files").await;
         call(&state, Method::POST, "/api/v1/shares/1/rename").await;
-        assert!(!state.index.touched.load(Ordering::SeqCst), "reads and failed changes do not touch");
+        assert!(
+            !state.index.touched.load(Ordering::SeqCst),
+            "reads and failed changes do not touch"
+        );
         call(&state, Method::POST, "/api/v1/shares/1/mkdir").await;
         assert!(state.index.touched.load(Ordering::SeqCst));
     }
@@ -826,7 +942,11 @@ mod tests {
         let result = scan_all(&f.state);
         chmod(&f.root, 0o755);
         result.unwrap();
-        assert_eq!(paths(&f), vec!["a.txt"], "a root that cannot be read is not an empty share");
+        assert_eq!(
+            paths(&f),
+            vec!["a.txt"],
+            "a root that cannot be read is not an empty share"
+        );
     }
 
     #[cfg(unix)]
@@ -842,7 +962,11 @@ mod tests {
         let result = scan_all(&f.state);
         chmod(&f.root.join("docs"), 0o755);
         result.unwrap();
-        assert_eq!(paths(&f), vec!["docs", "docs/b.md"], "the unreadable folder keeps its contents; the deleted file goes");
+        assert_eq!(
+            paths(&f),
+            vec!["docs", "docs/b.md"],
+            "the unreadable folder keeps its contents; the deleted file goes"
+        );
     }
 
     #[test]
@@ -863,7 +987,11 @@ mod tests {
         let f = fixture();
         let body = "lorem ipsum ".repeat(20_000); // ~240 KB each
         for i in 0..60 {
-            fs::write(f.root.join(format!("big{i:02}.txt")), format!("marker{i:02} {body}")).unwrap();
+            fs::write(
+                f.root.join(format!("big{i:02}.txt")),
+                format!("marker{i:02} {body}"),
+            )
+            .unwrap();
         }
         scan_all(&f.state).unwrap();
         assert_eq!(found(&f, "marker59"), vec!["big59.txt"]);
@@ -876,7 +1004,9 @@ mod tests {
     fn a_named_pipe_does_not_hang_the_scan() {
         let f = fixture();
         fs::write(f.root.join("real.log"), "real").unwrap();
-        let made = std::process::Command::new("mkfifo").arg(f.root.join("pipe.log")).status();
+        let made = std::process::Command::new("mkfifo")
+            .arg(f.root.join("pipe.log"))
+            .status();
         if !matches!(made, Ok(s) if s.success()) {
             return; // no mkfifo on this machine
         }
@@ -922,7 +1052,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("secret.txt"), "secret").unwrap();
-        std::os::unix::fs::symlink(outside.path().join("secret.txt"), dir.path().join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("secret.txt"),
+            dir.path().join("link.txt"),
+        )
+        .unwrap();
         assert!(open_plain_file(&dir.path().join("link.txt")).is_err());
     }
 
@@ -932,10 +1066,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("secret.txt"), "secret").unwrap();
-        std::os::unix::fs::symlink(outside.path().join("secret.txt"), dir.path().join("x.txt")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), dir.path().join("x.txt"))
+            .unwrap();
         assert_eq!(read_text(&dir.path().join("x.txt")), None);
         fs::write(dir.path().join("real.txt"), "fine").unwrap();
-        assert_eq!(read_text(&dir.path().join("real.txt")).as_deref(), Some("fine"));
+        assert_eq!(
+            read_text(&dir.path().join("real.txt")).as_deref(),
+            Some("fine")
+        );
     }
 
     #[cfg(unix)]
@@ -955,9 +1093,13 @@ mod tests {
     fn open_nofollow_refuses_a_symlink_itself() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("real.txt"), "x").unwrap();
-        std::os::unix::fs::symlink(dir.path().join("real.txt"), dir.path().join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("real.txt"), dir.path().join("link.txt"))
+            .unwrap();
         assert!(open_nofollow(&dir.path().join("real.txt")).is_ok());
-        assert!(open_nofollow(&dir.path().join("link.txt")).is_err(), "must not follow, even to a file inside the share");
+        assert!(
+            open_nofollow(&dir.path().join("link.txt")).is_err(),
+            "must not follow, even to a file inside the share"
+        );
     }
 
     #[cfg(unix)]
@@ -975,7 +1117,11 @@ mod tests {
             // The helper itself must return at once; open_plain_file then refuses it as not a file.
             let _ = tx.send(open_nofollow(&target).is_ok());
         });
-        assert_eq!(rx.recv_timeout(Duration::from_secs(3)), Ok(true), "opening a pipe must not wait for a writer");
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(3)),
+            Ok(true),
+            "opening a pipe must not wait for a writer"
+        );
         assert!(open_plain_file(&pipe).is_err());
     }
 
@@ -984,7 +1130,11 @@ mod tests {
         // An outer share that contains another share also contains that share's trash folder.
         let f = fixture();
         fs::create_dir_all(f.root.join("photos/.hearth-trash/abc")).unwrap();
-        fs::write(f.root.join("photos/.hearth-trash/abc/trashed.txt"), "trashed").unwrap();
+        fs::write(
+            f.root.join("photos/.hearth-trash/abc/trashed.txt"),
+            "trashed",
+        )
+        .unwrap();
         fs::write(f.root.join("photos/ok.txt"), "ok").unwrap();
         scan_all(&f.state).unwrap();
         assert_eq!(paths(&f), vec!["photos", "photos/ok.txt"]);

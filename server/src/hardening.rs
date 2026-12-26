@@ -54,7 +54,9 @@ pub(crate) fn origin_matches_host(headers: &HeaderMap) -> bool {
     }
     let same = |value: &str| value.trim().eq_ignore_ascii_case(authority);
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
-    let forwarded = headers.get("x-forwarded-host").and_then(|v| v.to_str().ok());
+    let forwarded = headers
+        .get("x-forwarded-host")
+        .and_then(|v| v.to_str().ok());
     host.is_some_and(same) || forwarded.is_some_and(|list| list.split(',').any(same))
 }
 
@@ -80,7 +82,13 @@ fn cross_origin_write(req: &Request) -> Option<Response> {
     if headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin") {
         return None;
     }
-    Some((StatusCode::FORBIDDEN, Json(json!({ "error": "cross-origin request refused" }))).into_response())
+    Some(
+        (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "cross-origin request refused" })),
+        )
+            .into_response(),
+    )
 }
 
 fn with_headers(mut response: Response<Body>, is_api: bool) -> Response {
@@ -98,13 +106,22 @@ fn with_headers(mut response: Response<Body>, is_api: bool) -> Response {
     h.insert(NOSNIFF, HeaderValue::from_static("nosniff"));
     h.insert(FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(REFERRER, HeaderValue::from_static("no-referrer"));
-    h.insert(PERMISSIONS, HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"));
+    h.insert(
+        PERMISSIONS,
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"),
+    );
     h.insert(OPENER, HeaderValue::from_static("same-origin"));
     h.insert(CORP, HeaderValue::from_static("same-origin"));
     if is_html {
-        h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(UI_CSP));
+        h.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(UI_CSP),
+        );
     } else if is_api {
-        h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(API_CSP));
+        h.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(API_CSP),
+        );
     }
     if is_api && is_json && !h.contains_key(header::CACHE_CONTROL) {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -117,7 +134,10 @@ mod tests {
     use super::*;
 
     fn response(content_type: &str) -> Response {
-        Response::builder().header(header::CONTENT_TYPE, content_type).body(Body::empty()).unwrap()
+        Response::builder()
+            .header(header::CONTENT_TYPE, content_type)
+            .body(Body::empty())
+            .unwrap()
     }
 
     #[test]
@@ -133,7 +153,9 @@ mod tests {
     #[test]
     fn the_ui_page_gets_a_policy_that_lets_the_bundle_run() {
         let r = with_headers(response("text/html; charset=utf-8"), false);
-        let csp = r.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+        let csp = r.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
         assert!(csp.contains("script-src 'self';"), "{csp}");
         assert!(!csp.contains("script-src 'self' 'unsafe-inline'"));
         assert!(csp.contains("frame-ancestors 'none'"));
@@ -154,7 +176,10 @@ mod tests {
     fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
         let mut map = HeaderMap::new();
         for (k, v) in pairs {
-            map.append(HeaderName::from_bytes(k.as_bytes()).unwrap(), HeaderValue::from_str(v).unwrap());
+            map.append(
+                HeaderName::from_bytes(k.as_bytes()).unwrap(),
+                HeaderValue::from_str(v).unwrap(),
+            );
         }
         map
     }
@@ -167,11 +192,17 @@ mod tests {
             ("mac-mini.local:8787", "http://mac-mini.local:8787"),
             ("NAS.local:8787", "http://nas.LOCAL:8787"),
             ("mac.tail1234.ts.net", "https://mac.tail1234.ts.net"),
-            ("mac.tail1234.ts.net:8443", "https://mac.tail1234.ts.net:8443"),
+            (
+                "mac.tail1234.ts.net:8443",
+                "https://mac.tail1234.ts.net:8443",
+            ),
             ("[::1]:8787", "http://[::1]:8787"),
             ("localhost:5173", "http://localhost:5173"),
         ] {
-            assert!(origin_matches_host(&headers(&[("host", host), ("origin", origin)])), "{host} vs {origin}");
+            assert!(
+                origin_matches_host(&headers(&[("host", host), ("origin", origin)])),
+                "{host} vs {origin}"
+            );
         }
     }
 
@@ -188,17 +219,32 @@ mod tests {
         };
         assert!(origin_matches_host(&proxied("nas.example.com")));
         assert!(origin_matches_host(&proxied("NAS.example.com")));
-        assert!(origin_matches_host(&proxied("nas.example.com, edge.internal:8080")), "a chain of proxies");
+        assert!(
+            origin_matches_host(&proxied("nas.example.com, edge.internal:8080")),
+            "a chain of proxies"
+        );
         assert!(!origin_matches_host(&proxied("other.example.com")));
-        assert!(!origin_matches_host(&proxied("nas.example.com.evil.example")));
+        assert!(!origin_matches_host(&proxied(
+            "nas.example.com.evil.example"
+        )));
     }
 
     #[test]
     fn origin_never_matches_when_it_is_missing_opaque_or_malformed() {
         let host = ("host", "nas.local:8787");
         assert!(!origin_matches_host(&headers(&[host])));
-        for origin in ["null", "http://", "nas.local:8787", "http://nas.local:8787/path", "http://evil.example", "http://nas.local:8788"] {
-            assert!(!origin_matches_host(&headers(&[host, ("origin", origin)])), "{origin}");
+        for origin in [
+            "null",
+            "http://",
+            "nas.local:8787",
+            "http://nas.local:8787/path",
+            "http://evil.example",
+            "http://nas.local:8788",
+        ] {
+            assert!(
+                !origin_matches_host(&headers(&[host, ("origin", origin)])),
+                "{origin}"
+            );
         }
     }
 }

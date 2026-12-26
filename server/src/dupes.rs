@@ -97,7 +97,12 @@ impl Drop for RunningGuard<'_> {
 
 /// Starts a scan unless one is already running; true when this call started it.
 pub fn start(state: &AppState) -> bool {
-    if state.dupes.running.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+    if state
+        .dupes
+        .running
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
         return false;
     }
     let worker = state.clone();
@@ -174,7 +179,11 @@ pub fn run_scan(state: &AppState) -> Result<(), ApiError> {
     d.total.store(candidates.len() as u64, Ordering::SeqCst);
 
     // A cached row only counts while the file still has the size and time it was hashed at.
-    let valid = |c: &Candidate| cache.get(&c.key()).filter(|row| row.size == c.size && row.modified_at == c.modified_at);
+    let valid = |c: &Candidate| {
+        cache
+            .get(&c.key())
+            .filter(|row| row.size == c.size && row.modified_at == c.modified_at)
+    };
 
     let mut pending: Vec<db::HashRow> = Vec::new();
     let flush = |pending: &mut Vec<db::HashRow>| -> Result<(), ApiError> {
@@ -227,7 +236,11 @@ pub fn run_scan(state: &AppState) -> Result<(), ApiError> {
         .filter(|members| members.len() > 1)
         .flatten()
         .copied()
-        .filter(|&i| valid(&candidates[i]).and_then(|row| row.full.as_ref()).is_none())
+        .filter(|&i| {
+            valid(&candidates[i])
+                .and_then(|row| row.full.as_ref())
+                .is_none()
+        })
         .collect();
     d.total.fetch_add(needs_full.len() as u64, Ordering::SeqCst);
     for i in needs_full {
@@ -252,7 +265,11 @@ pub fn run_scan(state: &AppState) -> Result<(), ApiError> {
 
     // Forget files that are gone or no longer share their size with another.
     let current: HashSet<(i64, String)> = candidates.iter().map(Candidate::key).collect();
-    let stale: Vec<(i64, String)> = cache.keys().filter(|key| !current.contains(*key)).cloned().collect();
+    let stale: Vec<(i64, String)> = cache
+        .keys()
+        .filter(|key| !current.contains(*key))
+        .cloned()
+        .collect();
     for chunk in stale.chunks(500) {
         state.with_conn(|conn| db::hash_delete(conn, chunk))?;
     }
@@ -263,13 +280,19 @@ pub fn run_scan(state: &AppState) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub async fn start_scan(State(state): State<AppState>, headers: HeaderMap) -> Result<(StatusCode, Json<Value>), ApiError> {
+pub async fn start_scan(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
     auth::require(&state, &headers)?;
     start(&state);
     Ok((StatusCode::ACCEPTED, Json(json!({ "scanning": true }))))
 }
 
-pub async fn report(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+pub async fn report(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     auth::require(&state, &headers)?;
     // Sampled before the groups are read: a scan that ends while we read must not look finished.
     let running_before = state.dupes.running.load(Ordering::SeqCst);
@@ -345,7 +368,11 @@ fn build_report(state: &AppState, running_before: bool) -> Result<Value, ApiErro
         .collect();
 
     let d = &state.dupes;
-    let scanned_at = d.scanned_at.lock().map_err(|_| ApiError::internal())?.clone();
+    let scanned_at = d
+        .scanned_at
+        .lock()
+        .map_err(|_| ApiError::internal())?
+        .clone();
     Ok(json!({
         "scanning": running_before || d.running.load(Ordering::SeqCst),
         "done": d.done.load(Ordering::SeqCst),
@@ -372,12 +399,22 @@ mod tests {
         let root = dir.path().join("share");
         fs::create_dir_all(&root).unwrap();
         let state = crate::new_state(dir.path().join("data"));
-        state.with_conn(|c| db::insert_share(c, "Media", root.to_str().unwrap(), true, &db::now_rfc3339())).unwrap();
-        Fixture { _dir: dir, root, state }
+        state
+            .with_conn(|c| {
+                db::insert_share(c, "Media", root.to_str().unwrap(), true, &db::now_rfc3339())
+            })
+            .unwrap();
+        Fixture {
+            _dir: dir,
+            root,
+            state,
+        }
     }
 
     fn bytes(len: usize, seed: u8) -> Vec<u8> {
-        (0..len).map(|i| ((i as u32 * 31 + seed as u32) % 251) as u8).collect()
+        (0..len)
+            .map(|i| ((i as u32 * 31 + seed as u32) % 251) as u8)
+            .collect()
     }
 
     fn hex_sha(data: &[u8]) -> String {
@@ -424,7 +461,11 @@ mod tests {
         let a = partial_hash(&dir.path().join("a"), 2000).unwrap();
         assert_eq!(a, partial_hash(&dir.path().join("b"), 2000).unwrap());
         assert_ne!(a, partial_hash(&dir.path().join("c"), 2000).unwrap());
-        assert_ne!(a, partial_hash(&dir.path().join("a"), 2001).unwrap(), "the size is part of the hash");
+        assert_ne!(
+            a,
+            partial_hash(&dir.path().join("a"), 2001).unwrap(),
+            "the size is part of the hash"
+        );
     }
 
     #[test]
@@ -435,8 +476,14 @@ mod tests {
         two[70_000] ^= 0xff;
         fs::write(dir.path().join("one"), &one).unwrap();
         fs::write(dir.path().join("two"), &two).unwrap();
-        assert_eq!(partial_hash(&dir.path().join("one"), one.len() as u64).unwrap(), partial_hash(&dir.path().join("two"), two.len() as u64).unwrap());
-        assert_ne!(full_hash(&dir.path().join("one")).unwrap(), full_hash(&dir.path().join("two")).unwrap());
+        assert_eq!(
+            partial_hash(&dir.path().join("one"), one.len() as u64).unwrap(),
+            partial_hash(&dir.path().join("two"), two.len() as u64).unwrap()
+        );
+        assert_ne!(
+            full_hash(&dir.path().join("one")).unwrap(),
+            full_hash(&dir.path().join("two")).unwrap()
+        );
         one[0] = 0;
     }
 
@@ -458,7 +505,10 @@ mod tests {
         fs::write(f.root.join("empty1"), b"").unwrap();
         fs::write(f.root.join("empty2"), b"").unwrap();
         run_scan(&f.state).unwrap();
-        assert_eq!(groups(&f), vec![vec!["a.bin".to_string(), "b.bin".to_string()]]);
+        assert_eq!(
+            groups(&f),
+            vec![vec!["a.bin".to_string(), "b.bin".to_string()]]
+        );
     }
 
     #[test]
@@ -500,7 +550,11 @@ mod tests {
         let first = f.state.dupes.hashed.load(Ordering::SeqCst);
         assert_eq!(first, 4, "two partial hashes and two full hashes");
         run_scan(&f.state).unwrap();
-        assert_eq!(f.state.dupes.hashed.load(Ordering::SeqCst), first, "nothing re-read");
+        assert_eq!(
+            f.state.dupes.hashed.load(Ordering::SeqCst),
+            first,
+            "nothing re-read"
+        );
         assert_eq!(groups(&f).len(), 1);
     }
 
@@ -513,11 +567,18 @@ mod tests {
         assert_eq!(groups(&f).len(), 1);
         // Same size, different content, and a new modified time.
         fs::write(f.root.join("b.bin"), bytes(2048, 9)).unwrap();
-        let file = fs::OpenOptions::new().write(true).open(f.root.join("b.bin")).unwrap();
-        file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(120)).unwrap();
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(f.root.join("b.bin"))
+            .unwrap();
+        file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(120))
+            .unwrap();
         drop(file);
         run_scan(&f.state).unwrap();
-        assert!(groups(&f).is_empty(), "the old match must not survive an edit");
+        assert!(
+            groups(&f).is_empty(),
+            "the old match must not survive an edit"
+        );
     }
 
     #[test]
@@ -528,8 +589,19 @@ mod tests {
         run_scan(&f.state).unwrap();
         fs::remove_file(f.root.join("b.bin")).unwrap();
         run_scan(&f.state).unwrap();
-        let rows: i64 = f.state.with_conn(|c| Ok(c.query_row("SELECT count(*) FROM file_hash", [], |r| r.get(0)).unwrap())).unwrap();
-        assert_eq!(rows, 0, "the survivor has a unique size now, and the gone file's row is deleted");
+        let rows: i64 = f
+            .state
+            .with_conn(|c| {
+                Ok(
+                    c.query_row("SELECT count(*) FROM file_hash", [], |r| r.get(0))
+                        .unwrap(),
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            rows, 0,
+            "the survivor has a unique size now, and the gone file's row is deleted"
+        );
         assert!(groups(&f).is_empty());
     }
 
@@ -548,7 +620,10 @@ mod tests {
         fs::write(f.root.join("b.bin"), bytes(2048, 1)).unwrap();
         run_scan(&f.state).unwrap();
         let d = &f.state.dupes;
-        assert_eq!(d.done.load(Ordering::SeqCst), d.total.load(Ordering::SeqCst));
+        assert_eq!(
+            d.done.load(Ordering::SeqCst),
+            d.total.load(Ordering::SeqCst)
+        );
         assert!(d.total.load(Ordering::SeqCst) > 0);
         assert!(d.scanned_at.lock().unwrap().is_some());
         let _ = index::status(&f.state).unwrap();
@@ -559,7 +634,10 @@ mod tests {
         let f = fixture();
         assert!(!f.state.dupes.running.load(Ordering::SeqCst));
         let report = build_report(&f.state, true).unwrap();
-        assert_eq!(report["scanning"], true, "the flag was set before the groups were read");
+        assert_eq!(
+            report["scanning"], true,
+            "the flag was set before the groups were read"
+        );
         let idle = build_report(&f.state, false).unwrap();
         assert_eq!(idle["scanning"], false);
     }
