@@ -147,6 +147,7 @@ export function Trash({ onLogout }: Props) {
         <div className="empty-state">
           <EmptyTrash />
           <p>Trash is empty.</p>
+          <p className="small">Deleted files wait here for 30 days, so you can bring them back.</p>
         </div>
       ) : (
         <ul className="tr-list card">

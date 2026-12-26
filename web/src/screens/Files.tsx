@@ -25,6 +25,7 @@ import {
 import { Icon } from "../art/Icon";
 import { EmptyFolder, FilesHeroArt, OfflineShare } from "../art/Illustrations";
 import { AppShell } from "../components/AppShell";
+import { NoSharesState } from "../components/NoSharesState";
 import type { FileEntry, Share, Tag, TagSummary } from "../types";
 import { isImageFilename, formatBytes, formatDate, navigate } from "../utils";
 import { Skeleton } from "../ui/Skeleton";
@@ -703,11 +704,18 @@ export function Files({ onLogout }: Props) {
       </header>
 
       {!activeShareId ? (
-        <div className="empty-state">
-          <EmptyFolder />
-          <p>{loading ? "Loading…" : "No shares configured. Open Settings to add one."}</p>
-          {listError && <p className="error">{listError}</p>}
-        </div>
+        loading ? (
+          <div className="empty-state">
+            <EmptyFolder />
+            <p>Loading…</p>
+            {listError && <p className="error">{listError}</p>}
+          </div>
+        ) : (
+          <>
+            <NoSharesState />
+            {listError && <p className="error">{listError}</p>}
+          </>
+        )
       ) : (
         <>
           <div className="toolbar">
@@ -830,6 +838,11 @@ export function Files({ onLogout }: Props) {
             <div className="empty-state">
               <EmptyFolder />
               <p>This folder is empty.</p>
+              <p className="small">
+                {canMutate
+                  ? "Use Upload to add files, or New folder to start organizing."
+                  : "This share is read-only, so files can only be added on the disk itself."}
+              </p>
             </div>
           ) : view === "grid" ? (
             <div className="file-grid">

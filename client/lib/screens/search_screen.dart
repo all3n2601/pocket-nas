@@ -216,7 +216,13 @@ class _SearchScreenState extends State<SearchScreen> {
                 if (results == null)
                   for (var i = 0; i < 4; i++) const Padding(padding: EdgeInsets.only(bottom: 10), child: Skeleton(height: 64, radius: PocketNasRadius.md))
                 else if (results.isEmpty && _error == null)
-                  EmptyState(kind: EmptyKind.folder, message: recent ? 'Nothing here yet.' : 'No files match “${_controller.text.trim()}”.')
+                  EmptyState(
+                    kind: EmptyKind.folder,
+                    message: recent ? 'Nothing here yet.' : 'No files match “${_controller.text.trim()}”.',
+                    hint: recent
+                        ? 'Recent files appear here once a folder is shared and scanned. Add a folder, or try the sample files, from Home in a web browser.'
+                        : 'Try fewer or shorter words. Search finds names and the text inside notes.',
+                  )
                 else ...[
                   for (var i = 0; i < results.length; i++) _row(palette, results[i]),
                   if (_hasMore)

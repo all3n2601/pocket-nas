@@ -7,10 +7,17 @@ import '../theme/pocket_nas_theme.dart';
 enum EmptyKind { folder, photos }
 
 class EmptyState extends StatefulWidget {
-  const EmptyState({super.key, required this.kind, required this.message});
+  const EmptyState({super.key, required this.kind, required this.message, this.hint, this.actionLabel, this.onAction});
 
   final EmptyKind kind;
   final String message;
+
+  /// A second, quieter line: what to do next.
+  final String? hint;
+
+  /// An optional button under the text, for the obvious next step.
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   State<EmptyState> createState() => _EmptyStateState();
@@ -52,6 +59,14 @@ class _EmptyStateState extends State<EmptyState> with SingleTickerProviderStateM
           ),
           const SizedBox(height: 12),
           Text(widget.message, textAlign: TextAlign.center, style: TextStyle(color: palette.muted, height: 1.4)),
+          if (widget.hint != null) ...[
+            const SizedBox(height: 6),
+            Text(widget.hint!, textAlign: TextAlign.center, style: TextStyle(color: palette.muted, height: 1.4, fontSize: 13)),
+          ],
+          if (widget.actionLabel != null && widget.onAction != null) ...[
+            const SizedBox(height: 14),
+            FilledButton(onPressed: widget.onAction, child: Text(widget.actionLabel!)),
+          ],
         ],
       ),
     );

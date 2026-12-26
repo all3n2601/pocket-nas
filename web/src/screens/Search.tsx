@@ -201,7 +201,33 @@ export function Search({ onLogout }: Props) {
       ) : results.length === 0 && !error ? (
         <div className="empty-state">
           <EmptyFolder />
-          <p>{recent ? "Nothing here yet." : <>No files match “{q.trim()}”.</>}</p>
+          {recent ? (
+            <>
+              <p>Nothing here yet.</p>
+              <p className="small">
+                Recent files appear here once a folder is shared and has been scanned. Add a folder in Settings, or try
+                the sample files from Home.
+              </p>
+              <div className="row">
+                <button type="button" className="primary" onClick={() => navigate("/home")}>
+                  Go to Home
+                </button>
+                <button type="button" className="ghost" onClick={() => navigate("/settings?section=folders")}>
+                  Open folder settings
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>No files match “{q.trim()}”.</p>
+              <p className="small">
+                Try fewer or shorter words. Search finds names and the text inside notes, and does not read PDFs yet.
+              </p>
+              <button type="button" className="ghost" onClick={() => setQ("")}>
+                Clear search
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <>

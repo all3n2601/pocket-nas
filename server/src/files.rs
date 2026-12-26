@@ -126,7 +126,7 @@ fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-fn duplicate_share(state: &AppState, path: &Path, ignore_id: Option<i64>) -> Result<(), ApiError> {
+pub(crate) fn duplicate_share(state: &AppState, path: &Path, ignore_id: Option<i64>) -> Result<(), ApiError> {
     state.with_conn(|conn| {
         for share in db::list_shares(conn)? {
             if ignore_id == Some(share.id) {

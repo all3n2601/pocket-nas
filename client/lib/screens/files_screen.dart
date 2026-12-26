@@ -1284,12 +1284,23 @@ class _FilesScreenState extends State<FilesScreen> {
                       child: Padding(
                           padding: const EdgeInsets.all(24),
                           child: Text(_error!, textAlign: TextAlign.center)))
-                  : _entries.isEmpty
+                  : _shares.isEmpty
                       ? const Center(
                           child: SingleChildScrollView(
                               child: EmptyState(
                                   kind: EmptyKind.folder,
-                                  message: 'This folder is empty.')))
+                                  message: 'No folders are shared yet.',
+                                  hint:
+                                      'Open Pocket NAS in a web browser on your computer, go to Home and add a folder, or try the sample files. They show up here right away.')))
+                  : _entries.isEmpty
+                      ? Center(
+                          child: SingleChildScrollView(
+                              child: EmptyState(
+                                  kind: EmptyKind.folder,
+                                  message: 'This folder is empty.',
+                                  hint: _canMutate
+                                      ? 'Use Upload to add files, or New folder to start organizing.'
+                                      : 'This share is read-only, so files can only be added on the disk itself.')))
                       : LayoutBuilder(
                           builder: (context, constraints) =>
                               constraints.maxWidth >= Breakpoints.medium && _listMode

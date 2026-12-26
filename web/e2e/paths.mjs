@@ -13,6 +13,7 @@ export const instances = {
   stream: { port: 8794 },
   search: { port: 8792 },
   tidy: { port: 8791 },
+  sample: { port: 8790 },
 };
 
 export function dirsFor(name) {

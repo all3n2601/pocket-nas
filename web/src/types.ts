@@ -89,6 +89,28 @@ export interface SetupBody {
     share_path: string;
     folder: string;
   };
+  /** Opt in to the sample folder. The server adds it as one more share. */
+  sample_files?: boolean;
+}
+
+export interface SampleStatus {
+  installed: boolean;
+  share_id: number | null;
+  /** Only an admin can add or remove the sample files. */
+  can_manage: boolean;
+}
+
+export interface SampleInstall {
+  share: Share;
+  created_files: number;
+  already_installed: boolean;
+}
+
+export interface SampleRemoval {
+  share_removed: boolean;
+  removed_files: number;
+  kept_files: string[];
+  folder_removed: boolean;
 }
 
 export interface SessionInfo {

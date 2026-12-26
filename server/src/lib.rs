@@ -26,6 +26,7 @@ mod paths;
 mod protect;
 mod range;
 mod ratelimit;
+mod sample;
 mod search;
 mod sessions;
 mod sharing;
@@ -229,6 +230,7 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/index/status", get(search::index_status))
         .route("/api/v1/index/rescan", post(search::rescan))
         .route("/api/v1/disks", get(disks::list))
+        .route("/api/v1/sample", get(sample::status).post(sample::install).delete(sample::remove))
         .route("/api/v1/shares", get(files::list_shares).post(files::create_share))
         .route(
             "/api/v1/shares/{id}",

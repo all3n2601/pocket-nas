@@ -92,7 +92,10 @@ export function Hero({ state, freed, onScan, onIndexScan, onReview, onRetry }: P
         </div>
         <div className="hk-hero-copy">
           <h2>Nothing indexed yet</h2>
-          <p className="muted">Scan your shares once so Pocket NAS can see what is taking up space.</p>
+          <p className="muted">
+            Scan your shares once so Pocket NAS can see what is taking up space. Nothing to scan yet? Add a folder in
+            Settings first, or try the sample files from Home.
+          </p>
           <div className="hk-hero-actions">
             <button type="button" className="primary" onClick={onIndexScan}>
               Scan now

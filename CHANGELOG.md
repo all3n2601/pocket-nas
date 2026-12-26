@@ -40,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - `--data-dir` and `--bind` flags, the same as `POCKET_NAS_DATA_DIR` and `POCKET_NAS_BIND`.
 - Database backup: download a copy of the server's settings and accounts from Settings > Server (admins), automatic daily backups in the data folder (`POCKET_NAS_BACKUP_KEEP`, default 7), and `pocket-nas-server --restore-db <file>` to restore. See `docs/backup-and-restore.md`.
 - Abandoned uploads are cleaned up at start-up and hourly after 24 hours of no data (`POCKET_NAS_UPLOAD_TTL_HOURS`).
+- Optional sample files, so a fresh install is not empty. Tick "Add a sample folder" in setup, or choose "Try it with sample files" on Home (admin only). It makes a "Sample files" share with made-up photos, notes and spreadsheets, plus duplicates and junk for Tidy up. Nothing is created unless you ask, and "Remove sample files" in Settings deletes only the files Pocket NAS made.
 - Project documentation: contributing guide, code of conduct, security policy, support guide, issue and pull request templates, CI workflow and development guide.
 
 ### Changed
@@ -49,4 +50,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 
 - The database now records a schema version and upgrades itself in numbered steps. A database written by a newer version is refused at start-up instead of being changed.
 - Image thumbnails in the web UI and the app are now small server-made pictures (128, 256 or 512 pixels, cached on the server and in the browser) instead of the full-size originals, so folders of phone photos load much faster. Pictures the server cannot decode, such as HEIC, show the file-type icon.
+- Friendlier empty states on Home, Files, Search, Tidy up, Photos, Trash and, in the app, Files, Search, Favorites, Collections, Share links, Activity and Trash. Each says what to do next, and Home and Files now offer "Add a folder" when nothing is shared yet.
 - Renamed the project from Hearth to Pocket NAS. Old `HEARTH_*` and `NAS_*` environment variables, the `hearth.db` file name and the `.hearth-trash` folder keep working.
