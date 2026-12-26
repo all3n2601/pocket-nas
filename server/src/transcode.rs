@@ -1592,21 +1592,28 @@ Input #0, matroska,webm, from 'clip.mkv':
         let fake = fake_ffmpeg("00:00:10.00", FOREVER, "0.05", Finish::Ok);
         let limits = Limits { max_concurrent: 2, ..Limits::default() };
         let rt = runtime(&fake, limits);
-        let (a, _) = rt.join_or_start(fake.spec("a"), START).unwrap();
-        let (b, _) = rt.join_or_start(fake.spec("b"), START).unwrap();
-        let (c, _) = rt.join_or_start(fake.spec("c"), START).unwrap();
-        wait_until("two jobs running", || is_running(&a) && is_running(&b)).await;
+        let jobs = [("a", rt.join_or_start(fake.spec("a"), START).unwrap().0),
+                    ("b", rt.join_or_start(fake.spec("b"), START).unwrap().0),
+                    ("c", rt.join_or_start(fake.spec("c"), START).unwrap().0)];
+        // Which two start first is up to the order the three tasks reach the semaphore (each does
+        // a little file system work first), so the test does not assume it: two run, one waits.
+        wait_until("two jobs running", || jobs.iter().filter(|(_, j)| is_running(j)).count() == 2).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
-        assert_eq!(c.phase(), Phase::Queued, "third job must wait for a free slot");
+        let (_, queued) = jobs.iter().find(|(_, j)| !is_running(j)).expect("one job is waiting");
+        let (running_key, _) = jobs.iter().find(|(_, j)| is_running(j)).unwrap();
+        assert_eq!(queued.phase(), Phase::Queued, "third job must wait for a free slot");
         assert_eq!(fake.runs(), 2, "the third ffmpeg has not been started");
-        assert_eq!(phase_json(&c.phase())["state"], "queued");
+        assert_eq!(phase_json(&queued.phase())["state"], "queued");
 
         // Cancelling a running job frees its slot for the queued one.
-        assert!(matches!(rt.cancel("a"), CancelOutcome::Cancelled));
-        wait_until("queued job to start", || is_running(&c)).await;
+        assert!(matches!(rt.cancel(running_key), CancelOutcome::Cancelled));
+        wait_until("queued job to start", || is_running(queued)).await;
         assert_eq!(fake.runs(), 3);
-        assert!(matches!(rt.cancel("b"), CancelOutcome::Cancelled));
-        assert!(matches!(rt.cancel("c"), CancelOutcome::Cancelled));
+        for (key, _) in &jobs {
+            if key != running_key {
+                assert!(matches!(rt.cancel(key), CancelOutcome::Cancelled), "{key}");
+            }
+        }
         wait_until("partials removed", || fake.files(".part").is_empty()).await;
     }
 
