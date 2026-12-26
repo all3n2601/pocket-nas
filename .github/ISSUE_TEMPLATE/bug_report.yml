@@ -1,0 +1,103 @@
+name: Bug report
+description: Something in Pocket NAS does not work as it should
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please search [existing issues](https://github.com/all3n2601/pocket-nas/issues?q=is%3Aissue) first.
+
+        **Security problem?** Do not file it here. Follow [SECURITY.md](https://github.com/all3n2601/pocket-nas/blob/main/SECURITY.md).
+
+        Never paste passwords, tokens, API keys or private file names. Remove them from logs and screenshots first.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Which part is affected?
+      multiple: true
+      options:
+        - Server
+        - Web UI
+        - Phone app (iOS)
+        - Phone app (Android)
+        - Mac app
+        - Documentation
+        - Marketing site
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Say what you did and what went wrong.
+      placeholder: When I upload a file larger than 1 GB, the progress bar stops at 99%...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact steps, so someone else can see the problem too.
+      placeholder: |
+        1. Open Files in the web UI
+        2. Click Upload and choose a file
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Output of `git rev-parse --short HEAD`, or the build you installed.
+      placeholder: 94ad3e0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      description: Of the computer that runs the server, and of your phone or browser if that matters.
+      placeholder: Windows 11 server, Safari on iOS 18
+    validations:
+      required: true
+  - type: dropdown
+    id: access
+    attributes:
+      label: How do you reach the server?
+      options:
+        - Same Wi-Fi (local address)
+        - Tailscale or another VPN
+        - Cloudflare Tunnel
+        - Own reverse proxy
+        - Not sure
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and screenshots
+      description: Server log lines around the problem (run with `RUST_LOG=debug` for more), browser console errors, or screenshots. Remove anything private.
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched existing issues and did not find this one.
+          required: true
+        - label: I tried the latest `main`.
+          required: true
+        - label: I removed passwords, tokens and private information from this report.
+          required: true
+        - label: I have read the [Code of Conduct](https://github.com/all3n2601/pocket-nas/blob/main/CODE_OF_CONDUCT.md).
+          required: true
