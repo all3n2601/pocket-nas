@@ -110,13 +110,25 @@ export function packCircles(items: PackInput[], width: number, height: number, o
 
   // First pass without a gap tells how much the cluster shrinks; the second keeps a real
   // pixel gap after that shrinking.
-  const rough = scaleOf(place(live, 0, aspect));
-  let cluster = place(live, gapPx / rough.scale, aspect);
-  let fitted = scaleOf(cluster);
-  if (fitted.scale < rough.scale) {
-    cluster = place(live, gapPx / fitted.scale, aspect);
-    fitted = scaleOf(cluster);
+  const arrange = (stretch: number) => {
+    const rough = scaleOf(place(live, 0, stretch));
+    let cluster = place(live, gapPx / rough.scale, stretch);
+    let fitted = scaleOf(cluster);
+    if (fitted.scale < rough.scale) {
+      cluster = place(live, gapPx / fitted.scale, stretch);
+      fitted = scaleOf(cluster);
+    }
+    return { cluster, fitted };
+  };
+  // A box much wider than tall (or the reverse) is filled best by a cluster stretched to match,
+  // and how much is best depends on the sizes. Try a few and keep the one that comes out biggest.
+  let chosen = arrange(aspect);
+  for (const stretch of [aspect ** 1.5, aspect ** 2]) {
+    if (stretch === aspect || stretch > 9 || stretch < 1 / 9) continue;
+    const next = arrange(stretch);
+    if (next.fitted.scale > chosen.fitted.scale * 1.04) chosen = next;
   }
+  const { cluster, fitted } = chosen;
 
   const { scale, minX, maxX, minY, maxY } = fitted;
   const offsetX = cx - ((minX + maxX) / 2) * scale;

@@ -143,6 +143,17 @@ describe("Space map", () => {
     expect(within(list()).getByRole("checkbox", { name: "Select backup.zip" })).toBeChecked();
   });
 
+  it("says what to do, then how much is ready to free once something is ticked", async () => {
+    render(<SpaceMap onLogout={() => {}} />);
+    await ready();
+    expect(screen.getByText(/Click a folder to open it, tick the circle to select it/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("bubble-backup.zip"));
+    expect(screen.getByText(/Ready to free/)).toHaveTextContent(/2\.00 GB\. Tick more, or move it to the trash\./);
+    expect(screen.queryByText(/tick the circle to select it/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByText(/tick the circle to select it/)).toBeInTheDocument();
+  });
+
   it("keeps what is ticked while moving between folders, and shows it in the tray", async () => {
     render(<SpaceMap onLogout={() => {}} />);
     await ready();

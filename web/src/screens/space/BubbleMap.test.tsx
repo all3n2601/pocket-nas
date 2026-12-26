@@ -132,39 +132,56 @@ describe("BubbleMap", () => {
 
 describe("placeCard", () => {
   const box = { w: 800, h: 500 };
-  const inside = (style: ReturnType<typeof placeCard>, cardH: number, transform?: string) => {
-    const left = Number(style.left);
-    const top = Number(style.top);
-    // Resolve the translate the card is placed with, then check the card stays in the stage.
-    const x = left - (transform?.includes("-50%") ? 122 : 0);
-    const y = top - (style.transform?.toString().includes("-100%") ? cardH : 0);
-    expect(x).toBeGreaterThanOrEqual(0);
-    expect(x + 244).toBeLessThanOrEqual(box.w);
-    expect(y).toBeGreaterThanOrEqual(0);
-    expect(y + cardH).toBeLessThanOrEqual(box.h);
+  const CW = 232;
+  const CH = 150;
+  const inside = (spot: { left: number; top: number }) => {
+    expect(spot.left).toBeGreaterThanOrEqual(0);
+    expect(spot.left + CW).toBeLessThanOrEqual(box.w);
+    expect(spot.top).toBeGreaterThanOrEqual(0);
+    expect(spot.top + CH).toBeLessThanOrEqual(box.h);
+  };
+  /** Does the card rectangle touch the circle? */
+  const touches = (spot: { left: number; top: number }, c: { x: number; y: number; r: number }) => {
+    const nx = Math.max(spot.left, Math.min(c.x, spot.left + CW));
+    const ny = Math.max(spot.top, Math.min(c.y, spot.top + CH));
+    return Math.hypot(nx - c.x, ny - c.y) < c.r;
   };
 
-  it("goes above a bubble with room above, below one without, and always stays inside", () => {
-    const above = placeCard({ x: 400, y: 380, r: 50 }, box.w, box.h, 178);
-    expect(above.transform).toContain("-100%");
-    inside(above, 178, String(above.transform));
-    const below = placeCard({ x: 400, y: 120, r: 50 }, box.w, box.h, 178);
-    expect(Number(below.top)).toBeGreaterThan(120);
-    inside(below, 178, String(below.transform));
+  it("sits outside the bubble it points at and inside the stage", () => {
+    for (const c of [
+      { x: 400, y: 380, r: 50 },
+      { x: 400, y: 120, r: 50 },
+      { x: 120, y: 250, r: 70 },
+      { x: 700, y: 250, r: 70 },
+      { x: 30, y: 30, r: 24 },
+      { x: 770, y: 470, r: 24 },
+    ]) {
+      const spot = placeCard(c, [], box.w, box.h, CW, CH);
+      inside(spot);
+      expect(touches(spot, c), JSON.stringify(c)).toBe(false);
+    }
+  });
+
+  it("keeps clear of its neighbours' words when another spot is free", () => {
+    const hovered = { x: 400, y: 250, r: 60 };
+    // Neighbours above and below, with room only at the sides.
+    const above = { x: 400, y: 110, r: 70 };
+    const below = { x: 400, y: 395, r: 70 };
+    const spot = placeCard(hovered, [above, below], box.w, box.h, CW, CH);
+    expect(touches(spot, hovered)).toBe(false);
+    expect(touches(spot, { ...above, r: 30 })).toBe(false);
+    expect(touches(spot, { ...below, r: 30 })).toBe(false);
   });
 
   it("slides along the edge instead of leaving the stage", () => {
-    const near = placeCard({ x: 10, y: 400, r: 30 }, box.w, box.h, 178);
-    expect(Number(near.left)).toBeGreaterThanOrEqual(122);
-    const far = placeCard({ x: 790, y: 400, r: 30 }, box.w, box.h, 178);
-    expect(Number(far.left)).toBeLessThanOrEqual(box.w - 122);
+    const near = placeCard({ x: 10, y: 400, r: 30 }, [], box.w, box.h, CW, CH);
+    expect(near.left).toBeGreaterThanOrEqual(0);
+    const far = placeCard({ x: 790, y: 400, r: 30 }, [], box.w, box.h, CW, CH);
+    expect(far.left + CW).toBeLessThanOrEqual(box.w);
   });
 
-  it("moves beside, or over, a bubble that fills the stage", () => {
-    const huge = placeCard({ x: 300, y: 250, r: 240 }, box.w, box.h, 178);
-    expect(huge.transform).toBeUndefined();
-    inside(huge, 178);
-    const everything = placeCard({ x: 400, y: 250, r: 400 }, box.w, box.h, 178);
-    inside(everything, 178);
+  it("falls back to the stage when a bubble fills it", () => {
+    inside(placeCard({ x: 300, y: 250, r: 240 }, [], box.w, box.h, CW, CH));
+    inside(placeCard({ x: 400, y: 250, r: 400 }, [], box.w, box.h, CW, CH));
   });
 });
