@@ -682,14 +682,23 @@ pub(crate) fn prepare_for_setup(state: &AppState) -> Result<String, ApiError> {
     Ok(dir.to_string_lossy().into_owned())
 }
 
-/// After setup committed: fill the sample folder. A failure here is logged, not fatal;
-/// "Add sample files" in the app tops it up later.
-pub(crate) fn finish_setup(state: &AppState) {
-    let dir = sample_dir(&state.data_dir);
-    if let Err(err) = populate(&dir) {
-        tracing::warn!(error = err.message, "could not write the sample files");
+/// After setup committed: fill the sample folder and index it, so Search works the moment
+/// the first page loads. A failure here is logged, not fatal: "Add sample files" tops it up later.
+pub(crate) async fn finish_setup(state: &AppState) {
+    let worker = state.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        let _turn = lock();
+        if let Err(err) = populate(&sample_dir(&worker.data_dir)) {
+            tracing::warn!(error = err.message, "could not write the sample files");
+        }
+        if let Err(err) = index::scan_all(&worker) {
+            tracing::warn!(error = err.message, "index scan after setup failed");
+        }
+    })
+    .await;
+    if done.is_err() {
+        tracing::warn!("sample file setup task failed");
     }
-    state.index_touch();
 }
 
 #[cfg(test)]

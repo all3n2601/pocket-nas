@@ -237,9 +237,7 @@ async fn setup_can_start_from_the_sample_folder_alone() {
     assert!(dir.path().join("data/sample-files/Welcome to Pocket NAS.md").is_file());
     let status = json_of(call(&server, reqwest::Method::GET, "/api/v1/sample").await).await;
     assert_eq!(status["installed"], true);
-    // Search sees it without anyone clicking Rescan, once the first scan has run.
-    let rescan = call(&server, reqwest::Method::POST, "/api/v1/index/rescan").await;
-    assert_eq!(rescan.status(), 200);
+    // Search sees it at once: nobody has to click Rescan or wait for the next scan.
     let found = json_of(call(&server, reqwest::Method::GET, "/api/v1/search?q=welcome").await).await;
     assert!(!found["results"].as_array().unwrap().is_empty());
 }

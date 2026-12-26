@@ -345,7 +345,7 @@ pub async fn setup(
         ))
     })?;
     if body.sample_files {
-        crate::sample::finish_setup(&state);
+        crate::sample::finish_setup(&state).await;
     }
     let secure = should_mark_secure_cookie(&headers, state.proxy_trusted_for(peer));
     Ok(auth_response(StatusCode::CREATED, &token, user, secure))
