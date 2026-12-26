@@ -32,6 +32,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Static marketing site in `site/`.
 - Project documentation: contributing guide, code of conduct, security policy, support guide, issue and pull request templates, CI workflow and development guide.
 
+### Security
+
+- Only an owner or admin can change the assistant provider, base URL or API key. A saved key is tied to the provider and address it was saved for: changing either needs a new key, and the key is never sent to another address. Existing keys for an OpenAI-compatible server must be entered again once.
+- Only an owner or admin can add, change or remove shares, browse the computer's folders, or change the photo backup target. Members could previously share any folder of the computer.
+- A share can no longer include the server's own data folder (account database and keys), and an older share that does cannot reach it. A share that sits inside the data folder stops working: move it or the data folder.
+- Share-link passwords are rate limited (5 wrong guesses lock the link for 15 minutes).
+- The assistant never follows redirects, refuses link-local and cloud metadata addresses, pins DNS, and an undo can only run once and never overwrites files.
+- Added security headers, a Content-Security-Policy for the web UI, and refusal of cross-site writes.
+- Zip downloads cannot carry path-traversal names; the trash folder name and Windows device names cannot be used as file names; upload chunks and zip builds are limited.
+- The assistant key file and a new data folder are readable by the server's user only.
+- Updated SQLite (RUSTSEC-2026-0459). See [docs/security-audit.md](docs/security-audit.md).
+
 ### Changed
 
 - Renamed the project from Hearth to Pocket NAS. Old `HEARTH_*` and `NAS_*` environment variables, the `hearth.db` file name and the `.hearth-trash` folder keep working.
