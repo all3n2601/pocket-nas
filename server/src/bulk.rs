@@ -18,6 +18,15 @@ use crate::{auth, db, paths, trash, AppState};
 
 const MAX_ZIP_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB safety cap
 const MAX_ZIP_FILES: usize = 5000;
+/// A zip is built in memory (up to 1 GiB), so only a few are built at once.
+const MAX_ZIP_BUILDS: usize = 2;
+static ZIP_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(MAX_ZIP_BUILDS);
+
+fn zip_slot() -> Result<tokio::sync::SemaphorePermit<'static>, ApiError> {
+    ZIP_SLOTS
+        .try_acquire()
+        .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "too many downloads in progress, try again shortly"))
+}
 
 fn share_and_root(state: &AppState, share_id: i64, write: bool) -> Result<(db::ShareRecord, PathBuf), ApiError> {
     let share = state
@@ -249,6 +258,7 @@ pub async fn zip_get(
     } else {
         format!("{}.zip", sanitize_zip_name(resolved.relative.rsplit('/').next().unwrap_or("archive")))
     };
+    let _slot = zip_slot()?;
     let bytes = tokio::task::spawn_blocking(move || build_zip(&[(resolved.relative, resolved.absolute)]))
         .await
         .map_err(|_| ApiError::internal())??;
@@ -278,6 +288,7 @@ pub async fn zip_post(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| sanitize_zip_name(&share.name));
     let archive_name = format!("{base}.zip");
+    let _slot = zip_slot()?;
     let bytes = tokio::task::spawn_blocking(move || build_zip(&targets))
         .await
         .map_err(|_| ApiError::internal())??;
@@ -347,7 +358,8 @@ fn build_zip(targets: &[(String, PathBuf)]) -> Result<Vec<u8>, ApiError> {
         File::open(path)?.read_to_end(&mut data)?;
         let crc = crc32(&data);
         let size = data.len() as u32;
-        let name_bytes = zip_name.as_bytes();
+        let safe_name = zip_entry_name(zip_name);
+        let name_bytes = safe_name.as_bytes();
         let offset = out.len() as u32;
 
         // Local file header (STORE method = 0)
@@ -405,6 +417,19 @@ fn build_zip(targets: &[(String, PathBuf)]) -> Result<Vec<u8>, ApiError> {
     Ok(out)
 }
 
+/// A file name on disk may hold a backslash or a colon (legal on Linux and macOS). Unzipping on
+/// Windows reads `\` as a folder separator and `C:` as a drive, so `..\..\x` would write outside the
+/// folder the user chose to extract into (zip-slip). Every entry name is rebuilt from plain segments.
+fn zip_entry_name(name: &str) -> String {
+    let parts: Vec<String> = name
+        .split('/')
+        .filter(|seg| !seg.is_empty() && *seg != "." && *seg != "..")
+        .map(|seg| seg.replace(['\\', ':'], "_"))
+        .map(|seg| if seg.chars().all(|c| c == '.') { "_".repeat(seg.len()) } else { seg })
+        .collect();
+    if parts.is_empty() { "file".to_string() } else { parts.join("/") }
+}
+
 fn collect_files(abs: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) -> Result<(), ApiError> {
     if out.len() >= MAX_ZIP_FILES {
         return Err(ApiError::bad("too many files for zip download"));
@@ -441,4 +466,20 @@ fn crc32(bytes: &[u8]) -> u32 {
         }
     }
     !crc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zip_entry_names_cannot_climb_out_of_the_extraction_folder() {
+        assert_eq!(zip_entry_name("Docs/a.txt"), "Docs/a.txt");
+        assert_eq!(zip_entry_name(r"..\..\evil.dll"), ".._.._evil.dll");
+        for name in [r"..\..\evil.dll", "../../evil", "/abs/x", r"C:\Windows\x", "a/../../b", "..", "./."] {
+            let out = zip_entry_name(name);
+            assert!(!out.contains('\\') && !out.contains(':') && !out.starts_with('/'), "{name} -> {out}");
+            assert!(out.split('/').all(|seg| seg != ".." && seg != "." && !seg.is_empty()), "{name} -> {out}");
+        }
+    }
 }

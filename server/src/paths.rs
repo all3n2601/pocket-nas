@@ -151,8 +151,27 @@ fn has_drive_prefix(value: &str) -> bool {
     bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
+/// Names Windows treats as devices (`CON`, `NUL`, `COM1`, `aux.txt`, ...) or silently rewrites
+/// (a trailing dot or space is dropped, so `.hearth-trash.` would reach `.hearth-trash`).
+/// Opening a device name in a share folder does not create a file. Enforced on Windows only, where
+/// it matters; Linux and macOS may name files `con.txt`.
+pub fn windows_unsafe_name(seg: &str) -> bool {
+    if seg.ends_with('.') || seg.ends_with(' ') {
+        return true;
+    }
+    let stem = seg.split('.').next().unwrap_or(seg).trim_end_matches(' ').to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0')
+}
+
 fn is_single_segment(seg: &str) -> bool {
     if seg.is_empty() || seg == "." || seg == ".." {
+        return false;
+    }
+    if cfg!(windows) && windows_unsafe_name(seg) {
         return false;
     }
     if seg.contains(['\\', '/', ':', '\0']) {
@@ -332,6 +351,8 @@ pub fn require_filename(name: &str) -> Result<String, ApiError> {
         || seg == ".."
         || seg.contains([':', '\0', '/', '\\'])
         || seg.chars().count() > 240
+        || seg.eq_ignore_ascii_case(TRASH_DIR)
+        || (cfg!(windows) && windows_unsafe_name(seg))
     {
         return Err(ApiError::bad("invalid filename"));
     }
@@ -374,7 +395,13 @@ pub fn safe_filename(name: &str) -> Result<String, ApiError> {
             .collect();
     }
     let cleaned = last.trim().trim_end_matches(['.', ' ']).to_string();
-    if cleaned.is_empty() || cleaned == "." || cleaned == ".." || cleaned.chars().count() > 240 {
+    if cleaned.is_empty()
+        || cleaned == "."
+        || cleaned == ".."
+        || cleaned.chars().count() > 240
+        || cleaned.eq_ignore_ascii_case(TRASH_DIR)
+        || (cfg!(windows) && windows_unsafe_name(&cleaned))
+    {
         return Err(ApiError::bad("invalid filename"));
     }
     Ok(cleaned)
@@ -528,6 +555,25 @@ mod tests {
         assert_eq!(err.message, "path escapes share");
         let err = resolve_in_share(&share, "foo/../../share2/secret.txt", true).unwrap_err();
         assert_eq!(err.message, "path escapes share");
+    }
+
+    #[test]
+    fn windows_device_and_rewritten_names_are_recognised() {
+        for bad in ["CON", "con", "Nul.txt", "aux.tar.gz", "COM1", "lpt9.log", "COM1 .txt", "name.", "name ", ".hearth-trash.", "CONIN$"] {
+            assert!(windows_unsafe_name(bad), "{bad}");
+        }
+        for ok in ["console", "COM0", "COM10", "LPT", "communication.txt", "a.con", "nul2", ".hearth-trash", "report.pdf"] {
+            assert!(!windows_unsafe_name(ok), "{ok}");
+        }
+    }
+
+    #[test]
+    fn the_trash_folder_name_cannot_be_uploaded_as_a_file() {
+        for name in [".hearth-trash", ".HEARTH-TRASH", "dir/.hearth-trash"] {
+            assert!(require_filename(name).is_err(), "{name}");
+            assert!(safe_filename(name).is_err(), "{name}");
+        }
+        assert!(require_filename("a.hearth-trash").is_ok());
     }
 
     #[test]

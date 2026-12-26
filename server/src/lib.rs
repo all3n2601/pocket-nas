@@ -294,7 +294,11 @@ fn upload_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/shares/{id}/upload", post(files::upload))
         .route("/api/v1/public/links/{token}/upload", post(sharing::public_link_upload))
-        .route("/api/v1/uploads/{id}", patch(uploads::patch_upload))
+        // A chunk is at most CHUNK_LIMIT: refuse more while reading, not after buffering 512 MB.
+        .route(
+            "/api/v1/uploads/{id}",
+            patch(uploads::patch_upload).layer(DefaultBodyLimit::max(uploads::CHUNK_LIMIT)),
+        )
         .route("/api/v1/backup/upload", post(backup::upload))
         .layer(DefaultBodyLimit::max(LARGE_BODY))
 }

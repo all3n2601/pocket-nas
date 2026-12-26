@@ -569,3 +569,110 @@ async fn cross_origin_writes_with_a_session_cookie_are_refused() {
         .unwrap();
     assert_eq!(app.status(), 201);
 }
+
+#[tokio::test]
+async fn share_link_passwords_cannot_be_guessed_without_limit() {
+    let (dir, server) = fresh().await;
+    std::fs::write(dir.path().join("share").join("secret.txt"), b"top secret").unwrap();
+    let made: Value = server
+        .client
+        .post(format!("{}/api/v1/share-links", server.base))
+        .json(&json!({ "share_id": 1, "path": "secret.txt", "mode": "download", "password": "open-sesame" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let token = made["token"].as_str().unwrap().to_string();
+    let anon = reqwest::Client::new();
+    let try_password = |pw: String| {
+        let anon = anon.clone();
+        let url = format!("{}/api/v1/public/links/{token}/download", server.base);
+        async move { anon.get(url).header("x-link-password", pw).send().await.unwrap() }
+    };
+    for guess in ["a", "b", "c", "d", "e"] {
+        assert_eq!(try_password(guess.to_string()).await.status(), 401);
+    }
+    // The link is now locked, even for the right password, and tells the caller how long.
+    let locked = try_password("open-sesame".to_string()).await;
+    assert_eq!(locked.status(), 429);
+    assert!(locked.headers().contains_key("retry-after"));
+    // The query-string form counts too.
+    let via_query = anon
+        .get(format!("{}/api/v1/public/links/{token}/download?password=open-sesame", server.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(via_query.status(), 429);
+
+    // A different link is not affected by that lock (the address has not hit its own cap).
+    let other: Value = server
+        .client
+        .post(format!("{}/api/v1/share-links", server.base))
+        .json(&json!({ "share_id": 1, "path": "secret.txt", "mode": "download", "password": "another-one" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let ok = anon
+        .get(format!("{}/api/v1/public/links/{}/download", server.base, other["token"].as_str().unwrap()))
+        .header("x-link-password", "another-one")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), 200);
+    assert_eq!(ok.bytes().await.unwrap().as_ref(), b"top secret");
+}
+
+#[tokio::test]
+async fn zip_entry_names_are_plain_even_when_a_file_name_holds_backslashes() {
+    let (dir, server) = fresh().await;
+    // Legal on Linux and macOS; extracting on Windows would treat the backslashes as folders.
+    let name = r"..\..\evil.dll";
+    if std::fs::write(dir.path().join("share").join(name), b"x").is_err() {
+        return; // this file system cannot hold the name, so there is nothing to test
+    }
+    let zip = server.client.get(format!("{}/api/v1/shares/1/zip", server.base)).send().await.unwrap();
+    assert_eq!(zip.status(), 200);
+    let bytes = zip.bytes().await.unwrap();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(!text.contains(r"..\"), "the entry name must not keep backslashes");
+    assert!(text.contains(".._.._evil.dll"));
+}
+
+#[tokio::test]
+async fn upload_chunks_over_the_limit_are_refused_while_reading() {
+    let (_dir, server) = fresh().await;
+    let created: Value = server
+        .client
+        .post(format!("{}/api/v1/uploads", server.base))
+        .json(&json!({ "share_id": 1, "directory": "", "filename": "big.bin", "total_size": 100u64 * 1024 * 1024 }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = created["id"].as_str().unwrap();
+    let too_big = server
+        .client
+        .patch(format!("{}/api/v1/uploads/{id}", server.base))
+        .header("upload-offset", "0")
+        .body(vec![0u8; 33 * 1024 * 1024])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(too_big.status(), 413);
+    let fine = server
+        .client
+        .patch(format!("{}/api/v1/uploads/{id}", server.base))
+        .header("upload-offset", "0")
+        .body(vec![0u8; 1024])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(fine.status(), 200);
+}

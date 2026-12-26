@@ -14,7 +14,7 @@ use crate::files::{self, StoredFile};
 use crate::paths;
 use crate::{error::ApiError, AppState};
 
-const CHUNK_LIMIT: usize = 32 * 1024 * 1024;
+pub(crate) const CHUNK_LIMIT: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CreateUpload {
