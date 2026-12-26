@@ -420,3 +420,21 @@ fn restoring_the_live_file_onto_itself_is_refused() {
     let err = restore_database(dir.path(), &db_path, at(2026, 12, 26, 9)).unwrap_err();
     assert!(err.contains("live database"), "{err}");
 }
+
+#[test]
+fn restore_drops_sign_in_tokens_even_from_a_hand_copied_file() {
+    let source = fixture();
+    // A raw copy of a live database (not one of our scrubbed snapshots) holds a session.
+    source.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    let raw = source.data().join("raw-copy.db");
+    fs::copy(&source.db_path, &raw).unwrap();
+    assert_eq!(count(&Connection::open(&raw).unwrap(), "sessions"), 1);
+
+    let target = tempfile::tempdir().unwrap();
+    restore_database(target.path(), &raw, at(2026, 12, 26, 9)).unwrap();
+    let live = Connection::open(target.path().join("hearth.db")).unwrap();
+    assert_eq!(count(&live, "sessions"), 0);
+    assert_eq!(count(&live, "uploads"), 0);
+    assert_eq!(count(&live, "users"), 1);
+    assert!(raw.exists() && count(&Connection::open(&raw).unwrap(), "sessions") == 1, "the file you passed in is not modified");
+}

@@ -515,6 +515,21 @@ pub fn validate_backup_file(file: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Empties `sessions` and `uploads` in the (private, staged) copy that is about to be installed.
+fn clear_logins_in(staged: &Path) -> Result<(), String> {
+    let fail = |e: rusqlite::Error| format!("prepare the backup for use: {e}");
+    let conn = Connection::open_with_flags(staged, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(fail)?;
+    let _: String = conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0)).map_err(fail)?;
+    conn.pragma_update(None, "secure_delete", "ON").map_err(fail)?;
+    let tx = conn.unchecked_transaction().map_err(fail)?;
+    tx.execute("DELETE FROM sessions", []).map_err(fail)?;
+    tx.execute("DELETE FROM uploads", []).map_err(fail)?;
+    tx.commit().map_err(fail)?;
+    drop(conn);
+    remove_sidecars(staged);
+    Ok(())
+}
+
 /// Errors if another process has the live database open. A running server keeps it open in WAL
 /// mode, which an exclusive-locking connection cannot join.
 pub fn ensure_database_not_in_use(db_path: &Path) -> Result<(), String> {
@@ -562,6 +577,9 @@ pub fn restore_database(data_dir: &Path, source: &Path, now: DateTime<Utc>) -> R
 fn install_staged(data_dir: &Path, live: &Path, target: &Path, staged: &Path, now: DateTime<Utc>) -> Result<Restored, String> {
     validate_backup_file(staged)?;
     restrict_permissions(staged);
+    // A file the operator copied by hand may still hold live sign-in tokens: never carry those
+    // over. Our own snapshots are already empty here.
+    clear_logins_in(staged)?;
 
     let mut moved_aside = None;
     if live.exists() {
