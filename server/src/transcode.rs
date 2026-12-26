@@ -965,7 +965,7 @@ fn estimate(
     let rate = speed
         .or_else(|| {
             let secs = elapsed.as_secs_f64();
-            (secs > 0.0).then(|| out_us as f64 / 1_000_000.0 / secs)
+            (secs > 0.0).then_some(out_us as f64 / 1_000_000.0 / secs)
         })
         .filter(|rate| *rate > 0.0);
     (Some(percent), rate.map(|rate| (remaining / rate).ceil() as u64))
