@@ -510,13 +510,25 @@ async fn responses_carry_security_headers() {
         assert_eq!(r.headers()["x-content-type-options"], "nosniff", "{name}");
     }
 
-    // The web UI shell, when built, carries the page policy.
+    // Whatever the fallback answers (the UI page when web/dist is built, a bare 404 when it is
+    // not), it carries the basic headers; the page policy is checked only when it is a page.
     let page = server.client.get(format!("{}/some/ui/route", server.base)).send().await.unwrap();
     assert_eq!(page.headers()["x-content-type-options"], "nosniff");
-    if page.headers()["content-type"].to_str().unwrap().starts_with("text/html") {
+    assert_eq!(page.headers()["x-frame-options"], "DENY");
+    let is_page = page
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/html"));
+    if is_page {
         let csp = page.headers()["content-security-policy"].to_str().unwrap().to_string();
         assert!(csp.contains("script-src 'self';") && csp.contains("frame-ancestors 'none'"), "{csp}");
     }
+    // An unknown API route is a JSON 404 with the API policy.
+    let missing = server.client.get(format!("{}/api/v1/nope", server.base)).send().await.unwrap();
+    assert_eq!(missing.status(), 404);
+    assert_eq!(missing.headers()["x-content-type-options"], "nosniff");
+    assert!(missing.headers()["content-security-policy"].to_str().unwrap().contains("default-src 'none'"));
 }
 
 #[tokio::test]
