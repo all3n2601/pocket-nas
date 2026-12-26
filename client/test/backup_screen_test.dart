@@ -75,7 +75,10 @@ void main() {
   });
 
   testWidgets('the screen has the run button, the Wi-Fi switch and the device name', (tester) async {
-    phoneSize(tester);
+    // The screen is a lazy ListView. At 800 px the run button sits at the edge of the
+    // build extent and is only built on some hosts (it failed on Linux CI), so use a
+    // viewport tall enough to build every row everywhere.
+    phoneSize(tester, height: 1400);
     reduceMotion(tester);
     SharedPreferences.setMockInitialValues({});
     final prefs = await AppPreferences.load();
