@@ -407,6 +407,7 @@ pub struct UserRecord {
     pub id: i64,
     pub username: String,
     pub password_hash: String,
+    pub role: String,
 }
 
 #[derive(Debug, Clone)]
@@ -462,13 +463,14 @@ pub fn insert_user(
 
 pub fn find_user(conn: &Connection, username: &str) -> Result<Option<UserRecord>, ApiError> {
     conn.query_row(
-        "SELECT id, username, password_hash FROM users WHERE username = ?1",
+        "SELECT id, username, password_hash, role FROM users WHERE username = ?1",
         params![username],
         |row| {
             Ok(UserRecord {
                 id: row.get(0)?,
                 username: row.get(1)?,
                 password_hash: row.get(2)?,
+                role: row.get(3)?,
             })
         },
     )
@@ -626,14 +628,14 @@ pub fn find_session_user(
     conn: &Connection,
     token_hash: &str,
     now: &str,
-) -> Result<Option<(i64, String)>, ApiError> {
+) -> Result<Option<(i64, String, String)>, ApiError> {
     conn.query_row(
-        "SELECT u.id, u.username
+        "SELECT u.id, u.username, u.role
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ?1 AND s.expires_at > ?2",
         params![token_hash, now],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )
     .optional()
     .map_err(db_err)
@@ -1151,7 +1153,7 @@ mod tests {
         assert_ne!(rows[0].0, rows[1].0, "ids must be unique");
         assert_eq!(
             find_session_user(&conn, "old-hash", "2026-06-01T00:00:00Z").unwrap(),
-            Some((1, "ada".to_string()))
+            Some((1, "ada".to_string(), "owner".to_string()))
         );
     }
 

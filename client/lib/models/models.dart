@@ -1,15 +1,27 @@
 class PocketNasUser {
-  const PocketNasUser({required this.id, required this.username});
+  const PocketNasUser({
+    required this.id,
+    required this.username,
+    this.role = 'owner',
+  });
 
   factory PocketNasUser.fromJson(Map<String, dynamic> json) {
     return PocketNasUser(
       id: json['id'] as int,
       username: json['username'] as String,
+      // Servers from before roles were reported only had owners.
+      role: json['role'] as String? ?? 'owner',
     );
   }
 
   final int id;
   final String username;
+
+  /// `owner`, `admin` or `member`.
+  final String role;
+
+  /// Owners and admins may change server-wide settings.
+  bool get isAdmin => role == 'owner' || role == 'admin';
 }
 
 class AuthResult {

@@ -21,6 +21,8 @@ const COOKIE: &str = "pocket_nas_session";
 pub struct UserOut {
     pub id: i64,
     pub username: String,
+    /// `owner`, `admin` or `member`.
+    pub role: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -182,9 +184,9 @@ pub fn require_session(state: &AppState, headers: &HeaderMap) -> Result<(UserOut
         let now = db::now_rfc3339();
         for token in bearer.iter().chain(cookie.iter()) {
             let hash = token_hash(token);
-            if let Some((id, username)) = db::find_session_user(conn, &hash, &now)? {
+            if let Some((id, username, role)) = db::find_session_user(conn, &hash, &now)? {
                 let _ = db::touch_session(conn, &hash, &now);
-                return Ok(Some((UserOut { id, username }, hash)));
+                return Ok(Some((UserOut { id, username, role }, hash)));
             }
         }
         Ok(None)
@@ -195,7 +197,7 @@ pub fn require_session(state: &AppState, headers: &HeaderMap) -> Result<(UserOut
 fn auth_response(status: StatusCode, token: &str, user: UserOut, secure: bool) -> Response {
     let body = serde_json::json!({
         "token": token,
-        "user": { "id": user.id, "username": user.username }
+        "user": { "id": user.id, "username": user.username, "role": user.role }
     });
     (
         status,
@@ -291,6 +293,9 @@ pub async fn setup(
         body.shares.push(SetupShare { name: crate::sample::SHARE_NAME.to_string(), path, writable: true });
     }
     let shares = prepare_shares(&body.shares)?;
+    for share in &shares {
+        crate::files::reject_data_dir(&state, &share.path)?;
+    }
     let backup_path = paths::prepare_share_dir(&body.backup.share_path)?;
     if !shares
         .iter()
@@ -341,6 +346,7 @@ pub async fn setup(
             UserOut {
                 id: user_id,
                 username,
+                role: "owner".to_string(),
             },
         ))
     })?;
@@ -370,7 +376,7 @@ fn dummy_hash() -> &'static str {
     HASH.get_or_init(|| hash_password("pocket-nas-dummy-password").unwrap_or_default())
 }
 
-fn unix_now() -> u64 {
+pub(crate) fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -487,6 +493,7 @@ pub async fn login(
         UserOut {
             id: user.id,
             username: user.username,
+            role: user.role,
         },
         secure,
     ))

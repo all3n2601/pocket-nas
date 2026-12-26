@@ -57,9 +57,11 @@ Map<String, Object?> chatJson() => {
 Harness harness({
   Map<String, FakeResponse Function(dynamic)> extra = const {},
   bool hasKey = false,
+  String role = 'owner',
 }) =>
     Harness({
       'GET /api/v1/shares': json([share(1, 'Media'), share(2, 'Archive')]),
+      'GET /api/v1/me': json({'id': 1, 'username': 'ada', 'role': role}),
       'GET /api/v1/ai/settings': json(settingsJson(hasKey: hasKey)),
       ...extra.map((k, v) => MapEntry(k, (o) => v(o))),
     });
@@ -274,10 +276,48 @@ void main() {
     expect(model.controller!.text, 'llama3.2');
   });
 
+  testWidgets('a member can chat but never sees the settings editor',
+      (tester) async {
+    await pumpAssistant(tester, harness(role: 'member'));
+    expect(find.text('Assistant'), findsOneWidget);
+    expect(find.byKey(const Key('ai-prompt')), findsOneWidget);
+    expect(find.byTooltip('AI settings'), findsNothing);
+  });
+
+  testWidgets('an admin sees the settings editor', (tester) async {
+    await pumpAssistant(tester, harness(role: 'admin'));
+    expect(find.byTooltip('AI settings'), findsOneWidget);
+  });
+
+  testWidgets('changing provider with a stored key needs a new key first',
+      (tester) async {
+    final h = harness(hasKey: true, extra: {
+      'PUT /api/v1/ai/settings': (_) => const FakeResponse(200, {'ok': true}),
+    });
+    await pumpAssistant(tester, h);
+    await tester.tap(find.byTooltip('AI settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OpenAI'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Anthropic').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save AI settings'));
+    await tester.tap(find.text('Save AI settings'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Enter a new API key'), findsOneWidget);
+    expect(h.adapter.requests, isNot(contains('PUT /api/v1/ai/settings')));
+
+    await tester.enterText(find.byKey(const Key('ai-api-key')), 'sk-ant');
+    await tester.tap(find.text('Save AI settings'));
+    await tester.pumpAndSettle();
+    expect(h.adapter.requests, contains('PUT /api/v1/ai/settings'));
+  });
+
   testWidgets('a failed settings load shows the reason with Retry',
       (tester) async {
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/me': json({'id': 1, 'username': 'ada', 'role': 'owner'}),
       'GET /api/v1/ai/settings': json({'error': 'settings are unwell'}, 500),
     });
     await pumpAssistant(tester, h);

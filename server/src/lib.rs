@@ -17,6 +17,7 @@ mod disks;
 mod dupes;
 mod error;
 mod files;
+mod hardening;
 mod housekeeping;
 mod index;
 pub mod instance;
@@ -52,6 +53,7 @@ pub struct AppState {
     trust_proxy: bool,
     restore_lock: Arc<Mutex<()>>,
     dbbackup: Arc<dbbackup::Runtime>,
+    zip_slots: Arc<tokio::sync::Semaphore>,
     proxy_warned: Arc<std::sync::atomic::AtomicBool>,
     index: Arc<index::IndexRuntime>,
     dupes: Arc<dupes::DupesRuntime>,
@@ -122,6 +124,7 @@ fn router_for(state: AppState) -> Router {
         .merge(mcp::router())
         .fallback(web::fallback)
         .layer(axum::middleware::from_fn_with_state(state.clone(), index::touch_after_change))
+        .layer(axum::middleware::from_fn(hardening::guard))
         .with_state(state)
 }
 
@@ -131,9 +134,18 @@ pub(crate) fn new_state(data_dir: PathBuf) -> AppState {
 }
 
 fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState {
+    // A data folder this server creates is private to its user: it holds the account database,
+    // the assistant key file and unfinished uploads. An existing folder is left as the owner set it.
+    let fresh = !data_dir.exists();
     std::fs::create_dir_all(data_dir.join("uploads")).unwrap_or_else(|err| {
         panic!("create data directory {}: {err}", data_dir.display());
     });
+    #[cfg(unix)]
+    if fresh {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700));
+    }
+    paths::protect_data_dir(&data_dir);
     let db_path = resolve_database_file(&data_dir);
     let conn = db::open_checked(&db_path).unwrap_or_else(|err| {
         panic!("cannot open database {}: {err}", db_path.display());
@@ -144,6 +156,7 @@ fn new_state_with_ffmpeg(data_dir: PathBuf, ffmpeg: Option<PathBuf>) -> AppState
         limiter: Arc::new(ratelimit::LoginLimiter::new()),
         restore_lock: Arc::new(Mutex::new(())),
         dbbackup: Arc::new(dbbackup::Runtime::new()),
+        zip_slots: Arc::new(tokio::sync::Semaphore::new(bulk::MAX_ZIP_BUILDS)),
         proxy_warned: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         index: Arc::new(index::IndexRuntime::new()),
         dupes: Arc::new(dupes::DupesRuntime::new()),
@@ -302,7 +315,11 @@ fn upload_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/shares/{id}/upload", post(files::upload))
         .route("/api/v1/public/links/{token}/upload", post(sharing::public_link_upload))
-        .route("/api/v1/uploads/{id}", patch(uploads::patch_upload))
+        // A chunk is at most CHUNK_LIMIT: refuse more while reading, not after buffering 512 MB.
+        .route(
+            "/api/v1/uploads/{id}",
+            patch(uploads::patch_upload).layer(DefaultBodyLimit::max(uploads::CHUNK_LIMIT)),
+        )
         .route("/api/v1/backup/upload", post(backup::upload))
         .layer(DefaultBodyLimit::max(LARGE_BODY))
 }

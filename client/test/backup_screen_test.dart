@@ -89,10 +89,14 @@ void main() {
     final h = Harness({});
     await tester.pumpWidget(app(Scaffold(body: BackupScreen(api: h.api, preferences: prefs))));
     await tester.pumpAndSettle();
-    expect(find.text('Run backup now'), findsOneWidget);
+    // Off-stage matches count: on a desktop without a camera roll an extra paragraph pushes the
+    // button below the phone-sized viewport, where the lazy list has not built it.
+    expect(find.text('Run backup now', skipOffstage: false), findsOneWidget);
     expect(find.text('Wi‑Fi only'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Device name'), findsOneWidget);
     expect(prefs.wifiOnly, isTrue);
+    // Without a camera roll (Linux desktop) the switch is disabled by design.
+    if (!photoRollSupported) return;
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(prefs.wifiOnly, isFalse);
