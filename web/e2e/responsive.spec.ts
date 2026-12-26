@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
+import { settled } from "./helpers";
 import { workRoot } from "./paths.mjs";
 
 const ROUTES = [
@@ -23,7 +24,7 @@ for (const width of WIDTHS) {
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(route.path);
       await page.locator(route.ready).first().waitFor();
-      await page.waitForTimeout(1200); // let entrance animations and rings settle
+      await settled(page); // let entrance animations and rings settle
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, "horizontal overflow in px").toBeLessThanOrEqual(0);
@@ -33,7 +34,6 @@ for (const width of WIDTHS) {
 
       if (width < 768) {
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-        await page.waitForTimeout(200);
         const gap = await page.evaluate(() => {
           const main = document.querySelector("main.frame-main");
           const tabs = document.querySelector(".rail-nav");
@@ -56,7 +56,7 @@ for (const width of WIDTHS) {
     await page.goto("/settings");
     await page.getByRole("tab", { name: /devices/i }).click();
     await page.getByText("This device").waitFor();
-    await page.waitForTimeout(600);
+    await settled(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     const scheme = info.project.name.replace("responsive-", "");
     await page.screenshot({ path: path.join(shots, `${scheme}-${width}-devices.png`) });
@@ -75,7 +75,7 @@ for (const width of WIDTHS) {
     const scheme = info.project.name.replace("responsive-", "");
     for (const label of ["Folders", "Phone backup", "Devices", "Appearance", "Server"]) {
       await page.getByRole("tab", { name: label }).click();
-      await page.waitForTimeout(350);
+      await settled(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${label} overflow`).toBeLessThanOrEqual(0);
       await page.screenshot({ path: path.join(shots, `${scheme}-${width}-settings-${label.toLowerCase().replace(/ /g, "-")}.png`) });
     }
@@ -100,7 +100,7 @@ for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: width < 768 ? 740 : 800 });
     await page.goto("/settings");
     await page.locator(".st-folder").first().waitFor();
-    await page.waitForTimeout(500);
+    await settled(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 }
@@ -110,7 +110,7 @@ test("login and setup-free pages render without overflow at 360px", async ({ bro
   const page = await context.newPage();
   await page.goto("/login");
   await page.getByRole("button", { name: "Sign in" }).waitFor();
-  await page.waitForTimeout(800);
+  await settled(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   const scheme = info.project.name.replace("responsive-", "");
   await page.screenshot({ path: path.join(shots, `${scheme}-360-login.png`) });

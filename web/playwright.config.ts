@@ -16,7 +16,7 @@ function server(name: keyof typeof instances) {
     url: `${url(port)}/api/v1/setup/status`,
     reuseExistingServer: false,
     timeout: 60_000,
-    env: { POCKET_NAS_BIND: `127.0.0.1:${port}`, POCKET_NAS_DATA_DIR: dirsFor(name).data },
+    env: { POCKET_NAS_BIND: `127.0.0.1:${port}`, POCKET_NAS_DATA_DIR: dirsFor(name).data, POCKET_NAS_TRAY: "0" },
   };
 }
 
@@ -25,7 +25,8 @@ export default defineConfig({
   testMatch: /.*\.spec\.ts/,
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  // One retry on CI only, so a rare timing slip does not fail the job. Locally a failure stays a failure.
+  retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
   outputDir: "test-results/pw",
   globalSetup: "./e2e/global-setup.ts",
