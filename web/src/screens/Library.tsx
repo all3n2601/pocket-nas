@@ -182,6 +182,7 @@ export function Library({ onLogout }: Props) {
             name={open.filename}
             src={urls?.src ?? mediaUrl(backupShareId, open.relative_path)}
             fallbackSrc={urls?.fallbackSrc}
+            convert={videoTranscoding ? { shareId: backupShareId, path: open.relative_path } : undefined}
             startsConverting={video && videoTranscoding && isConvertibleVideoFilename(open.filename)}
             downloadHref={downloadUrl(backupShareId, open.relative_path)}
             kind={video ? "video" : "image"}

@@ -388,6 +388,46 @@ class PocketNasApi {
     }
   }
 
+  /// Starts converting a video in the background (or joins the running conversion).
+  /// Answers at once with the current status.
+  Future<ConvertStatus> startConvert(int shareId, String path) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$baseUrl/api/v1/shares/$shareId/convert',
+        queryParameters: {'path': path},
+      );
+      return ConvertStatus.fromJson(response.data ?? const {});
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  /// Where the conversion of a video stands. Asking also keeps a running conversion alive.
+  Future<ConvertStatus> convertStatus(int shareId, String path) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '$baseUrl/api/v1/shares/$shareId/convert-status',
+        queryParameters: {'path': path},
+      );
+      return ConvertStatus.fromJson(response.data ?? const {});
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
+  /// Stops the conversion and removes its partial output.
+  Future<ConvertStatus> cancelConvert(int shareId, String path) async {
+    try {
+      final response = await _dio.delete<Map<String, dynamic>>(
+        '$baseUrl/api/v1/shares/$shareId/convert',
+        queryParameters: {'path': path},
+      );
+      return ConvertStatus.fromJson(response.data ?? const {});
+    } on DioException catch (e) {
+      throw PocketNasApiException.fromDio(e);
+    }
+  }
+
   /// Headers a native player must send, since it does not share this client's interceptors.
   Map<String, String> get streamHeaders {
     final t = _token;

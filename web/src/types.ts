@@ -23,6 +23,17 @@ export interface Capabilities {
   video_transcoding: boolean;
 }
 
+export type ConvertState = "idle" | "queued" | "converting" | "ready" | "failed" | "unsupported";
+
+/** Where the background conversion of one video stands (`GET .../convert-status`). */
+export interface ConvertStatus {
+  state: ConvertState;
+  /** 0 to 100, or null while the length of the video is unknown. */
+  percent: number | null;
+  eta_seconds: number | null;
+  error: string | null;
+}
+
 export interface Disk {
   name: string;
   path: string;

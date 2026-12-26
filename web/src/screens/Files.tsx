@@ -944,6 +944,7 @@ export function Files({ onLogout }: Props) {
           name={openFile.name}
           src={openVideo?.src ?? mediaUrl(activeShareId, openFile.path)}
           fallbackSrc={openVideo?.fallbackSrc}
+          convert={videoTranscoding ? { shareId: activeShareId, path: openFile.path } : undefined}
           startsConverting={
             openKind === "video" &&
             videoTranscoding &&

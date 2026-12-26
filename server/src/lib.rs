@@ -93,6 +93,7 @@ pub fn build_server_app(data_dir: PathBuf) -> Router {
     index::spawn_index_task(state.clone());
     dbbackup::spawn_auto_backup(state.clone());
     uploads::spawn_sweeper(state.clone());
+    transcode::spawn_shutdown_watcher(state.transcode.clone());
     router_for(state)
 }
 
@@ -237,6 +238,11 @@ fn json_router() -> Router<AppState> {
         .route("/api/v1/shares/{id}/download", get(files::download))
         .route("/api/v1/shares/{id}/stream", get(transcode::stream))
         .route("/api/v1/shares/{id}/thumb", get(thumbs::get))
+        .route("/api/v1/shares/{id}/convert-status", get(transcode::convert_status))
+        .route(
+            "/api/v1/shares/{id}/convert",
+            post(transcode::convert_start).delete(transcode::convert_cancel),
+        )
         .route("/api/v1/system/capabilities", get(transcode::capabilities))
         .route("/api/v1/system/backup", get(dbbackup::download))
         .route("/api/v1/system/backup/status", get(dbbackup::status))

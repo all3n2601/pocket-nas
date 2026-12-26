@@ -10,6 +10,9 @@ vi.mock("../api", async (orig) => ({
   getShares: vi.fn(),
   getShareFiles: vi.fn(),
   getCapabilities: vi.fn(),
+  startConvert: vi.fn(),
+  getConvertStatus: vi.fn(),
+  cancelConvert: vi.fn(),
   deleteFile: vi.fn(),
   renameFile: vi.fn(),
   mkdir: vi.fn(),
@@ -20,6 +23,9 @@ vi.mock("../api", async (orig) => ({
 const getShares = vi.mocked(api.getShares);
 const getShareFiles = vi.mocked(api.getShareFiles);
 const getCapabilities = vi.mocked(api.getCapabilities);
+const startConvert = vi.mocked(api.startConvert);
+const getConvertStatus = vi.mocked(api.getConvertStatus);
+const cancelConvert = vi.mocked(api.cancelConvert);
 const deleteFile = vi.mocked(api.deleteFile);
 const renameFile = vi.mocked(api.renameFile);
 const mkdir = vi.mocked(api.mkdir);
@@ -214,21 +220,26 @@ describe("Files", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("opens MKV from the converted stream when transcoding is available", async () => {
+  it("converts an MKV with progress, then plays the converted stream", async () => {
     getCapabilities.mockResolvedValue({ video_transcoding: true });
+    startConvert.mockResolvedValue({ state: "converting", percent: 42, eta_seconds: 60, error: null });
+    getConvertStatus.mockResolvedValue({ state: "ready", percent: 100, eta_seconds: 0, error: null });
     list([entry("movie.mkv")]);
     await renderFiles();
     await waitFor(() => expect(getCapabilities).toHaveBeenCalled());
     await userEvent.click(await screen.findByRole("button", { name: "movie.mkv" }));
     const dialog = await screen.findByRole("dialog", { name: "movie.mkv" });
-    const video = dialog.querySelector("video");
-    expect(video).not.toBeNull();
-    expect(video!.getAttribute("src")).toBe(api.convertedStreamUrl(1, "movie.mkv"));
-    expect(screen.getByRole("status")).toHaveTextContent("Converting video…");
+    expect(startConvert).toHaveBeenCalledWith(1, "movie.mkv");
+    expect(await within(dialog).findByText("Converting for playback… 42% (about 1 min left)")).toBeInTheDocument();
+    expect(dialog.querySelector("video")).toBeNull();
+    await waitFor(() => expect(dialog.querySelector("video")).not.toBeNull(), { timeout: 3000 });
+    expect(dialog.querySelector("video")!.getAttribute("src")).toBe(api.convertedStreamUrl(1, "movie.mkv"));
+    expect(cancelConvert).not.toHaveBeenCalled();
   });
 
-  it("falls back from direct playback to the converted stream, then shows a download link", async () => {
+  it("falls back from direct playback to a progress-tracked conversion, then shows a download link", async () => {
     getCapabilities.mockResolvedValue({ video_transcoding: true });
+    startConvert.mockResolvedValue({ state: "ready", percent: 100, eta_seconds: 0, error: null });
     list([entry("clip.mp4")]);
     await renderFiles();
     await waitFor(() => expect(getCapabilities).toHaveBeenCalled());
@@ -236,15 +247,35 @@ describe("Files", () => {
     const dialog = await screen.findByRole("dialog", { name: "clip.mp4" });
     const direct = dialog.querySelector("video") as HTMLVideoElement;
     expect(direct.getAttribute("src")).toBe(api.downloadUrl(1, "clip.mp4") + "&inline=true");
+    expect(startConvert).not.toHaveBeenCalled();
     fireEvent.error(direct);
-    const converted = dialog.querySelector("video") as HTMLVideoElement;
-    expect(converted.getAttribute("src")).toBe(api.convertedStreamUrl(1, "clip.mp4"));
+    await waitFor(() => expect(startConvert).toHaveBeenCalledWith(1, "clip.mp4"));
+    const converted = await waitFor(() => {
+      const el = dialog.querySelector("video") as HTMLVideoElement;
+      expect(el.getAttribute("src")).toBe(api.convertedStreamUrl(1, "clip.mp4"));
+      return el;
+    });
     fireEvent.error(converted);
     expect(within(dialog).getByRole("alert")).toHaveTextContent("This video can't be played in your browser.");
     expect(within(dialog).getByRole("link", { name: "Download instead" })).toHaveAttribute(
       "href",
       api.downloadUrl(1, "clip.mp4"),
     );
+  });
+
+  it("closing the player while an MKV converts cancels the conversion", async () => {
+    getCapabilities.mockResolvedValue({ video_transcoding: true });
+    startConvert.mockResolvedValue({ state: "converting", percent: 5, eta_seconds: null, error: null });
+    getConvertStatus.mockResolvedValue({ state: "converting", percent: 6, eta_seconds: null, error: null });
+    cancelConvert.mockResolvedValue({ state: "idle", percent: null, eta_seconds: null, error: null });
+    list([entry("movie.mkv")]);
+    await renderFiles();
+    await waitFor(() => expect(getCapabilities).toHaveBeenCalled());
+    await userEvent.click(await screen.findByRole("button", { name: "movie.mkv" }));
+    await screen.findByRole("progressbar");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(cancelConvert).toHaveBeenCalledWith(1, "movie.mkv", { keepalive: true });
   });
 
   it("still browses when capabilities cannot be loaded", async () => {

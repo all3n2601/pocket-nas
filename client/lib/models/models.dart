@@ -38,6 +38,30 @@ class Capabilities {
   final bool videoTranscoding;
 }
 
+/// Where the server's background conversion of one video stands.
+enum ConvertState { idle, queued, converting, ready, failed, unsupported }
+
+class ConvertStatus {
+  const ConvertStatus({required this.state, this.percent, this.etaSeconds, this.error});
+
+  factory ConvertStatus.fromJson(Map<String, dynamic> json) {
+    final name = json['state'] as String? ?? 'idle';
+    return ConvertStatus(
+      state: ConvertState.values.firstWhere((s) => s.name == name, orElse: () => ConvertState.idle),
+      percent: (json['percent'] as num?)?.toInt(),
+      etaSeconds: (json['eta_seconds'] as num?)?.toInt(),
+      error: json['error'] as String?,
+    );
+  }
+
+  final ConvertState state;
+
+  /// 0 to 100, or null while the length of the video is unknown.
+  final int? percent;
+  final int? etaSeconds;
+  final String? error;
+}
+
 class PocketNasShare {
   const PocketNasShare({
     required this.id,

@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Poc
 - Rust server with one-process hosting of the API, SQLite database, search index and built web UI.
 - Web UI and Flutter app (iOS, Android, macOS) with browse, upload, download, rename, move, copy and zip.
 - Video streaming with seeking, and optional `ffmpeg` conversion of MKV, AVI and HEVC files to MP4.
+- Video conversion now runs in the background with a live percentage and time estimate, a Cancel button, automatic playback when it is ready and a "Download original instead" option if it fails, in the web player and the app. Closing the player stops the conversion, so a big file no longer looks hung.
 - Search by file name and text content, with a Recent view and type and date filters.
 - Tidy up: storage breakdown, duplicate finder, large and old files, and junk finder.
 - Trash with 30-day retention, restore and delete forever. Deletes are never final.

@@ -28,6 +28,7 @@ import type {
   BackupSettings,
   BackupDevice,
   Capabilities,
+  ConvertStatus,
   Disk,
   FileList,
   SessionInfo,
@@ -250,6 +251,36 @@ export function thumbUrl(shareId: number, path: string, size: ThumbSize, version
 export function convertedStreamUrl(shareId: number, path: string): string {
   const q = new URLSearchParams({ path });
   return `${API}/shares/${shareId}/stream?${q}`;
+}
+
+function convertQuery(shareId: number, path: string): string {
+  return `/shares/${shareId}/convert?${new URLSearchParams({ path })}`;
+}
+
+/** Where the conversion of a video stands. Asking also keeps a running conversion alive. */
+export function getConvertStatus(shareId: number, path: string): Promise<ConvertStatus> {
+  const q = new URLSearchParams({ path });
+  return request<ConvertStatus>(`/shares/${shareId}/convert-status?${q}`).then((r) => r.data);
+}
+
+/** Starts converting in the background (or joins the running conversion) and answers at once. */
+export function startConvert(shareId: number, path: string): Promise<ConvertStatus> {
+  return request<ConvertStatus>(convertQuery(shareId, path), { method: "POST" }).then((r) => r.data);
+}
+
+/**
+ * Stops the conversion and removes its partial output. `keepalive` lets the request finish
+ * while the page is closing, which is when this runs for a closed player.
+ */
+export function cancelConvert(
+  shareId: number,
+  path: string,
+  options: { keepalive?: boolean } = {},
+): Promise<ConvertStatus> {
+  return request<ConvertStatus>(convertQuery(shareId, path), {
+    method: "DELETE",
+    keepalive: options.keepalive,
+  }).then((r) => r.data);
 }
 
 export function getBackupSettings(): Promise<BackupSettings> {

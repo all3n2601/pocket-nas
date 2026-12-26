@@ -123,7 +123,7 @@ Whatever you pick moves to the trash and can be restored for 30 days. For duplic
 
 Videos play straight from the server and can be seeked, on the web and in the app, without downloading first. MP4, MOV, M4V and WebM play directly.
 
-If `ffmpeg` is installed (or `POCKET_NAS_FFMPEG` points to it), the server can also convert MKV, AVI and HEVC files (and other videos the client can't play) into a browser-friendly MP4. Compatible streams are remuxed without re-encoding; the rest are transcoded to H.264/AAC. Converted files are kept in the data folder, capped at 4 GiB with the least recently used removed first, and served with the same sign-in and path checks as downloads. Without ffmpeg, those formats still just download, as before.
+If `ffmpeg` is installed (or `POCKET_NAS_FFMPEG` points to it), the server can also convert MKV, AVI and HEVC files (and other videos the client can't play) into a browser-friendly MP4. Compatible streams are remuxed without re-encoding; the rest are transcoded to H.264/AAC. A big file takes a while, so conversion runs in the background and you can watch it: the web player and the app show "Converting for playback… 42% (about 1 min left)" with a Cancel button, start playing by themselves when the file is ready, and offer the original file to download if the conversion fails. Closing the player stops the conversion, and a file is only played once it is complete. At most two conversions run at once and the rest wait their turn. Converted files are kept in the data folder, capped at 4 GiB with the least recently used removed first, and served with the same sign-in and path checks as downloads. Without ffmpeg, those formats still just download, as before.
 
 ## Assistant (web)
 
