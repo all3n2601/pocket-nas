@@ -14,6 +14,7 @@ export const instances = {
   search: { port: 8792 },
   tidy: { port: 8791 },
   sample: { port: 8790 },
+  csp: { port: 8789 },
 };
 
 export function dirsFor(name) {

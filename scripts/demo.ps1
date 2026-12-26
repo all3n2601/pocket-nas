@@ -250,7 +250,7 @@ function Start-DemoServer([string]$bindHost) {
   $env:POCKET_NAS_DATA_DIR = $DataDir
   $env:POCKET_NAS_BIND = "${bindHost}:$Port"
   try {
-    $script:Server = Start-Process -FilePath $ServerBin -WorkingDirectory $DemoDir -PassThru -NoNewWindow `
+    $script:Server = Start-Process -FilePath $ServerBin -ArgumentList '--no-tray' -WorkingDirectory $DemoDir -PassThru -NoNewWindow `
       -RedirectStandardOutput $LogFile -RedirectStandardError $ErrFile
   } finally {
     foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }

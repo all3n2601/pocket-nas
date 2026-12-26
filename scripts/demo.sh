@@ -266,7 +266,8 @@ start_server() {
     cd "$DEMO_DIR"
     unset POCKET_NAS_PUBLIC_URL POCKET_NAS_TRUST_PROXY HEARTH_BIND NAS_BIND HEARTH_DATA_DIR NAS_DATA_DIR
     export POCKET_NAS_DATA_DIR="$DATA_DIR" POCKET_NAS_BIND="$bind_host:$PORT"
-    exec "$SERVER_BIN" >>"$LOG_FILE" 2>&1
+    # --no-tray: the demo is a terminal session, and the tray icon would add a second way to quit it.
+    exec "$SERVER_BIN" --no-tray >>"$LOG_FILE" 2>&1
   ) &
   SERVER_PID=$!
   printf '%s\n' "$SERVER_PID" > "$PID_FILE"

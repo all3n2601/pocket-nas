@@ -29,7 +29,7 @@ export default defineConfig({
   reporter: [["list"]],
   outputDir: "test-results/pw",
   globalSetup: "./e2e/global-setup.ts",
-  webServer: [server("flowDesktop"), server("flowPhone"), server("shared"), server("safety"), server("stream"), server("search"), server("tidy"), server("sample")],
+  webServer: [server("flowDesktop"), server("flowPhone"), server("shared"), server("safety"), server("stream"), server("search"), server("tidy"), server("sample"), server("csp")],
   use: { trace: "retain-on-failure" },
   projects: [
     {
@@ -66,6 +66,11 @@ export default defineConfig({
       name: "sample",
       testMatch: /sample\.spec\.ts/,
       use: { baseURL: url(instances.sample.port), storageState: introOff(instances.sample.port), viewport: { width: 1280, height: 900 }, colorScheme: "light" },
+    },
+    {
+      name: "csp",
+      testMatch: /csp\.spec\.ts/,
+      use: { baseURL: url(instances.csp.port), storageState: introOff(instances.csp.port), viewport: { width: 1280, height: 900 }, colorScheme: "light" },
     },
     {
       name: "responsive-light",
