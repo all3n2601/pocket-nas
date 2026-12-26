@@ -42,3 +42,6 @@ client/android/key.properties
 .superpowers/
 web/test-results/
 web/playwright-report/
+
+# Demo kit (scripts/demo.sh): throwaway data and generated media
+.demo/
