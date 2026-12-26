@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocket_nas/screens/home_shell.dart';
 import 'package:pocket_nas/screens/search_screen.dart';
+import 'package:pocket_nas/screens/space/space_map_screen.dart';
 import 'package:pocket_nas/screens/trash_screen.dart';
 import 'package:pocket_nas/services/app_preferences.dart';
 import 'package:pocket_nas/widgets/desktop_nav.dart';
@@ -80,7 +81,7 @@ void main() {
       for (final label in ['Workspace'.toUpperCase(), 'Tools'.toUpperCase()]) {
         expect(inSidebar(find.text(label)), findsOneWidget);
       }
-      for (final label in ['Home', 'Files', 'Backup', 'Settings', 'Favorites', 'Search', 'Tidy up', 'Trash', 'Collections', 'Connect']) {
+      for (final label in ['Home', 'Files', 'Backup', 'Settings', 'Favorites', 'Search', 'Tidy up', 'Space map', 'Trash', 'Collections', 'Connect']) {
         expect(inSidebar(find.text(label)), findsOneWidget, reason: label);
       }
     });
@@ -119,6 +120,13 @@ void main() {
       expect(find.byType(TrashScreen), findsOneWidget);
     });
 
+    testWidgets('the Space map is one of the sidebar tools', (tester) async {
+      await pumpShell(tester, 1200);
+      await tester.tap(find.widgetWithText(SidebarItem, 'Space map'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SpaceMapScreen), findsOneWidget);
+    });
+
     testWidgets('the selected tab survives resizing across breakpoints', (tester) async {
       await pumpShell(tester, 1200);
       await tester.tap(find.widgetWithText(SidebarItem, 'Backup'));
@@ -145,6 +153,15 @@ void main() {
       await tester.tap(find.byTooltip('Sign out (ada)'));
       await settleSignOut(tester);
       expect(events, ['out']);
+    });
+
+    testWidgets('the Space map is in the rail tools menu', (tester) async {
+      await pumpShell(tester, 800);
+      await tester.tap(find.byTooltip('Tools'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(PopupMenuItem<NavTool>), matching: find.text('Space map')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SpaceMapScreen), findsOneWidget);
     });
 
     testWidgets('rail tools are in a menu', (tester) async {

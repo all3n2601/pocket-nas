@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocket_nas/screens/home_screen.dart' show formatBytes;
 import 'package:pocket_nas/screens/housekeeping_screen.dart';
+import 'package:pocket_nas/screens/space/space_map_screen.dart';
 import 'package:pocket_nas/screens/tidy/tidy_review.dart';
 import 'package:pocket_nas/screens/tidy/tidy_visuals.dart' show BytesCount;
 
@@ -77,6 +78,29 @@ void main() {
           isNot(contains('POST /api/v1/housekeeping/duplicates/scan')));
       expect(
           h.adapter.requests, isNot(contains('GET /api/v1/housekeeping/junk')));
+    });
+  });
+
+  group('space map card', () {
+    testWidgets(
+        'invites you to see it as a map, on the first screen and after a scan',
+        (tester) async {
+      for (final calls in [Calls(), scanned()]) {
+        final h = harness(calls);
+        await pumpTidy(tester, h);
+        expect(find.text('See it as a map'), findsOneWidget);
+      }
+    });
+
+    testWidgets('opens the Space map', (tester) async {
+      final c = Calls();
+      final h = harness(c);
+      await pumpTidy(tester, h);
+      await tester.ensureVisible(find.byKey(const ValueKey('tidy-space-map')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tidy-space-map')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SpaceMapScreen), findsOneWidget);
     });
   });
 

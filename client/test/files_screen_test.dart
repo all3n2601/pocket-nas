@@ -331,6 +331,36 @@ void main() {
     expect(h.adapter.requests, contains('GET /api/v1/trash'));
   });
 
+  testWidgets('the toolbar has a Space map button that opens the map', (tester) async {
+    final h = Harness({
+      'GET /api/v1/shares': json([share(1, 'Media')]),
+      'GET /api/v1/shares/1/files': json({'path': '', 'entries': [entry('a.txt')]}),
+      'GET /api/v1/housekeeping/space': json({
+        'share_id': 1,
+        'share_name': 'Media',
+        'path': '',
+        'parent': null,
+        'total_bytes': 10,
+        'total_files': 1,
+        'items': [
+          {'name': 'a.txt', 'path': 'a.txt', 'is_dir': false, 'size': 10, 'files': 1, 'category': 'doc', 'modified_at': ''}
+        ],
+        'truncated': false,
+        'other': {'items': 0, 'bytes': 0, 'files': 0},
+        'read_only': false,
+        'online': true,
+        'indexed': true,
+        'scanned_at': null,
+      }),
+    });
+    await pumpFiles(tester, h);
+    expect(find.byTooltip('Space map'), findsOneWidget);
+    await tester.tap(find.byTooltip('Space map'));
+    await tester.pumpAndSettle();
+    expect(find.text('What is taking up space'), findsOneWidget);
+    expect(h.adapter.requests, contains('GET /api/v1/housekeeping/space'));
+  });
+
   testWidgets('a listing failure shows its message', (tester) async {
     final h = Harness({
       'GET /api/v1/shares': json([share(1, 'Media')]),
