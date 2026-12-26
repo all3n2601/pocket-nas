@@ -108,7 +108,7 @@ wipe_demo_dirs() {
   # make read-only files writable first (Windows-style archives, copied media)
   chmod -R u+w "${DEMO_DIR:?}/data" "${DEMO_DIR:?}/media" 2>/dev/null || true
   rm -rf "${DEMO_DIR:?}/data" "${DEMO_DIR:?}/media"
-  rm -f "${DEMO_DIR:?}/server.log" "${DEMO_DIR:?}/server.pid" "${DEMO_DIR:?}/$MARKER_NAME"
+  rm -f "${DEMO_DIR:?}/server.log" "${DEMO_DIR:?}/server.err.log" "${DEMO_DIR:?}/server.pid" "${DEMO_DIR:?}/$MARKER_NAME"
   rmdir "$DEMO_DIR" 2>/dev/null || true
 }
 
