@@ -256,6 +256,22 @@ fn migrate(conn: &Connection) -> Result<(), ApiError> {
         conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'owner'", [])
             .map_err(db_err)?;
     }
+    // Agent access (MCP): API tokens that work only on `/mcp`. Only the SHA-256 hash is stored.
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS mcp_tokens (
+           id TEXT PRIMARY KEY,
+           name TEXT NOT NULL,
+           token_hash TEXT NOT NULL UNIQUE,
+           access TEXT NOT NULL,
+           share_ids TEXT NOT NULL,
+           created_by TEXT NOT NULL,
+           created_at TEXT NOT NULL,
+           expires_at TEXT,
+           last_used_at TEXT,
+           last_used_ip TEXT
+         );",
+    )
+    .map_err(db_err)?;
     Ok(())
 }
 
@@ -608,6 +624,12 @@ pub fn delete_share(conn: &Connection, id: i64) -> Result<bool, ApiError> {
     tx.execute("DELETE FROM album_items WHERE share_id = ?1", params![id]).map_err(db_err)?;
     tx.execute("DELETE FROM playlist_items WHERE share_id = ?1", params![id]).map_err(db_err)?;
     tx.execute("DELETE FROM share_links WHERE share_id = ?1", params![id]).map_err(db_err)?;
+    // An agent token must not keep a deleted share on its list: a later share can reuse the id.
+    tx.execute(
+        "UPDATE mcp_tokens SET share_ids = (SELECT coalesce(json_group_array(value), '[]') FROM json_each(share_ids) WHERE value != ?1)",
+        params![id],
+    )
+    .map_err(db_err)?;
     tx.execute("DELETE FROM file_versions WHERE share_id = ?1", params![id]).map_err(db_err)?;
     let n = tx.execute("DELETE FROM shares WHERE id = ?1", params![id]).map_err(db_err)?;
     tx.commit().map_err(db_err)?;

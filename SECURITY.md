@@ -52,6 +52,7 @@ Examples of problems we want to hear about:
 - Getting past sign-in, the login lockout, share-link passwords or upload-link limits.
 - Reading another user's session, tokens or files, or raising your own permissions.
 - Leaking assistant API keys, session tokens or other secrets to clients, logs or errors.
+- Agent access (`/mcp`): reaching it while it is off, using an agent token outside the shares or access level it was given, using an agent token on the normal API (or the reverse), getting past the `Origin` check, escaping the path jail through a tool, or any way to delete files permanently through it. A file that contains instructions aimed at an AI agent is expected and is not a vulnerability in itself. See [docs/mcp.md](docs/mcp.md).
 - Cross-site scripting, request forgery or injection in the web UI or the API.
 - Running commands or reading arbitrary local files through video conversion (`ffmpeg`) or any other feature.
 - Unsafe storage of tokens or credentials in the phone or Mac app.

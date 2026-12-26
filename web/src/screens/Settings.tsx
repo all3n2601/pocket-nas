@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
-import { ApiException, getShares, postLogout } from "../api";
+import { ApiException, getMcpSettings, getShares, postLogout } from "../api";
 import { AppShell } from "../components/AppShell";
 import { Icon } from "../art/Icon";
 import type { Share } from "../types";
 import { navigate } from "../utils";
+import { AgentsPanel } from "./settings/AgentsPanel";
 import { AppearancePanel } from "./settings/AppearancePanel";
 import { BackupPanel } from "./settings/BackupPanel";
 import { DevicesPanel } from "./settings/DevicesPanel";
 import { FoldersPanel } from "./settings/FoldersPanel";
 import { ProfileHeader } from "./settings/ProfileHeader";
-import { parseSection, type SectionId } from "./settings/sections";
+import { AGENTS_SECTION, parseSection, SECTIONS, type SectionId } from "./settings/sections";
 import { ServerPanel } from "./settings/ServerPanel";
 import { SettingsNav } from "./settings/SettingsNav";
 import "./settings.css";
@@ -26,6 +27,8 @@ export function Settings({ username, onLogout }: Props) {
   const [sharesReady, setSharesReady] = useState(false);
   const [notice, setNotice] = useState("");
   const [section, setSection] = useState<SectionId>(() => parseSection(window.location.search));
+  // Agent access is for owners and admins. The server answers 403 to anyone else, so the tab stays hidden.
+  const [canManageAgents, setCanManageAgents] = useState(false);
 
   async function refresh() {
     setShares(await getShares());
@@ -37,6 +40,16 @@ export function Settings({ username, onLogout }: Props) {
     refresh().catch((err) => {
       setLoadError(err instanceof ApiException ? err.message : "Could not load settings.");
     });
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    getMcpSettings()
+      .then(() => live && setCanManageAgents(true))
+      .catch(() => live && setCanManageAgents(false));
+    return () => {
+      live = false;
+    };
   }, []);
 
   function chooseSection(id: SectionId) {
@@ -71,13 +84,14 @@ export function Settings({ username, onLogout }: Props) {
       )}
 
       <div className="st-layout">
-        <SettingsNav active={section} onChange={chooseSection} />
+        <SettingsNav active={section} onChange={chooseSection} sections={canManageAgents ? [...SECTIONS, AGENTS_SECTION] : SECTIONS} />
         <div className="st-panel" role="tabpanel" id={`st-panel-${section}`} aria-labelledby={`st-tab-${section}`} key={section}>
           {section === "folders" && <FoldersPanel shares={shares} listReady={sharesReady} onChanged={refresh} onNotice={setNotice} onError={setError} />}
           {section === "backup" && <BackupPanel shares={shares} listReady={sharesReady} onNotice={setNotice} onError={setError} />}
           {section === "devices" && <DevicesPanel />}
           {section === "appearance" && <AppearancePanel />}
           {section === "server" && <ServerPanel />}
+          {section === "agents" && <AgentsPanel shares={shares} />}
         </div>
       </div>
     </AppShell>

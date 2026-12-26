@@ -139,6 +139,21 @@ Add your own API key on the Assistant page and pick a provider: Anthropic, OpenA
 
 You are sending file names and snippets to the provider you choose, so pick one you trust, or run a local model with Ollama.
 
+## Connect AI agents
+
+Pocket NAS can speak the Model Context Protocol (MCP), so an agent such as Claude Code, Claude Desktop or Cursor can search and read your files, and tidy them if you allow it. It is **off by default**.
+
+- An owner or admin switches it on in Settings → Agent access, then makes a token for each agent.
+- A token sees only the folders you pick, and is read-only unless you choose otherwise.
+- Agents go through the same path checks as everything else. Deleting only moves files to the trash, and every change is in the activity log.
+- Files can contain text written to trick an agent, so use read-only tokens and as few folders as you can.
+
+```bash
+claude mcp add --transport http pocket-nas http://192.168.1.20:8787/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+The full guide, including Claude Desktop and Cursor, is [docs/mcp.md](docs/mcp.md).
+
 ## How it works
 
 <p align="center">
@@ -230,6 +245,7 @@ See [RELEASING.md](RELEASING.md) for building the server binary with the web UI 
 | Guide | What it covers |
 |---|---|
 | [docs/remote-access.md](docs/remote-access.md) | Reach Pocket NAS from outside your home safely |
+| [docs/mcp.md](docs/mcp.md) | Let AI agents such as Claude Code search and organise files, safely |
 | [docs/development.md](docs/development.md) | Run from source, code layout, tests, common tasks |
 | [API.md](API.md) | The HTTP contract shared by the server, web UI and app |
 | [RELEASING.md](RELEASING.md) | Build and ship the server and the apps |

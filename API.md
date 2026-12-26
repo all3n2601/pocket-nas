@@ -805,3 +805,82 @@ Use `tempfile` directories only. Bind tests to `127.0.0.1:0` if a real socket is
 Web login and setup rely on the cookie (`credentials: "include"`). The Flutter app stores `token` from the auth object in secure storage and sends the bearer header. The web app must not depend on the token body.
 
 `POST /setup` is the only way to create the owner. The setup screen collects the shares and the backup target, then calls this route once.
+
+## MCP (agent access)
+
+An opt-in endpoint that lets AI agents use the Model Context Protocol to search, read and organise files. It is off until an owner or admin switches it on. The user guide is [docs/mcp.md](docs/mcp.md). Agent tokens are separate from sign-in tokens: they work only on `/mcp`, and sign-in tokens do not work there.
+
+### Admin routes
+
+These use the normal sign-in (cookie or bearer) and need the **owner** or **admin** role. Anyone else gets `403 {"error":"admin role required"}`.
+
+`GET /api/v1/mcp/settings` returns `{ "enabled": false, "path": "/mcp" }`.
+
+`PUT /api/v1/mcp/settings` with `{ "enabled": true }` turns the endpoint on or off and returns the same shape. It is logged in the activity log.
+
+`GET /api/v1/mcp/tokens` returns `{ "tokens": [Token] }`, newest first. A token never includes its secret.
+
+```json
+{
+  "id": "0a1c418b85e02239",
+  "name": "Claude Code",
+  "access": "read",
+  "shares": [{ "id": 1, "name": "Media" }],
+  "created_by": "ada",
+  "created_at": "2026-12-26T07:40:19Z",
+  "expires_at": "2027-01-25T07:40:19Z",
+  "expired": false,
+  "last_used_at": null,
+  "last_used_ip": null
+}
+```
+
+`POST /api/v1/mcp/tokens` creates a token and returns `201` with the Token above plus `"token": "pnmcp_..."`. **This is the only time the secret is returned.** Only its SHA-256 hash is stored.
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `name` | string | required | 1 to 64 characters, no control characters, unique ignoring case (`409 name already used`) |
+| `share_ids` | number[] | `[]` | Shares the token may use. Unknown ids return `400 unknown share` |
+| `access` | `"read"` or `"read-write"` | `"read"` | `400` for anything else |
+| `expires_in_days` | number | none | 1 to 3650. Omit for no expiry |
+
+At most 50 tokens exist at once (`409 too many tokens`).
+
+`DELETE /api/v1/mcp/tokens/{id}` revokes a token and returns `204`, or `404` for an unknown id. A deleted share is removed from every token's list.
+
+### `POST /mcp`
+
+MCP over Streamable HTTP with JSON responses. Send `Authorization: Bearer pnmcp_...` and one JSON-RPC 2.0 message per request.
+
+| Status | Meaning |
+|---|---|
+| `200` | A JSON-RPC response (including JSON-RPC errors such as `-32601` and tool results with `isError`) |
+| `202` | A notification or a client response was accepted. No body |
+| `400` | Not JSON (`-32700`), not a single object (`-32600`), unsupported version (`-32022`), header and body disagree (`-32020`) or missing `_meta` fields (`-32602`) in the `2026-07-28` revision |
+| `401` | Missing, unknown, expired or revoked token. `WWW-Authenticate: Bearer` |
+| `403` | An `Origin` header that is not this server's own host |
+| `404` | Agent access is off (every method), or an unknown method in the `2026-07-28` revision |
+| `405` | Not `POST`. `Allow: POST` |
+| `413` | Body over 1 MiB |
+| `429` | More than 120 requests a minute for the token, or too many bad tokens from one address. `Retry-After` |
+
+Methods: `initialize`, `ping`, `server/discover`, `tools/list`, `tools/call`. Notifications are accepted and ignored. Revisions `2025-03-26`, `2025-06-18`, `2025-11-25` and `2026-07-28` are supported, with no sessions.
+
+Tools (`tools/list` shows write tools only to `read-write` tokens). `share` is a share name or id the token may use. `path` is relative to the share root. Every path goes through the same normalisation and jail as `/api/v1/shares/{id}/files`.
+
+| Tool | Arguments | Result (JSON in one text block) |
+|---|---|---|
+| `list_shares` | none | `{ shares: [{ id, name, access, online }] }` |
+| `list_files` | `share`, `path?`, `limit?` (1 to 200, default 100), `cursor?` | `{ share, path, entries: [{ name, path, is_dir, size, modified_at }], total, next_cursor? }` |
+| `get_file_info` | `share`, `path` | `{ share, path, name, is_dir, size, modified_at, kind, content_type }` |
+| `search_files` | `query?`, `share?`, `type?`, `limit?` (1 to 50, default 20), `offset?` | `{ results: [{ share, path, name, is_dir, size, modified_at, kind, snippet }], has_more }` |
+| `read_text_file` | `share`, `path`, `offset?`, `max_bytes?` (4 to 262144) | `{ share, path, size, offset, truncated, next_offset?, untrusted_content_notice, content }` |
+| `storage_summary` | `share?` | `{ shares: [{ share, files, bytes, by_kind, trash_items, trash_bytes }], total_files, total_bytes, note }` |
+| `create_folder` | `share`, `path` | `{ share, path, created }` |
+| `write_text_file` | `share`, `path`, `content` (max 262144 bytes), `overwrite?` | `{ share, path, size, created, previous_version_id? }` |
+| `move_file` | `share`, `from`, `to` | `{ share, from, to }` |
+| `trash_file` | `share`, `path` | `{ share, path, trashed }` |
+
+A failed tool call returns `isError: true` and one short message, for example `share not found`, `path escapes share`, `this token is read-only`, `share is read-only`, `file exists, set overwrite to replace it`, `destination exists` or `not a UTF-8 text file`. Messages never contain file system paths.
+
+Write tools log `mkdir`, `write`, `move`, `trash` (and `snapshot` for an overwrite) in `GET /api/v1/activity` with the actor `mcp:<token name>`.
