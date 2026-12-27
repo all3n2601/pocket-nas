@@ -53,6 +53,7 @@ It writes standalone SVGs to `site/assets/art/` (they follow the OS light or dar
 
 ## Notes for editing
 
+- Write for people who are not technical: short sentences, no unexplained jargon. The "Get started" section and its "Which download do I pick?" table must match `docs/downloads.md` and the latest release (file types, warnings, iPhone limits). Update them when a release changes. The build-from-source commands live in the collapsed "For developers" block.
 - Colours, radii and fonts mirror `web/src/design/tokens.css`. Light and dark follow `prefers-color-scheme`, and the header toggle saves a choice in `localStorage` under `pocket-nas-site-theme`.
 - Every claim on the page should stay true to the code and `README.md`. Do not add testimonials, user counts or prices. The project is free (MIT) and early-stage, and the page says so.
 - Screenshots in `assets/` were captured from the real web app (`web/`) served by the real server (`server/`), running against a throwaway data folder with generated sample files. The Connect wizard shot shows example addresses (`192.168.1.20:8787`), not a real network. Each file is WebP and under 50 KB. If the UI changes, retake them at 1440x900 and keep personal paths, names and addresses out of frame.

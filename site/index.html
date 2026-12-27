@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pocket NAS: a private file server on the computer you already own</title>
-  <meta name="description" content="Pocket NAS turns a computer you already own into a private home file server. Open files from any browser, stream video to your phone and back up your camera roll, with no cloud account. Free and open source.">
+  <title>Pocket NAS: keep your photos and files at home, on a computer you already own</title>
+  <meta name="description" content="Keep your photos and files at home, on a computer you already own. See them from your phone, back up your camera roll and bring back deleted files. No monthly fee and no cloud account. Free and open source.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#090A0D" media="(prefers-color-scheme: dark)">
@@ -14,14 +14,14 @@
        want absolute URLs: after you deploy, run `node tools/set-site-url.mjs https://your.domain/`
        (see README.md). It rewrites only the block between the site-url markers. -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Pocket NAS: a private file server on the computer you already own">
-  <meta property="og:description" content="Open files from any browser, stream video to your phone and back up your camera roll. No cloud account. Free and open source.">
+  <meta property="og:title" content="Pocket NAS: keep your photos and files at home, on a computer you already own">
+  <meta property="og:description" content="Keep your photos and files at home. See them from your phone, clean up space and bring back deleted files. No monthly fee, no cloud account. Free and open source.">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Pocket NAS: a private file server on the computer you already own">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Pocket NAS: a private file server on the computer you already own">
-  <meta name="twitter:description" content="Open files from any browser, stream video to your phone and back up your camera roll. No cloud account. Free and open source.">
+  <meta name="twitter:title" content="Pocket NAS: keep your photos and files at home, on a computer you already own">
+  <meta name="twitter:description" content="Keep your photos and files at home. See them from your phone, clean up space and bring back deleted files. No monthly fee, no cloud account. Free and open source.">
   <!--site-url:start-->
   <link rel="canonical" href="https://all3n2601.github.io/pocket-nas/">
   <meta property="og:url" content="https://all3n2601.github.io/pocket-nas/">
@@ -144,10 +144,10 @@
       <nav class="site-nav" aria-label="Main">
         <ul>
           <li><a href="#promise">Privacy</a></li>
-          <li><a href="#features">Features</a></li>
-          <li><a href="#anywhere">Anywhere</a></li>
-          <li><a href="#install">Install</a></li>
-          <li><a href="#faq">FAQ</a></li>
+          <li><a href="#features">What it does</a></li>
+          <li><a href="#anywhere">Away from home</a></li>
+          <li><a href="#install">Get started</a></li>
+          <li><a href="#faq">Questions</a></li>
         </ul>
       </nav>
       <div class="header-actions">
@@ -170,18 +170,25 @@
       <div class="hero-glow" aria-hidden="true"></div>
       <div class="container hero-grid">
         <div class="hero-copy">
-          <h1 id="hero-title"><span class="ln"><span style="--n:0">A private file server</span></span>
-            <span class="ln"><span style="--n:1">on the computer</span></span>
-            <span class="ln"><span style="--n:2">you already own.</span></span></h1>
-          <p class="lead" data-in style="--n:3">Open your files from any browser, stream video to your phone and back up your camera roll. No cloud account, no subscription, no new hardware.</p>
-          <div class="cta-row" data-in style="--n:4">
+          <h1 id="hero-title"><span class="ln"><span style="--n:0">Keep your photos</span></span>
+            <span class="ln"><span style="--n:1">and files at home.</span></span>
+            <span class="ln"><span style="--n:2">See them on</span></span>
+            <span class="ln"><span style="--n:3">your phone.</span></span></h1>
+          <p class="lead" data-in style="--n:4">Pocket NAS turns a computer you already own into your own private storage. Look at your photos, watch your videos and back up your phone. There is no monthly fee and no cloud account to sign up for.</p>
+          <ul class="benefits" data-in style="--n:5" aria-label="What you get">
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Your files stay at home</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>No monthly fee</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Undo deletes for 30 days</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Clean up wasted space</li>
+          </ul>
+          <div class="cta-row" data-in style="--n:6">
             <a class="btn btn-primary" href="#install" data-magnetic>Get started</a>
             <a class="btn btn-ghost" href="https://github.com/all3n2601/pocket-nas">
               <svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>
-              View on GitHub
+              See the project on GitHub
             </a>
           </div>
-          <p class="fineprint" data-in style="--n:5">Free and open source under the MIT licence. Early-stage software: today you install it from source, with a terminal.</p>
+          <p class="fineprint" data-in style="--n:7">Free and open source (MIT licence). This is an early version, so expect some rough edges. Ready-made downloads are on GitHub.</p>
         </div>
 
         <figure class="hero-scene" id="flow" data-par="0.04" data-par-top data-in style="--n:3">
@@ -294,8 +301,8 @@
     <section class="section" id="promise" aria-labelledby="promise-title">
       <div class="container split">
         <div class="split-lead split-sticky">
-          <h2 id="promise-title">Your files stay on your machine.</h2>
-          <p class="lead-sm">Pocket NAS is a server you run yourself. It reads and writes the folders you choose on your own disks, and that is where your files live.</p>
+          <h2 id="promise-title">Your files stay on your own computer.</h2>
+          <p class="lead-sm">Pocket NAS runs on a computer at home. Your photos and files stay on its disks. They are not copied to anyone else's servers.</p>
         </div>
         <div class="promise-body">
         <figure class="scene-fig art-host" id="privacy-scene"><!--art:privacy--><svg class="art scene-art" viewBox="0 0 560 340" role="img" aria-labelledby="pv-t pv-d"><title id="pv-t">Your files stay at home</title><desc id="pv-d">A house holding your computer and a locked drive. A dotted ring of your own devices (a phone, a laptop and a browser) surrounds it. A crossed-out cloud sits outside the ring.</desc><defs><radialGradient id="pv-glow" cx=".5" cy=".55" r=".5"><stop offset="0" style="stop-color:var(--art-a,#2563EB);stop-opacity:.2"/><stop offset="1" style="stop-color:var(--art-a,#2563EB);stop-opacity:0"/></radialGradient></defs><ellipse cx="280" cy="190" rx="262" ry="160" fill="url(#pv-glow)" stroke="none"/>
@@ -322,22 +329,22 @@
           <li>
             <svg class="icon icon-lg" aria-hidden="true"><use href="#i-disk"/></svg>
             <div>
-              <h3>No Pocket NAS cloud</h3>
-              <p>There is no account to create and nothing to sign up for. The server does not register with a service, and it does not open a port on your router.</p>
+              <h3>No cloud, no sign-up</h3>
+              <p>There is no Pocket NAS account to make. Your files are not sent to any company's servers. On its own, Pocket NAS does not open your home network to the internet.</p>
             </div>
           </li>
           <li>
             <svg class="icon icon-lg" aria-hidden="true"><use href="#i-folder"/></svg>
             <div>
               <h3>You pick what is shared</h3>
-              <p>A fresh install shares nothing. During setup you choose the folders or disks to publish, and every path a client asks for is checked against its folder before the server touches the disk.</p>
+              <p>A new install shares nothing. During setup you choose which folders to share. Nothing outside those folders can be reached.</p>
             </div>
           </li>
           <li>
             <svg class="icon icon-lg" aria-hidden="true"><use href="#i-trash"/></svg>
             <div>
               <h3>Deleting is never final</h3>
-              <p>Deleted files move to a trash inside the same share. You can restore them for 30 days, then they are removed for good.</p>
+              <p>A deleted file goes to the Trash first. You can bring it back for 30 days. After that it is removed for good.</p>
             </div>
           </li>
         </ul>
@@ -346,7 +353,7 @@
       <div class="container">
         <div class="callout" role="note" aria-label="What changes when you leave home">
           <svg class="icon icon-lg" aria-hidden="true"><use href="#i-globe"/></svg>
-          <p><strong>Away from home is your choice.</strong> Remote access is optional and off by default. Tailscale keeps traffic between your own devices. A Cloudflare tunnel gives you a public web address, and your traffic then passes through Cloudflare. <a href="#anywhere">Compare the options</a>.</p>
+          <p><strong>Using it away from home is your choice.</strong> It is off until you turn it on. Tailscale, a free service, links just your own devices. A Cloudflare link makes a public web address, and your traffic then passes through Cloudflare. <a href="#anywhere">See the options</a>.</p>
         </div>
       </div>
     </section>
@@ -357,8 +364,8 @@
     <section class="section section-tint flush-b" id="screens" aria-labelledby="screens-title">
       <div class="container">
         <div class="section-head">
-          <h2 id="screens-title">The real interface.</h2>
-          <p class="lead-sm">Screenshots of the web app running against a throwaway demo library of generated files. The phone and Mac app give you the same screens.</p>
+          <h2 id="screens-title">See what it looks like.</h2>
+          <p class="lead-sm">These are real screenshots of the web page the server shows, using made-up sample files. The phone and Mac apps have the same screens.</p>
         </div>
 
         <div class="showcase">
@@ -398,8 +405,8 @@
     <section class="section" id="features" aria-labelledby="features-title">
       <div class="container">
         <div class="section-head">
-          <h2 id="features-title">Everything you would expect from a home server.</h2>
-          <p class="lead-sm">The web app does it all. The phone and Mac app covers the same ground, apart from first-time server setup and folder management, which are web-only.</p>
+          <h2 id="features-title">What you can do with it.</h2>
+          <p class="lead-sm">Use it in any web browser, or in the phone and Mac app. They do nearly the same things. Only first-time setup and choosing folders must be done in a web browser.</p>
         </div>
         <ul class="feature-grid">
           <li class="art-host">
@@ -407,8 +414,8 @@
 <path class="fw" d="M10 22a3 3 0 0 1 3-3h9l4 4h25a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3z"/>
 <g class="hv" style="--ty:-2.5px"><path class="ac" d="M25 44V34m-4 4 4-4 4 4"/></g>
 <g class="hv" style="--ty:2.5px"><path class="ac" d="M39 34v10m-4-4 4 4 4-4"/></g></svg><!--/art:icon-transfer--></span>
-            <h3>Browse and transfer</h3>
-            <p>Upload, download, rename, move, copy and zip. Large uploads can resume.</p>
+            <h3>Open, upload and download</h3>
+            <p>Move files on and off your computer. Rename, copy and move them, or download a folder as one zip file. Big uploads can pick up where they stopped.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-video--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><rect class="fw" x="9" y="12" width="46" height="30" rx="7"/>
@@ -417,30 +424,30 @@
 <path class="k2" d="M13 51h38"/>
 <path class="ac pg" pathLength="1" style="--a:.55;--b:.86" d="M13 51h38"/>
 <circle class="fw hv" cx="13" cy="51" r="3.3" style="--tx0:21px;--tx:32px"/></svg><!--/art:icon-video--></span>
-            <h3>Video that seeks</h3>
-            <p>MP4, MOV, M4V and WebM play straight from the server. With ffmpeg installed, MKV, AVI and HEVC are converted to play too.</p>
+            <h3>Watch videos</h3>
+            <p>Play videos without downloading them first, and skip ahead anywhere. Common types play right away. For others, such as MKV, the free program ffmpeg can convert them on your computer.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-search--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><rect class="fw" x="9" y="9" width="34" height="40" rx="5"/>
 <path class="k2" d="M15 18h22M15 25h22M15 32h12"/>
 <g class="hv" style="--tx:-4px;--ty:-3px"><circle class="ls" cx="41" cy="38" r="12"/><path class="k2" d="M35.5 36.5a6.5 6.5 0 0 1 5-4.2"/><path class="ac" style="stroke-width:3.2" d="M50 47l7 7"/></g></svg><!--/art:icon-search--></span>
-            <h3>Search and Recent</h3>
-            <p>Find files by name, or by what is inside text files. With nothing typed, you see what changed lately.</p>
+            <h3>Find things fast</h3>
+            <p>Search by file name, or by words inside text files. With nothing typed, you see what changed lately.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-tidy--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><rect class="fw dd" x="12" y="13" width="26" height="32" rx="4"/>
 <g class="hv" style="--tx:5px;--ty:4px"><rect class="fw" x="20" y="21" width="26" height="33" rx="4"/><path class="k2" d="M26 30h14M26 36h14M26 42h8"/></g>
 <path class="fa hv" style="--r:90deg;--s:1.18" d="M46 6.5L47.56 13.44L54.5 15L47.56 16.56L46 23.5L44.44 16.56L37.5 15L44.44 13.44Z"/>
 <path class="fa hv" style="--r:-90deg;--s:1.3" d="M54 25.4L54.85 29.15L58.6 30L54.85 30.85L54 34.6L53.15 30.85L49.4 30L53.15 29.15Z"/></svg><!--/art:icon-tidy--></span>
-            <h3>Tidy up</h3>
-            <p>See where space goes, then clear out duplicates, large files, old files and junk. Everything goes to the trash first.</p>
+            <h3>Clean up space</h3>
+            <p>See what is using your space. Find duplicates, very large files, old files and junk. Anything you remove goes to the Trash first.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-favorites--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><path class="fa hv" style="--r:-14deg;--s:1.1" d="M25 10.5L28.64 19.98L38.79 20.52L30.9 26.92L33.52 36.73L25 31.2L16.48 36.73L19.1 26.92L11.21 20.52L21.36 19.98Z"/>
 <path class="k2" d="M46 12v7M42.5 15.5h7"/>
 <g class="hv" style="--r:-9deg;--tx:1px"><path class="fw" d="M32 39H45l9 9-9 9H32a3 3 0 0 1-3-3V42a3 3 0 0 1 3-3z"/><circle class="k" cx="35.5" cy="48" r="2"/></g></svg><!--/art:icon-favorites--></span>
-            <h3>Favorites and tags</h3>
-            <p>Pin what you open often and label files your own way. Apply actions to many files at once.</p>
+            <h3>Favorites and labels</h3>
+            <p>Pin the things you open most and add your own labels. Do one action on many files at once.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-share--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><g transform="rotate(-45 28 27)">
@@ -450,8 +457,8 @@
 <circle class="fw" cx="47" cy="46" r="11"/>
 <g class="hv" style="transform-box:view-box;transform-origin:47px 46px;--r:300deg"><path class="ac" d="M47 39.5V46l4 2.6"/></g>
 <path class="k2" d="M47 36.5v1.6M47 54v1.6M37.4 46H39M55 46h1.6"/></svg><!--/art:icon-share--></span>
-            <h3>Share links</h3>
-            <p>Make a download link or an upload link that expires, with an optional password. Revoke it any time.</p>
+            <h3>Share with a link</h3>
+            <p>Make a link so someone can download a file, or send you files. Add an expiry date and a password if you like, and turn the link off any time. The person needs to be able to reach your computer. See “Using it away from home”.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-albums--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><rect class="fw hv" x="16" y="9" width="28" height="34" rx="4" style="--r0:-10deg;--r:-19deg;opacity:.7"/>
@@ -461,7 +468,7 @@
 <path class="fs" d="M14.5 44l9.5-11 6.5 7 4.5-4.5 8 8.5z"/></g>
 <g class="hv" style="--ty:-2px;--s:1.1"><rect class="fa" x="34" y="38" width="22" height="17" rx="4.5"/><path class="wl" d="M39.5 44h6.5M39.5 49h4.5"/><path d="M50.3 43.2v6.6l4.4-3.3z" fill="#fff" stroke="#fff"/></g></svg><!--/art:icon-albums--></span>
             <h3>Albums and playlists</h3>
-            <p>Group photos into albums and music or video into playlists, in the phone and Mac app.</p>
+            <p>Group photos into albums, and music or videos into playlists, in the phone and Mac app.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-backup--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><rect class="fw" x="17" y="8" width="27" height="47" rx="7.5"/>
@@ -473,8 +480,8 @@
 <rect class="fs" x="22.5" y="39" width="7.5" height="7.5" rx="2"/>
 <g class="hv" style="--s:1.2"><circle class="fa" cx="46" cy="45" r="8"/><path class="wl" style="stroke-width:2" d="M42.3 45.3l2.7 2.7 4.8-5.2"/></g>
 <g class="hv" style="--ty:-3px"><path class="k2" d="M53 24V12m-4.5 4.5L53 12l4.5 4.5"/></g></svg><!--/art:icon-backup--></span>
-            <h3>Phone photo backup</h3>
-            <p>New photos upload from your camera roll on their own. Photos the server already has are skipped.</p>
+            <h3>Back up your phone’s photos</h3>
+            <p>New photos upload from your phone on their own. Photos your computer already has are skipped.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-versions--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><g class="hv" style="--tx:3px;--ty:-2.5px"><rect class="fw" x="28" y="7" width="24" height="30" rx="4" style="opacity:.6"/></g>
@@ -483,8 +490,8 @@
 <path class="k2" d="M19.5 29h13M19.5 34.5h13M19.5 40h8"/>
 <circle class="fw" cx="46" cy="46" r="11"/>
 <g transform="translate(36.4 36.4) scale(.8)"><g class="hv" style="--r:-80deg"><path class="ac" style="stroke-width:1.9" d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5M3.5 4v4.5H8M12 8v4.5l3 1.8"/></g></g></svg><!--/art:icon-versions--></span>
-            <h3>File versions</h3>
-            <p>Save a snapshot of a file by hand, then restore an earlier copy whenever you need it. Up to 20 are kept per file, and nothing is saved automatically.</p>
+            <h3>Go back to an older copy</h3>
+            <p>Save a copy of a file by hand, then bring back an earlier copy whenever you need it. Up to 20 are kept per file. Nothing is saved automatically.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-users--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><circle class="fs" cx="42" cy="18" r="5.8"/><path class="fs" d="M32.5 37v-1a9.5 9.5 0 0 1 19 0v1z"/>
@@ -492,8 +499,8 @@
 <path class="fw" d="M12.5 37.5V36a12.5 12.5 0 0 1 25 0v1.5z"/>
 <path class="k2" d="M9 43.5h46"/>
 <path class="ac hd" pathLength="1" d="M9 52h10.5l3.5-6.5 5 11.5 4.5-9 2.5 4H55"/></svg><!--/art:icon-users--></span>
-            <h3>Users and activity log</h3>
-            <p>Give family members their own sign-in and see what happened on the server.</p>
+            <h3>Accounts for your family</h3>
+            <p>Give each person their own sign-in, and see a list of what happened and when.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-disk--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><path class="k2" d="M16 26a16 16 0 0 1 32 0"/>
@@ -504,8 +511,8 @@
 <rect class="k2" x="15" y="40" width="27" height="5.5" rx="2.75"/>
 <rect class="fa" x="15" y="40" width="17" height="5.5" rx="2.75"/>
 <circle class="ok hv" cx="48.5" cy="42.75" r="2.7" style="--s:1.35"/></svg><!--/art:icon-disk--></span>
-            <h3>Disk health</h3>
-            <p>Check that your disks are online and how full they are, before it becomes a problem.</p>
+            <h3>Check your disks</h3>
+            <p>See whether your disks are working and how full they are, before it becomes a problem.</p>
           </li>
           <li class="art-host">
             <span class="art-wrap"><!--art:icon-assistant--><svg class="art art-icon" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><rect class="pl" x="2" y="2" width="60" height="60" rx="18"/><path class="fw" d="M9 12a4 4 0 0 1 4-4h22a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H22l-7 6v-6h-2a4 4 0 0 1-4-4z"/>
@@ -515,8 +522,8 @@
 <rect class="fs" x="26" y="42.5" width="8" height="8" rx="2.4"/>
 <path class="k" d="M37 46.5h5.5m-2-2 2 2-2 2"/>
 <g class="hv" style="--s:1.2"><circle class="fa" cx="50.5" cy="46.5" r="4.6"/><path class="wl" style="stroke-width:1.7" d="M48.3 46.6l1.6 1.6 2.9-3.2"/></g></svg><!--/art:icon-assistant--></span>
-            <h3>Assistant, if you want it</h3>
-            <p>Bring your own API key to ask for files or reorganise a folder. It shows each move first and you approve it. Off by default.</p>
+            <h3>An AI helper, only if you want one</h3>
+            <p>Connect your own AI account to ask for files or tidy a folder in plain words. It shows each change first and you approve it. It sends file names and short snippets to the AI company you pick. Off until you turn it on.</p>
           </li>
         </ul>
       </div>
@@ -528,8 +535,8 @@
     <section class="section section-tint flush-b" id="anywhere" aria-labelledby="anywhere-title">
       <div class="container">
         <div class="section-head">
-          <h2 id="anywhere-title">Reach it from anywhere, on your terms.</h2>
-          <p class="lead-sm">By default Pocket NAS answers on your home network only. The <strong>Connect from anywhere</strong> wizard walks you through one of these, and ticks off each step as you finish it.</p>
+          <h2 id="anywhere-title">Using it away from home.</h2>
+          <p class="lead-sm">At first, Pocket NAS works on your home Wi-Fi only. To reach it from somewhere else, the <strong>Connect from anywhere</strong> screen in the web app walks you through one of these. It ticks off each step as you finish it.</p>
         </div>
 
         <div class="route-grid">
@@ -540,9 +547,9 @@
 <g class="wifi"><path class="acb" d="M133.51 61.51 A12 12 0 0 1 150.49 61.51"/><path class="acb" d="M125.03 53.03 A24 24 0 0 1 158.97 53.03"/><path class="acb" d="M116.54 44.54 A36 36 0 0 1 167.46 44.54"/><circle class="fb" cx="142" cy="70" r="3"/></g>
 <g transform="translate(236 28)"><path class="fw" d="M3 27 28 6l25 21v26a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path class="acb" d="M0 29 28 4.5 56 29"/><rect class="fs" x="14" y="29" width="28" height="17" rx="3.5"/><path class="k2" d="M22 52h12"/><circle class="ok" cx="38" cy="42" r="2"/></g><circle class="packet" r="4.6" style="offset-path:path('M60 76H222')" fill="url(#agb)" stroke="none"/></svg><!--/art:route-wifi--></div>
             <h3>Same Wi-Fi</h3>
-            <p class="route-tag">Home network only</p>
-            <p>Nothing to install. Your phone and computer talk directly.</p>
-            <p class="tradeoff"><strong>Trade-off:</strong> it stops working the moment you leave the house.</p>
+            <p class="route-tag">Home Wi-Fi only</p>
+            <p>Nothing extra to install. Your phone and computer connect directly.</p>
+            <p class="tradeoff"><strong>Trade-off:</strong> it stops working as soon as you leave the house.</p>
           </article>
           <article class="route route-pick">
             <div class="route-fig"><!--art:route-tailscale--><svg class="art route-art" viewBox="0 0 320 112" aria-hidden="true" focusable="false"><path class="k2" d="M56 66 146 40M174 40l90 26" style="stroke-dasharray:1 7"/>
@@ -553,8 +560,8 @@
 <g class="hv" style="--s:1.12"><circle class="fb" cx="160" cy="97" r="9.5"/><path class="k" style="stroke:#fff" d="M156.4 96v-2a3.6 3.6 0 0 1 7.2 0v2"/><rect x="154.8" y="96" width="10.4" height="7" rx="2" fill="#fff" stroke="none"/></g><circle class="packet" r="4.6" style="offset-path:path('M62 80C110 104 210 104 258 80')" fill="url(#agb)" stroke="none"/></svg><!--/art:route-tailscale--></div>
             <h3>Tailscale</h3>
             <p class="route-tag">Private, recommended</p>
-            <p>A private network that only your own devices can join. No router changes and no public address.</p>
-            <p class="tradeoff"><strong>Trade-off:</strong> you need a free Tailscale account and its app on the computer and on every device you use.</p>
+            <p>A free service that links your own devices in a private circle. No changes to your router and no public address.</p>
+            <p class="tradeoff"><strong>Trade-off:</strong> you need a free Tailscale account, and its app on your computer and on each phone or laptop you use.</p>
           </article>
           <article class="route">
             <div class="route-fig"><!--art:route-cloudflare--><svg class="art route-art" viewBox="0 0 320 112" aria-hidden="true" focusable="false"><g transform="translate(22 34) scale(1)"><rect class="fw" width="26" height="48" rx="7"/><path class="k2" d="M9.5 6h7"/><rect class="fs" x="5" y="12" width="16" height="11" rx="3"/><rect class="fs" x="5" y="27" width="16" height="11" rx="3"/></g>
@@ -563,10 +570,10 @@
 <circle class="k2" cx="154" cy="58" r="11"/><path class="k2" d="M143 58h22M154 47c-5 6-5 16 0 22M154 47c5 6 5 16 0 22"/>
 <path class="acb" style="stroke-width:1.8" d="M126 78a17 17 0 0 1-2-33 24 24 0 0 1 46-5 20 20 0 0 1 12 38z" pathLength="1"/>
 <g transform="translate(236 28)"><path class="fw" d="M3 27 28 6l25 21v26a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path class="acb" d="M0 29 28 4.5 56 29"/><rect class="fs" x="14" y="29" width="28" height="17" rx="3.5"/><path class="k2" d="M22 52h12"/><circle class="ok" cx="38" cy="42" r="2"/></g><circle class="packet" r="4.6" style="offset-path:path('M60 58H262')" fill="url(#agb)" stroke="none"/></svg><!--/art:route-cloudflare--></div>
-            <h3>Cloudflare quick tunnel</h3>
-            <p class="route-tag">Public link</p>
-            <p>One click gives you a temporary <code>https</code> address that works in any browser, with no open router port.</p>
-            <p class="tradeoff"><strong>Trade-off:</strong> your traffic passes through Cloudflare, anyone with the link can reach your sign-in page, and the address changes each time. Needs <code>cloudflared</code> installed.</p>
+            <h3>Temporary public link</h3>
+            <p class="route-tag">Made by Cloudflare</p>
+            <p>One click gives you a temporary web address that works in any browser. Your router stays closed.</p>
+            <p class="tradeoff"><strong>Trade-off:</strong> your traffic passes through Cloudflare, anyone with the link can see your sign-in page, and the address changes each time. It needs a small free program called <code>cloudflared</code>.</p>
           </article>
         </div>
 
@@ -579,7 +586,7 @@
           <figcaption>The wizard in the web app. Addresses in this screenshot are example values.</figcaption>
         </figure>
 
-        <p class="more-ways">Your own domain, a Caddy or nginx proxy, or WireGuard also work. The <a href="https://github.com/all3n2601/pocket-nas/blob/main/docs/remote-access.md">remote access guide</a> covers each one, plus a security checklist. Please do not forward a port on your router.</p>
+        <p class="more-ways">There are other ways for people who know their way around networks. The <a href="https://github.com/all3n2601/pocket-nas/blob/main/docs/remote-access.md">remote access guide</a> covers them, with a safety checklist. Please do not open (“forward”) a port on your router. That puts your sign-in page on the open internet.</p>
       </div>
     </section>
 
@@ -589,57 +596,97 @@
     <section class="section" id="install" aria-labelledby="install-title">
       <div class="container split split-install">
         <div class="split-lead split-sticky">
-          <h2 id="install-title">Three steps from a clone to your files.</h2>
-          <p class="lead-sm">You need <a href="https://rustup.rs">Rust</a> and <a href="https://nodejs.org">Node.js</a>. The phone and Mac app also needs <a href="https://flutter.dev">Flutter</a>.</p>
+          <h2 id="install-title">Get started in three steps.</h2>
+          <p class="lead-sm">Pocket NAS has two parts. The <strong>server</strong> runs on the computer that keeps your files. The <strong>app</strong> is for your phone or Mac, and it is optional. A web browser works too.</p>
           <div class="note" role="note">
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-alert"/></svg>
-            <p><strong>Be aware: this is early-stage.</strong> There is no installer, App Store or Play Store listing, and no signed Mac download yet. If you are comfortable in a terminal, it works today.</p>
+            <p><strong>Please know:</strong> this is an early version (0.1.0). The downloads are ready, but Windows does not trust the installer yet, so it shows a warning. The iPhone app is not open to the public yet. The table below has the details.</p>
           </div>
         </div>
-
         <div class="steps-wrap">
         <div class="steps-line" aria-hidden="true"><!--art:steps--><svg preserveAspectRatio="none" class="art steps-art" viewBox="0 0 40 100" aria-hidden="true" focusable="false"><defs><linearGradient id="st-g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="100"><stop offset="0" style="stop-color:var(--art-a,#2563EB)"/><stop offset="1" style="stop-color:var(--art-b,#38BDF8)"/></linearGradient></defs><path class="steps-draw" pathLength="1" d="M20 0V100"/></svg><!--/art:steps--></div>
         <ol class="steps">
           <li>
-            <h3>Start the server</h3>
-            <p>Clone the repository, build the web app and run the server.</p>
-            <div class="code" data-copy>
-              <pre tabindex="0"><code><span class="c-dim">$</span> git clone https://github.com/all3n2601/pocket-nas
-<span class="c-dim">$</span> cd pocket-nas
-
-<span class="c-dim">$</span> cd web &amp;&amp; npm install &amp;&amp; npm run build
-<span class="c-dim">$</span> cd ../server &amp;&amp; cargo run</code></pre>
-              <button class="copy" type="button" aria-label="Copy the commands for step 1">
-                <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                <span class="copy-label">Copy</span>
-              </button>
-            </div>
+            <h3>Download it for your computer</h3>
+            <p>Open the latest release on GitHub. Under <strong>Assets</strong>, pick the file for your computer. The table below tells you which one.</p>
+            <p class="step-actions"><a class="btn btn-primary" href="https://github.com/all3n2601/pocket-nas/releases/latest">Download from GitHub Releases</a></p>
           </li>
           <li>
-            <h3>Finish setup in your browser</h3>
-            <p>The first screen walks you through creating your account and picking the folders or disks to share. Nothing is published until you do.</p>
+            <h3>Open it</h3>
+            <p>On Windows, run the installer. If Windows says <strong>“Windows protected your PC”</strong>, choose <strong>More info</strong>, then <strong>Run anyway</strong>. It warns you because the installer is not code-signed yet. Only do this for a file you got from the official GitHub page.</p>
+            <p class="step-note">On a Mac or Linux, the server comes as an archive that you unpack and run in Terminal. So Windows is the easiest place to start today.</p>
+          </li>
+          <li>
+            <h3>Follow the setup screen</h3>
+            <p>Start Pocket NAS (on Windows, from the Start menu). Then open this address in a browser on the same computer. The setup screen asks you to make your account and pick the folders to share. Nothing is shared until you do.</p>
             <div class="code code-inline" data-copy>
               <pre tabindex="0"><code>http://127.0.0.1:8787</code></pre>
-              <button class="copy" type="button" aria-label="Copy the address for step 2">
-                <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+              <button class="copy" type="button" aria-label="Copy the address for step 3">
                 <span class="copy-label">Copy</span>
               </button>
             </div>
-          </li>
-          <li>
-            <h3>Add your phone or Mac <span class="optional">(optional)</span></h3>
-            <p>Run the Flutter app, then enter your computer's address on the same Wi-Fi, for example <code>http://192.168.1.20:8787</code>. Or just open that address in your phone's browser.</p>
-            <div class="code" data-copy>
-              <pre tabindex="0"><code><span class="c-dim">$</span> cd client &amp;&amp; flutter pub get &amp;&amp; flutter run</code></pre>
-              <button class="copy" type="button" aria-label="Copy the command for step 3">
-                <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
-                <span class="copy-label">Copy</span>
-              </button>
-            </div>
-            <p class="step-note">On Windows, allow the program on private networks if the system asks, so phones on your Wi-Fi can reach it. The server stops when you close the terminal, and running it as a background service is up to you.</p>
+            <p class="step-note">Want to look around first? Tick “Add a sample folder” in setup to try it with made-up files. To use your phone, join the same Wi-Fi and open your computer’s address in the phone’s browser or in the app, for example <code>http://192.168.1.20:8787</code>.</p>
           </li>
         </ol>
         </div>
+      </div>
+
+      <div class="container get-more">
+        <h3 id="which-title">Which download do I pick?</h3>
+        <div class="table-wrap">
+          <table class="dl-table" aria-labelledby="which-title">
+            <thead>
+              <tr><th scope="col">You have</th><th scope="col">Pick this, and what to expect</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Windows 10 or 11</th>
+                <td><strong>The Windows installer</strong> (ends in <code>.exe</code>). The easiest choice today. Windows shows a “protected your PC” warning because it is not code-signed. Choose More info, then Run anyway. It asks for administrator permission.</td>
+              </tr>
+              <tr>
+                <th scope="row">A Mac</th>
+                <td><strong>The Mac app</strong> (<code>.dmg</code>) is signed and notarized by Apple and opens normally. It connects to a server, so one must be running. <strong>The Mac server</strong> (<code>.tar.gz</code>) holds your files. You unpack it and run it in Terminal, and macOS blocks it until you clear a mark. The downloads guide shows how.</td>
+              </tr>
+              <tr>
+                <th scope="row">An Android phone or tablet</th>
+                <td><strong>The Android app</strong> (<code>.apk</code>). Open the file on your phone to install it. Android asks you to allow installs from the app you opened it with, because it is not on Google Play. It needs a server running on a computer.</td>
+              </tr>
+              <tr>
+                <th scope="row">An iPhone or iPad</th>
+                <td><strong>Not ready for most people.</strong> The iPhone file (<code>.ipa</code>) only installs on devices the maintainer has registered with Apple. For now, open Pocket NAS in Safari on your iPhone. It does nearly everything the app does, except phone photo backup.</td>
+              </tr>
+              <tr>
+                <th scope="row">Linux, or something else</th>
+                <td><strong>The Linux server</strong> (<code>.tar.gz</code>, for 64-bit Intel or AMD). You unpack it and run it in a terminal. Once a server runs somewhere, any device with a web browser can use it.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="more-ways">Not sure? The <a href="https://github.com/all3n2601/pocket-nas/blob/main/docs/downloads.md">downloads guide</a> explains every file, every warning and how to check your download.</p>
+
+        <details class="dev">
+          <summary><span>For developers: build it from source</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+          <div class="dev-body">
+            <p>You need <a href="https://rustup.rs">Rust</a> and <a href="https://nodejs.org">Node.js</a>. The phone and Mac app also needs <a href="https://flutter.dev">Flutter</a>.</p>
+            <p class="dev-label">Build the web app and run the server</p>
+            <div class="code" data-copy>
+              <pre tabindex="0"><code><span class="c-dim">$</span> git clone https://github.com/all3n2601/pocket-nas
+<span class="c-dim">$</span> cd pocket-nas
+<span class="c-dim">$</span> cd web &amp;&amp; npm install &amp;&amp; npm run build
+<span class="c-dim">$</span> cd ../server &amp;&amp; cargo run</code></pre>
+              <button class="copy" type="button" aria-label="Copy the server build commands">
+                <span class="copy-label">Copy</span>
+              </button>
+            </div>
+            <p class="dev-label">Run the phone and Mac app (optional)</p>
+            <div class="code" data-copy>
+              <pre tabindex="0"><code><span class="c-dim">$</span> cd client &amp;&amp; flutter pub get &amp;&amp; flutter run</code></pre>
+              <button class="copy" type="button" aria-label="Copy the app command">
+                <span class="copy-label">Copy</span>
+              </button>
+            </div>
+            <p class="step-note">Then open <code>http://127.0.0.1:8787</code> to finish setup. On Windows, allow the program on private networks if the system asks, so phones on your Wi-Fi can reach it. The server stops when you close the terminal, and running it as a background service is up to you.</p>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -649,38 +696,33 @@
     <section class="section section-tint flush-b" id="platforms" aria-labelledby="platforms-title">
       <div class="container">
         <div class="section-head">
-          <h2 id="platforms-title">Where it runs, and how finished each part is.</h2>
-          <p class="lead-sm">The server runs on macOS, Windows or Linux. Anything with a browser can use the web app. Native apps are built from source for now.</p>
+          <h2 id="platforms-title">What works today.</h2>
+          <p class="lead-sm">Pocket NAS is early software (version 0.1.0). Here is how ready each part is.</p>
         </div>
         <ul class="platform-grid">
           <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-globe"/></svg>
-            <h3>Web</h3>
+            <h3>Web browser</h3>
             <p class="status status-ok"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Works today</p>
-            <p>The server serves the web app itself. Open its address in any modern browser, on any device.</p>
+            <p>The server shows its own web page. Open it in any browser, on a phone, tablet or computer.</p>
           </li>
           <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-monitor"/></svg>
-            <h3>Mac</h3>
-            <p class="status status-src">Build from source</p>
-            <p>A Flutter app you run with <code>flutter run</code>. No signed or notarized download yet.</p>
+            <h3>Windows</h3>
+            <p class="status status-ok"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Download ready</p>
+            <p>A normal installer. Windows shows a warning because it is not code-signed yet.</p>
           </li>
           <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-phone"/></svg>
+            <h3>Mac and Android</h3>
+            <p class="status status-ok"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Download ready</p>
+            <p>The Mac app is signed and notarized by Apple. The Android app is a file you install yourself, not from Google Play. On a Mac, the server part still needs Terminal.</p>
+          </li>
+          <li>
             <h3>iPhone</h3>
-            <p class="status status-src">Build from source</p>
-            <p>Build it with Flutter and Xcode. No App Store release yet. The web app works in Safari meanwhile.</p>
-          </li>
-          <li>
-            <svg class="icon icon-lg" aria-hidden="true"><use href="#i-phone"/></svg>
-            <h3>Android</h3>
-            <p class="status status-src">Build from source</p>
-            <p>Build it with Flutter. No Play Store release yet. The web app works in your browser meanwhile.</p>
+            <p class="status status-src">Not public yet</p>
+            <p>It only installs on devices the maintainer registered. Use Pocket NAS in Safari for now.</p>
           </li>
         </ul>
       </div>
     </section>
-
     <!-- FAQ -->
     <div class="wave wave-flip" aria-hidden="true"><svg viewBox="0 0 1440 80" preserveAspectRatio="none" focusable="false"><use href="#wave-1"/></svg></div>
 
@@ -688,45 +730,66 @@
       <div class="container split">
         <div class="split-lead">
           <h2 id="faq-title">Questions, answered plainly.</h2>
-          <p class="lead-sm">Something missing? Ask on <a href="https://github.com/all3n2601/pocket-nas">GitHub</a>.</p>
+          <p class="lead-sm">Something missing? Ask on <a href="https://github.com/all3n2601/pocket-nas/issues">GitHub</a>.</p>
         </div>
         <div class="faq">
           <details>
-            <summary><span>Is it secure?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <summary><span>Do I need a cloud account?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="faq-body">
-              <p>It is built with care, but it is young software, so read before you trust it. Every request needs a sign-in. Five wrong passwords lock a username for 15 minutes. Every file path is checked against its shared folder. Settings lists every signed-in device so you can sign one out.</p>
-              <p>On your home Wi-Fi the connection is plain HTTP, so do not use it on shared or public networks. Tailscale encrypts traffic between your devices. A public tunnel puts your sign-in page on the internet, so use a long, unique password and the checklist in the remote access guide.</p>
+              <p>No. There is no Pocket NAS account, and your files are not sent to any company’s servers.</p>
+              <p>Some extras have their own rules. Tailscale, one way to use it away from home, needs its own free account. The temporary public link needs no account. The optional AI helper needs an account with the AI company you pick.</p>
             </div>
           </details>
           <details>
-            <summary><span>Do I need a cloud account?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <summary><span>Is it safe?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="faq-body">
-              <p>Not for Pocket NAS. There is no Pocket NAS account. Tailscale needs its own free account, if you pick it for remote access. A Cloudflare quick tunnel needs no account or domain. The optional assistant needs an API key from the provider you choose, and it sends file names and snippets to that provider, so pick one you trust or run a local model.</p>
+              <p>It is built with care, but it is young software, so please read before you trust it. Every request needs a sign-in. Five wrong passwords lock that username for 15 minutes. Only the folders you chose are shared, and nothing outside them can be reached. Settings lists every signed-in device, and you can sign one out.</p>
+              <p>On your home Wi-Fi the connection is not encrypted, so do not use it on shared or public Wi-Fi. Tailscale encrypts the connection between your devices. A public link puts your sign-in page on the internet, so use a long, unique password and follow the checklist in the <a href="https://github.com/all3n2601/pocket-nas/blob/main/docs/remote-access.md">remote access guide</a>. The code is open for anyone to read.</p>
+            </div>
+          </details>
+          <details>
+            <summary><span>Can I use it away from home?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-body">
+              <p>Yes, but you turn it on yourself. At first it only works on your home Wi-Fi. The <strong>Connect from anywhere</strong> screen in the web app walks you through Tailscale or a temporary public link. See <a href="#anywhere">Using it away from home</a> for the trade-offs.</p>
+              <p>Your computer needs to be on for this to work.</p>
+            </div>
+          </details>
+          <details>
+            <summary><span>What if I delete something by mistake?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-body">
+              <p>Deleted files go to the Trash, not into thin air. Open Trash from the Files toolbar to bring a file back. You have 30 days, and after that it is removed for good. Choosing “delete forever” in the Trash is final. Clean up space and the AI helper use the same Trash.</p>
+              <p>The Trash is not a backup. If a disk breaks, the files on it are gone.</p>
+            </div>
+          </details>
+          <details>
+            <summary><span>Does it cost anything?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-body">
+              <p>No. Pocket NAS is free and open source under the MIT licence, and there is no paid version. Your costs are the computer and its electricity. Services you may add, such as Tailscale or Cloudflare, have their own terms.</p>
+            </div>
+          </details>
+          <details>
+            <summary><span>What does “NAS” mean?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <div class="faq-body">
+              <p>It stands for “network attached storage”. That is a box of disks on your home network that you can reach from your other devices. Pocket NAS does the same job with a computer you already own, so you do not need to buy a box.</p>
             </div>
           </details>
           <details>
             <summary><span>What if my computer is off?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="faq-body">
-              <p>Then your files are unreachable. Pocket NAS runs on a computer you own, so it is only available while that computer is on, awake and running the server. For daily use, pick a machine that stays on, such as a desktop, a mini PC or an old laptop that stays plugged in.</p>
-            </div>
-          </details>
-          <details>
-            <summary><span>What does it cost?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
-            <div class="faq-body">
-              <p>Nothing. Pocket NAS is free and open source under the MIT licence, with no paid tier. Your costs are the computer and its electricity. Services you may add, such as Tailscale or Cloudflare, have their own terms.</p>
+              <p>Then your files are out of reach. Pocket NAS runs on your own computer, so it only works while that computer is on, awake and running Pocket NAS. For daily use, pick a computer that stays on, such as a desktop, a mini PC or an old laptop that stays plugged in.</p>
             </div>
           </details>
           <details>
             <summary><span>How do I back up?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="faq-body">
-              <p>For your phone, turn on Phone backup in the app: new photos upload to the folder you choose. For the server itself, your files are ordinary files in the folders you picked, so any backup tool you already use will work on them.</p>
-              <p>Pocket NAS does not copy your files to a second disk for you. The trash and the file snapshots you save by hand help with mistakes, but they are not a backup.</p>
+              <p>For your phone, turn on Phone backup in the app. New photos upload to the folder you choose. Your files on the computer are ordinary files in the folders you picked, so any backup program you already use will work on them.</p>
+              <p>Pocket NAS does not copy your files to a second disk for you. The Trash and the copies you save by hand help with mistakes, but they are not a backup.</p>
             </div>
           </details>
           <details>
-            <summary><span>What is the status of the project?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <summary><span>How finished is it?</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="faq-body">
-              <p>Early-stage and developed in the open. The server and web app cover the full feature list on this page, and the phone and Mac app is built with Flutter. There are no store releases or signed downloads yet, and you should expect rough edges. Bug reports and ideas are welcome on GitHub.</p>
+              <p>It is early. This is version 0.1.0, built in the open. Everything on this page works, but expect rough edges. The Windows installer is not code-signed, the iPhone app is not open to the public, and there are no App Store or Google Play listings yet. If something goes wrong, tell us on <a href="https://github.com/all3n2601/pocket-nas/issues">GitHub</a>.</p>
             </div>
           </details>
         </div>
@@ -742,12 +805,12 @@
 <path class="cm-draw" pathLength="1" d="M28 47.5v-8h8v8"/>
 <circle class="cm-dot" cx="32" cy="14.5" r="3"/></svg><!--/art:closing-mark--></div>
       <div class="container closing-inner">
-        <h2 id="closing-title">Put the computer you already own to work.</h2>
+        <h2 id="closing-title">Keep your files at home, on a computer you already own.</h2>
         <div class="cta-row">
           <a class="btn btn-primary" href="#install" data-magnetic>Get started</a>
           <a class="btn btn-ghost" href="https://github.com/all3n2601/pocket-nas">
             <svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>
-            View on GitHub
+            See the project on GitHub
           </a>
         </div>
       </div>
@@ -766,11 +829,12 @@
           </svg>
           <span class="brand-name">Pocket NAS</span>
         </a>
-        <p>A private file server for the computer you already own. Free and open source under the MIT licence. This site loads no scripts, fonts or trackers from anyone else.</p>
+        <p>A private place for your photos and files, on a computer you already own. Free and open source under the MIT licence. This site loads no scripts, fonts or trackers from anyone else.</p>
       </div>
       <nav aria-label="Project links">
         <h2 class="footer-title">Project</h2>
         <ul>
+          <li><a href="https://github.com/all3n2601/pocket-nas/releases/latest">Downloads (latest release)</a></li>
           <li><a href="https://github.com/all3n2601/pocket-nas">Source on GitHub</a></li>
           <li><a href="https://github.com/all3n2601/pocket-nas/issues">Report an issue</a></li>
           <li><a href="https://github.com/all3n2601/pocket-nas/blob/main/LICENSE">MIT licence</a></li>
@@ -779,6 +843,7 @@
       <nav aria-label="Documentation">
         <h2 class="footer-title">Docs</h2>
         <ul>
+          <li><a href="https://github.com/all3n2601/pocket-nas/blob/main/docs/downloads.md">Which download do I pick?</a></li>
           <li><a href="https://github.com/all3n2601/pocket-nas#readme">README</a></li>
           <li><a href="https://github.com/all3n2601/pocket-nas/blob/main/docs/remote-access.md">Remote access guide</a></li>
           <li><a href="https://github.com/all3n2601/pocket-nas/blob/main/API.md">HTTP API</a></li>
