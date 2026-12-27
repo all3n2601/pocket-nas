@@ -15,25 +15,7 @@ Then open <http://localhost:8000>. Any static file server works, and so does dou
 
 Publish the `site/` folder as is. No build command is needed.
 
-**GitHub Pages.** Pages can only serve `/` or `/docs` of a branch, so deploy `site/` with a workflow. Under Settings, Pages, set Source to "GitHub Actions", then add `.github/workflows/pages.yml`:
-
-```yaml
-name: Pages
-on:
-  push:
-    branches: [main]
-permissions: { contents: read, pages: write, id-token: write }
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    environment: { name: github-pages, url: "${{ steps.deployment.outputs.page_url }}" }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
-      - id: deployment
-        uses: actions/deploy-pages@v4
-```
+**GitHub Pages.** This repository already does it: [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) publishes `site/` to <https://all3n2601.github.io/pocket-nas/> whenever `site/` changes on `main`. It can also be run by hand from the Actions tab. It needs Settings, Pages, Source set to "GitHub Actions" (already done). Pages sites are public even when the repository is private.
 
 **Netlify.** New site from Git. Build command: leave empty. Publish directory: `site`.
 
