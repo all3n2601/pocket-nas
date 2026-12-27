@@ -13,6 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+### Changed
+
+- The README now starts with a plain-language introduction, download steps for Windows, Mac and Linux, and a short "Is it safe?" section. The developer material moved into a "For developers" section further down.
+
 ## [0.1.0] - 2026-12-26
 
 First release.
