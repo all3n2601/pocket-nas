@@ -155,13 +155,43 @@ pub fn local_url(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
 }
 
-/// The menu's first line, from an address such as `http://192.168.1.20:8787`.
-pub fn status_text(url: &str) -> String {
-    let address = url
-        .strip_prefix("http://")
-        .or_else(|| url.strip_prefix("https://"))
-        .unwrap_or(url);
-    format!("Running on {address}")
+/// The menu's first line, from an address such as `http://192.168.1.20:8787`. It says what to type
+/// on another device. A server that only listens on this computer says so instead, because no
+/// other device can reach it.
+pub fn status_text(url: &str, loopback_only: bool) -> String {
+    if loopback_only {
+        format!("This computer only: {url}")
+    } else {
+        format!("Enter on other devices: {url}")
+    }
+}
+
+/// The lines printed in the terminal when the server starts, so the person at the server computer
+/// can read out the address to type on a phone or another computer.
+pub fn startup_banner(port: u16, loopback_only: bool) -> String {
+    banner_text(
+        &local_url(port),
+        &shown_url(port, loopback_only),
+        loopback_only,
+    )
+}
+
+fn banner_text(local: &str, shown: &str, loopback_only: bool) -> String {
+    let mut text = String::from("\nPocket NAS is running.\n\n");
+    text.push_str(&format!(
+        "  On this computer, open:                 {local}\n"
+    ));
+    if loopback_only {
+        text.push_str(
+            "  Other devices:                          cannot connect (this server listens on this computer only)\n",
+        );
+    } else {
+        text.push_str(&format!(
+            "  On your phone or other computers, enter: {shown}\n"
+        ));
+        text.push_str("  (They must be on the same Wi-Fi or network as this computer.)\n");
+    }
+    text
 }
 
 /// The LAN address the Connect page shows first. The only thing "Copy address" copies.
@@ -429,18 +459,29 @@ mod tests {
     fn formats_addresses() {
         assert_eq!(local_url(8787), "http://127.0.0.1:8787");
         assert_eq!(
-            status_text("http://192.168.1.20:8787"),
-            "Running on 192.168.1.20:8787"
+            status_text("http://192.168.1.20:8787", false),
+            "Enter on other devices: http://192.168.1.20:8787"
         );
         assert_eq!(
-            status_text("https://nas.example.com"),
-            "Running on nas.example.com"
-        );
-        assert_eq!(
-            status_text("192.168.1.20:8787"),
-            "Running on 192.168.1.20:8787"
+            status_text("http://127.0.0.1:8787", true),
+            "This computer only: http://127.0.0.1:8787"
         );
         assert_eq!(running_instance_url(Some(9001)), "http://127.0.0.1:9001");
+    }
+
+    #[test]
+    fn banner_names_the_address_to_type_on_other_devices() {
+        let text = banner_text("http://127.0.0.1:8787", "http://192.168.1.20:8787", false);
+        assert!(text.contains("http://127.0.0.1:8787"));
+        assert!(text.contains("enter: http://192.168.1.20:8787"));
+        assert!(text.contains("same Wi-Fi"));
+    }
+
+    #[test]
+    fn banner_says_when_no_other_device_can_connect() {
+        let text = banner_text("http://127.0.0.1:8787", "http://127.0.0.1:8787", true);
+        assert!(text.contains("cannot connect"));
+        assert!(!text.contains("same Wi-Fi"));
     }
 
     #[test]

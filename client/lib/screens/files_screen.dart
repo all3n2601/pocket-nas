@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
@@ -10,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/models.dart';
 import '../services/pocket_nas_api.dart';
 import '../services/pocket_nas_api_error.dart';
+import '../services/upload_plan.dart';
 import '../services/video_backend.dart';
 import '../theme/pocket_nas_theme.dart';
 import '../widgets/confirm_dialog.dart';
@@ -41,7 +44,8 @@ class FilesController {
   Future<void> refresh() async => _state?._loadFiles();
 
   /// Shows the folder [path] of share [shareId], if that share is known.
-  Future<void> reveal(int shareId, String path) async => _state?._reveal(shareId, path);
+  Future<void> reveal(int shareId, String path) async =>
+      _state?._reveal(shareId, path);
 }
 
 class FilesScreen extends StatefulWidget {
@@ -100,7 +104,9 @@ class _FilesScreenState extends State<FilesScreen> {
   void didUpdateWidget(FilesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      if (oldWidget.controller?._state == this) oldWidget.controller?._state = null;
+      if (oldWidget.controller?._state == this) {
+        oldWidget.controller?._state = null;
+      }
       widget.controller?._state = this;
     }
   }
@@ -131,6 +137,15 @@ class _FilesScreenState extends State<FilesScreen> {
     _staggerTimer?.cancel();
     super.dispose();
   }
+
+  /// Upload progress, shown above the file list while files are being sent.
+  bool _uploading = false;
+  int _uploadDone = 0;
+  int _uploadTotal = 0;
+  String _uploadName = '';
+
+  /// True while files are being dragged over the window.
+  bool _dragging = false;
 
   bool get _canMutate => _share != null && _share!.writable && _share!.online;
 
@@ -333,7 +348,9 @@ class _FilesScreenState extends State<FilesScreen> {
       ),
     );
     // A phone keeps the trail centred as before; a wide window reads left to right.
-    return context.isWideWindow ? Align(alignment: Alignment.centerLeft, child: crumbs) : crumbs;
+    return context.isWideWindow
+        ? Align(alignment: Alignment.centerLeft, child: crumbs)
+        : crumbs;
   }
 
   Widget _crumb(String label,
@@ -492,54 +509,188 @@ class _FilesScreenState extends State<FilesScreen> {
     }
   }
 
+  void _say(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Upload button, "Upload files": pick one or more files.
   Future<void> _upload() async {
     if (!_canMutate) {
       return;
     }
-    final result = await FilePicker.pickFiles(withReadStream: false);
+    final FilePickerResult? result;
+    try {
+      result = await FilePicker.pickFiles(
+          allowMultiple: true, withReadStream: false);
+    } catch (e) {
+      _say('Could not open the file picker: $e');
+      return;
+    }
     if (result == null || result.files.isEmpty) {
       return;
     }
-    final file = result.files.single;
-    final path = file.path;
-    if (path == null) {
+    final paths = [
+      for (final file in result.files)
+        if (file.path != null) file.path!,
+    ];
+    if (paths.isEmpty) {
+      _say('Could not read the chosen files.');
       return;
     }
-    final share = _share!;
-    final name = file.name;
-    final length = file.size > 0 ? file.size : await File(path).length();
-    try {
-      if (length > PocketNasApi.resumableThreshold) {
-        await widget.api.uploadFileResumable(
-          shareId: share.id,
-          directory: _path,
-          filePath: path,
-          filename: name,
-          totalSize: length,
-        );
-      } else {
-        await widget.api.uploadFile(
-          shareId: share.id,
-          directory: _path,
-          filePath: path,
-          filename: name,
-        );
-      }
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Uploaded $name')),
-      );
-      await _loadFiles();
-    } on PocketNasApiException catch (e) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+    await _uploadPaths(paths);
+  }
+
+  /// Upload button, "Upload folder": pick a folder and send it with everything inside it.
+  Future<void> _uploadFolder() async {
+    if (!_canMutate) {
+      return;
     }
+    final String? folder;
+    try {
+      folder = await FilePicker.getDirectoryPath();
+    } catch (e) {
+      _say('Could not open the folder picker: $e');
+      return;
+    }
+    if (folder == null) {
+      return;
+    }
+    await _uploadPaths([folder]);
+  }
+
+  /// Files or folders dropped on the window (macOS, Windows and Linux).
+  Future<void> _onDropped(DropDoneDetails details) async {
+    setState(() => _dragging = false);
+    if (!_canMutate) {
+      _say(_share == null
+          ? 'Open a share before dropping files.'
+          : 'This share is read-only or offline, so files cannot be added.');
+      return;
+    }
+    // A sandboxed Mac app may only read dropped files while access to them is open.
+    final bookmarks = <Uint8List>[];
+    try {
+      for (final item in details.files) {
+        final bookmark = item.extraAppleBookmark;
+        if (bookmark != null &&
+            bookmark.isNotEmpty &&
+            await DesktopDrop.instance
+                .startAccessingSecurityScopedResource(bookmark: bookmark)) {
+          bookmarks.add(bookmark);
+        }
+      }
+      await _uploadPaths([for (final item in details.files) item.path]);
+    } finally {
+      for (final bookmark in bookmarks) {
+        await DesktopDrop.instance
+            .stopAccessingSecurityScopedResource(bookmark: bookmark);
+      }
+    }
+  }
+
+  /// Sends files and folders, one after the other, into the folder that is open now. Every
+  /// problem is shown: nothing fails silently.
+  Future<void> _uploadPaths(List<String> paths) async {
+    final share = _share;
+    if (share == null || !_canMutate) {
+      return;
+    }
+    if (_uploading) {
+      _say('Another upload is still running. Wait for it to finish.');
+      return;
+    }
+    final base = _path;
+    setState(() {
+      _uploading = true;
+      _uploadDone = 0;
+      _uploadTotal = 0;
+      _uploadName = 'Reading what you chose…';
+    });
+    final failures = <String>[];
+    var sent = 0;
+    try {
+      final UploadPlan plan;
+      try {
+        plan = await planUpload(paths);
+      } catch (e) {
+        _say('Could not read what you chose: $e');
+        return;
+      }
+      if (plan.isEmpty) {
+        _say(
+            'Nothing to upload. Choose a file or a folder that has files in it.');
+        return;
+      }
+      if (mounted) {
+        setState(() => _uploadTotal = plan.files.length);
+      }
+      for (final folder in plan.folders) {
+        try {
+          await widget.api.mkdir(share.id, joinRemote(base, folder));
+        } on PocketNasApiException catch (e) {
+          // The folder is already there: the files simply go into it.
+          if (e.statusCode != 409) {
+            failures.add('$folder: ${e.message}');
+          }
+        } catch (e) {
+          failures.add('$folder: $e');
+        }
+      }
+      for (final item in plan.files) {
+        if (mounted) {
+          setState(() => _uploadName = item.name);
+        }
+        try {
+          final directory = joinRemote(base, item.remoteDir);
+          final length = await File(item.localPath).length();
+          if (length > PocketNasApi.resumableThreshold) {
+            await widget.api.uploadFileResumable(
+              shareId: share.id,
+              directory: directory,
+              filePath: item.localPath,
+              filename: item.name,
+              totalSize: length,
+            );
+          } else {
+            await widget.api.uploadFile(
+              shareId: share.id,
+              directory: directory,
+              filePath: item.localPath,
+              filename: item.name,
+            );
+          }
+          sent++;
+        } on PocketNasApiException catch (e) {
+          failures.add('${item.name}: ${e.message}');
+        } catch (e) {
+          failures.add('${item.name}: $e');
+        }
+        if (mounted) {
+          setState(() => _uploadDone++);
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _uploading = false);
+      }
+    }
+    if (!mounted) {
+      return;
+    }
+    if (failures.isEmpty) {
+      _say(sent == 1 ? 'Uploaded 1 file' : 'Uploaded $sent files');
+    } else {
+      final first = failures.first;
+      final more =
+          failures.length > 1 ? ' (and ${failures.length - 1} more)' : '';
+      _say('Uploaded $sent, could not upload ${failures.length}. $first$more');
+    }
+    await _loadFiles();
   }
 
   Future<Directory> _saveDirectory() async {
@@ -1157,7 +1308,7 @@ class _FilesScreenState extends State<FilesScreen> {
   Widget build(BuildContext context) {
     final palette = PocketNasScope.of(context);
     final share = _share;
-    return Column(
+    final page = Column(
       children: [
         SizedBox(
           height: 56,
@@ -1205,85 +1356,125 @@ class _FilesScreenState extends State<FilesScreen> {
               child: ConstrainedBox(
                 constraints: BoxConstraints(minWidth: box.maxWidth),
                 child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (context.isWideWindow)
-                IconButton(
-                    tooltip: _listMode ? 'Show as grid' : 'Show as list',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() => _listMode = !_listMode),
-                    icon: Icon(_listMode
-                        ? Icons.grid_view_rounded
-                        : Icons.view_list_rounded)),
-              IconButton(
-                  tooltip: 'Favorites',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _openFavorites,
-                  icon: const Icon(Icons.star_border_rounded)),
-              IconButton(
-                  tooltip: 'Collections',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _openCollections,
-                  icon: const Icon(Icons.collections_bookmark_outlined)),
-              IconButton(
-                  tooltip: 'Share links',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                          builder: (_) => ShareLinksScreen(api: widget.api))),
-                  icon: const Icon(Icons.link_rounded)),
-              IconButton(
-                  tooltip: 'Search',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _openSearch,
-                  icon: const Icon(Icons.search_rounded)),
-              IconButton(
-                tooltip: 'Tidy up',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => HousekeepingScreen(api: widget.api))),
-                icon: const Icon(Icons.cleaning_services_outlined),
-              ),
-              IconButton(
-                tooltip: 'Space map',
-                visualDensity: VisualDensity.compact,
-                onPressed: () async {
-                  await Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => SpaceMapScreen(api: widget.api)));
-                  if (mounted) await _loadFiles();
-                },
-                icon: const Icon(Icons.bubble_chart_outlined),
-              ),
-              IconButton(
-                tooltip: 'Trash',
-                visualDensity: VisualDensity.compact,
-                onPressed: () async {
-                  await Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => TrashScreen(api: widget.api)));
-                  if (mounted) await _loadFiles();
-                },
-                icon: const Icon(Icons.delete_outline),
-              ),
-              if (_canMutate) ...[
-                IconButton(
-                    tooltip: 'Upload',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _upload,
-                    icon: const Icon(Icons.upload_file)),
-                IconButton(
-                    tooltip: 'New folder',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _mkdir,
-                    icon: const Icon(Icons.create_new_folder_outlined)),
-              ],
-            ],
-          ),
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (context.isWideWindow)
+                      IconButton(
+                          tooltip: _listMode ? 'Show as grid' : 'Show as list',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              setState(() => _listMode = !_listMode),
+                          icon: Icon(_listMode
+                              ? Icons.grid_view_rounded
+                              : Icons.view_list_rounded)),
+                    IconButton(
+                        tooltip: 'Favorites',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _openFavorites,
+                        icon: const Icon(Icons.star_border_rounded)),
+                    IconButton(
+                        tooltip: 'Collections',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _openCollections,
+                        icon: const Icon(Icons.collections_bookmark_outlined)),
+                    IconButton(
+                        tooltip: 'Share links',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    ShareLinksScreen(api: widget.api))),
+                        icon: const Icon(Icons.link_rounded)),
+                    IconButton(
+                        tooltip: 'Search',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _openSearch,
+                        icon: const Icon(Icons.search_rounded)),
+                    IconButton(
+                      tooltip: 'Tidy up',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  HousekeepingScreen(api: widget.api))),
+                      icon: const Icon(Icons.cleaning_services_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Space map',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () async {
+                        await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    SpaceMapScreen(api: widget.api)));
+                        if (mounted) await _loadFiles();
+                      },
+                      icon: const Icon(Icons.bubble_chart_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Trash',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () async {
+                        await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                                builder: (_) => TrashScreen(api: widget.api)));
+                        if (mounted) await _loadFiles();
+                      },
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                    if (_canMutate) ...[
+                      PopupMenuButton<String>(
+                        tooltip: 'Upload',
+                        icon: const Icon(Icons.upload_file),
+                        enabled: !_uploading,
+                        onSelected: (choice) {
+                          if (choice == 'folder') {
+                            _uploadFolder();
+                          } else {
+                            _upload();
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                              value: 'files', child: Text('Upload files')),
+                          PopupMenuItem(
+                              value: 'folder', child: Text('Upload folder')),
+                        ],
+                      ),
+                      IconButton(
+                          tooltip: 'New folder',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _mkdir,
+                          icon: const Icon(Icons.create_new_folder_outlined)),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
         _folderCrumbs(),
+        if (_uploading)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _uploadTotal == 0
+                      ? _uploadName
+                      : 'Uploading ${math.min(_uploadDone + 1, _uploadTotal)} of $_uploadTotal: $_uploadName',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: palette.muted),
+                ),
+                const SizedBox(height: 6),
+                LinearProgressIndicator(
+                  value: _uploadTotal == 0 ? null : _uploadDone / _uploadTotal,
+                ),
+              ],
+            ),
+          ),
         if (share != null && !share.online)
           Padding(
             padding: const EdgeInsets.all(8),
@@ -1312,24 +1503,63 @@ class _FilesScreenState extends State<FilesScreen> {
                                   message: 'No folders are shared yet.',
                                   hint:
                                       'Open Pocket NAS in a web browser on your computer, go to Home and add a folder, or try the sample files. They show up here right away.')))
-                  : _entries.isEmpty
-                      ? Center(
-                          child: SingleChildScrollView(
-                              child: EmptyState(
-                                  kind: EmptyKind.folder,
-                                  message: 'This folder is empty.',
-                                  hint: _canMutate
-                                      ? 'Use Upload to add files, or New folder to start organizing.'
-                                      : 'This share is read-only, so files can only be added on the disk itself.')))
-                      : LayoutBuilder(
-                          builder: (context, constraints) =>
-                              constraints.maxWidth >= Breakpoints.medium && _listMode
-                                  ? _entryList()
-                                  : _entryGrid(),
-                        ),
+                      : _entries.isEmpty
+                          ? Center(
+                              child: SingleChildScrollView(
+                                  child: EmptyState(
+                                      kind: EmptyKind.folder,
+                                      message: 'This folder is empty.',
+                                      hint: _canMutate
+                                          ? 'Use Upload (or drag files and folders in) to add them, or New folder to start organizing.'
+                                          : 'This share is read-only, so files can only be added on the disk itself.')))
+                          : LayoutBuilder(
+                              builder: (context, constraints) =>
+                                  constraints.maxWidth >= Breakpoints.medium &&
+                                          _listMode
+                                      ? _entryList()
+                                      : _entryGrid(),
+                            ),
         ),
         if (_selected.isNotEmpty) _selectionBar(palette),
       ],
+    );
+    if (!(Platform.isMacOS || Platform.isWindows || Platform.isLinux)) {
+      return page;
+    }
+    // On a computer, files and folders can be dragged in from Finder, Explorer or the file manager.
+    return DropTarget(
+      onDragEntered: (_) => setState(() => _dragging = true),
+      onDragExited: (_) => setState(() => _dragging = false),
+      onDragDone: _onDropped,
+      child: Stack(
+        children: [
+          Positioned.fill(child: page),
+          if (_dragging)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  margin: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: palette.accent.withValues(alpha: 0.10),
+                    border: Border.all(color: palette.accent, width: 2),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    _canMutate
+                        ? 'Drop to upload to this folder'
+                        : 'This share cannot take new files',
+                    style: TextStyle(
+                      color: palette.accent,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

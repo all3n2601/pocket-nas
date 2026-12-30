@@ -79,6 +79,14 @@ fn main() {
         .local_addr()
         .unwrap_or_else(|err| panic!("failed to read local address: {err}"));
     tracing::info!("listening on {addr}");
+    // Tell the person at this computer what to type on their other devices. With no terminal of
+    // its own the text goes to the log file instead.
+    let banner = tray::startup_banner(addr.port(), addr.ip().is_loopback());
+    if release_console {
+        tracing::info!("{banner}");
+    } else {
+        println!("{banner}");
+    }
     if let Some(lock) = &lock {
         lock.record_port(addr.port());
     }

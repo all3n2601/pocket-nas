@@ -141,7 +141,10 @@ impl Ui {
 
     fn try_build(info: &TrayInfo) -> Result<Ui, String> {
         let status = MenuItem::new(
-            super::status_text(&super::shown_url(info.port, info.loopback_only)),
+            super::status_text(
+                &super::shown_url(info.port, info.loopback_only),
+                info.loopback_only,
+            ),
             false,
             None,
         );
@@ -197,7 +200,8 @@ impl Ui {
         } else if *id == *self.copy.id() {
             // The address only. Never a token, a password or a session.
             let url = super::shown_url(info.port, info.loopback_only);
-            self.status.set_text(super::status_text(&url));
+            self.status
+                .set_text(super::status_text(&url, info.loopback_only));
             if let Err(err) = sys::copy_text(&url) {
                 tracing::warn!("could not copy the address: {err}");
             }
