@@ -109,7 +109,7 @@ Does not work yet, or comes with a catch:
 
 ## Put it on your phone
 
-You do not need to install anything on a phone to try it. Put the phone on the same Wi-Fi as the computer and open the computer's address in the phone's browser. The address looks like `http://192.168.1.20:8787`. You can find yours on the **Connect** page in Pocket NAS, or in the menu-bar or tray icon (**Running on ...**).
+You do not need to install anything on a phone to try it. Put the phone on the same Wi-Fi as the computer and open the computer's address in the phone's browser. The address looks like `http://192.168.1.20:8787`. You can find yours on the **Connect** page in Pocket NAS, or in the menu-bar or tray icon (the first line, **Enter on other devices: ...**).
 
 To use the app instead:
 
@@ -341,7 +341,7 @@ Please do not forward a port on your router. It puts the login page on the open 
 
 On Windows and macOS the server shows a small icon in the notification area (Windows) or the menu bar (macOS), so you can see that Pocket NAS is running without a terminal window. Click it for:
 
-- **Running on ...** shows the address of this computer on your home network.
+- **Enter on other devices: ...** is the address to type into the app or a browser on your phone or another computer. It is this computer's address on your home network, for example `http://192.168.1.20:8787`. The same address is printed in the terminal when the server starts.
 - **Open Pocket NAS** opens the web UI in your browser.
 - **Copy address** copies the address from the Connect page, for example `http://192.168.1.20:8787`. It copies the address only, never a password or login.
 - **Open data folder** shows where the database and the log are kept.

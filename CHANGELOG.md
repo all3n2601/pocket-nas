@@ -13,6 +13,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+### Added
+
+- Mac app (and the Windows and Linux desktop builds): drag files or whole folders from Finder straight into the Files screen. A box lights up while you drag, and a progress bar shows "Uploading 3 of 10".
+- App: **Upload** is now a menu with **Upload files** (you can pick several at once) and **Upload folder**. A folder is sent with its name and every folder and file inside it, however deep, and empty folders are kept.
+- Server: the address to type on other devices is now shown where you will look for it. The terminal prints it when the server starts, and the first line of the tray or menu-bar icon now reads **Enter on other devices: http://192.168.1.20:8787** (or says **This computer only** when the server cannot be reached from elsewhere).
+
+### Fixed
+
+- App: an upload that failed for any reason other than a server answer, such as a file the app could not read, used to do nothing and say nothing. Every problem is now shown, and a failed file no longer stops the rest of an upload.
+- App: the Upload button only took one file. It now takes several.
+
 ### Changed
 
 - The README now starts with a plain-language introduction, download steps for Windows, Mac and Linux, and a short "Is it safe?" section. The developer material moved into a "For developers" section further down.
@@ -82,5 +95,6 @@ First release.
 - `pocket-nas-server --restore-db` now refuses, with a clear message and a non-zero exit, while a server is running on the same data folder. It never opens the browser or shows the tray icon.
 - The sample files folder works together with the data-folder protection: it can be opened, searched and written through its share, and the rest of the data folder stays out of reach.
 
-[Unreleased]: https://github.com/all3n2601/pocket-nas/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/all3n2601/pocket-nas/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/all3n2601/pocket-nas/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/all3n2601/pocket-nas/releases/tag/v0.1.0
