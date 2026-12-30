@@ -144,6 +144,10 @@ class _FilesScreenState extends State<FilesScreen> {
   int _uploadTotal = 0;
   String _uploadName = '';
 
+  /// Bytes sent of the file being uploaded now, so a big file shows it is moving.
+  int _fileSent = 0;
+  int _fileTotal = 0;
+
   /// True while files are being dragged over the window.
   bool _dragging = false;
 
@@ -643,8 +647,21 @@ class _FilesScreenState extends State<FilesScreen> {
       }
       for (final item in plan.files) {
         if (mounted) {
-          setState(() => _uploadName = item.name);
+          setState(() {
+            _uploadName = item.name;
+            _fileSent = 0;
+            _fileTotal = 0;
+          });
         }
+        void progress(int sent, int total) {
+          if (mounted) {
+            setState(() {
+              _fileSent = sent;
+              _fileTotal = total;
+            });
+          }
+        }
+
         try {
           final directory = joinRemote(base, item.remoteDir);
           final length = await File(item.localPath).length();
@@ -655,6 +672,7 @@ class _FilesScreenState extends State<FilesScreen> {
               filePath: item.localPath,
               filename: item.name,
               totalSize: length,
+              onProgress: progress,
             );
           } else {
             await widget.api.uploadFile(
@@ -662,6 +680,7 @@ class _FilesScreenState extends State<FilesScreen> {
               directory: directory,
               filePath: item.localPath,
               filename: item.name,
+              onProgress: progress,
             );
           }
           sent++;
@@ -1463,14 +1482,19 @@ class _FilesScreenState extends State<FilesScreen> {
                 Text(
                   _uploadTotal == 0
                       ? _uploadName
-                      : 'Uploading ${math.min(_uploadDone + 1, _uploadTotal)} of $_uploadTotal: $_uploadName',
+                      : 'Uploading ${math.min(_uploadDone + 1, _uploadTotal)} of $_uploadTotal: $_uploadName'
+                          '${_fileTotal > 8 * 1024 * 1024 ? ' (${formatBytes(_fileSent)} of ${formatBytes(_fileTotal)})' : ''}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: palette.muted),
                 ),
                 const SizedBox(height: 6),
                 LinearProgressIndicator(
-                  value: _uploadTotal == 0 ? null : _uploadDone / _uploadTotal,
+                  value: _uploadTotal == 0
+                      ? null
+                      : (_uploadDone +
+                              (_fileTotal > 0 ? _fileSent / _fileTotal : 0)) /
+                          _uploadTotal,
                 ),
               ],
             ),

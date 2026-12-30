@@ -13,6 +13,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Rel
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-30
+
+### Fixed
+
+- App: big files (videos and the like) no longer stall or crash an upload part of the way through. The app used to read the whole file into memory first, about one and a half times its size, so a 2 GB video needed over 3 GB of memory. It now sends big files in small pieces and needs under 200 MB however large the file is.
+- App: a dropped connection in the middle of a big file is retried a few times instead of ending the upload, and a piece that already arrived is not sent twice.
+- App: uploads of big files show how much has been sent, for example "412 MB of 1.2 GB", so a long upload no longer looks frozen.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added
@@ -95,6 +103,7 @@ First release.
 - `pocket-nas-server --restore-db` now refuses, with a clear message and a non-zero exit, while a server is running on the same data folder. It never opens the browser or shows the tray icon.
 - The sample files folder works together with the data-folder protection: it can be opened, searched and written through its share, and the rest of the data folder stays out of reach.
 
-[Unreleased]: https://github.com/all3n2601/pocket-nas/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/all3n2601/pocket-nas/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/all3n2601/pocket-nas/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/all3n2601/pocket-nas/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/all3n2601/pocket-nas/releases/tag/v0.1.0

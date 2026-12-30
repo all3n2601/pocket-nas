@@ -219,24 +219,24 @@ class PocketNasApi {
       final uploadId = created.data!['id'] as String;
       var offset = created.data!['offset'] as int? ?? 0;
 
-      final bytes = await _readFileBytes(filePath);
-      while (offset < totalSize) {
-        final end =
-            (offset + chunkSize < totalSize) ? offset + chunkSize : totalSize;
-        final chunk = bytes.sublist(offset, end);
-        final patched = await _dio.patch<Map<String, dynamic>>(
-          '$baseUrl/api/v1/uploads/$uploadId',
-          data: chunk,
-          options: Options(
-            headers: {
-              'Upload-Offset': offset.toString(),
-              Headers.contentTypeHeader: 'application/octet-stream',
-            },
-            contentType: 'application/octet-stream',
-          ),
-        );
-        offset = patched.data!['offset'] as int;
-        onProgress?.call(offset, totalSize);
+      // Read one chunk at a time. Reading the whole file first needed about one and a half times
+      // the file's size in memory, which stalled or killed the app on big videos.
+      final file = await File(filePath).open();
+      try {
+        while (offset < totalSize) {
+          final want =
+              totalSize - offset < chunkSize ? totalSize - offset : chunkSize;
+          await file.setPosition(offset);
+          final chunk = await file.read(want);
+          if (chunk.length != want) {
+            throw const FileSystemException(
+                'The file changed while it was being uploaded');
+          }
+          offset = await _sendChunk(uploadId, offset, chunk);
+          onProgress?.call(offset, totalSize);
+        }
+      } finally {
+        await file.close();
       }
 
       final completed = await _dio.post<Map<String, dynamic>>(
@@ -248,8 +248,39 @@ class PocketNasApi {
     }
   }
 
-  Future<Uint8List> _readFileBytes(String path) async {
-    return File(path).readAsBytes();
+  /// Sends one chunk and returns the new offset. A dropped connection is retried a few times. If
+  /// the retry is answered with an offset mismatch, the first try had arrived and only its answer
+  /// was lost, so the upload carries on from the end of this chunk.
+  Future<int> _sendChunk(String uploadId, int offset, Uint8List chunk) async {
+    const attempts = 4;
+    for (var attempt = 1;; attempt++) {
+      try {
+        final patched = await _dio.patch<Map<String, dynamic>>(
+          '$baseUrl/api/v1/uploads/$uploadId',
+          data: chunk,
+          options: Options(
+            headers: {
+              'Upload-Offset': offset.toString(),
+              Headers.contentTypeHeader: 'application/octet-stream',
+            },
+            contentType: 'application/octet-stream',
+          ),
+        );
+        return patched.data!['offset'] as int;
+      } on DioException catch (e) {
+        final status = e.response?.statusCode;
+        if (status == 409 && attempt > 1) {
+          return offset + chunk.length;
+        }
+        final dropped = status == null &&
+            e.type != DioExceptionType.cancel &&
+            e.type != DioExceptionType.badCertificate;
+        if (!dropped || attempt >= attempts) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(seconds: attempt * 2));
+      }
+    }
   }
 
   /// Edge lengths the server builds thumbnails in. Any other `size` is rejected.
@@ -1154,7 +1185,10 @@ class PocketNasApi {
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         '$baseUrl/api/v1/housekeeping/space',
-        queryParameters: {'share_id': shareId, if (path.isNotEmpty) 'path': path},
+        queryParameters: {
+          'share_id': shareId,
+          if (path.isNotEmpty) 'path': path
+        },
       );
       return SpaceFolder.fromJson(response.data!);
     } on DioException catch (e) {
